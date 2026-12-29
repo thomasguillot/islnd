@@ -1,7 +1,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use tempfile::TempDir;
@@ -210,4 +210,81 @@ fn the_template_beside_the_command_is_the_default() {
     assert_eq!(ran.code, Some(0), "{}", ran.err);
     let info = fs::read_to_string(s.app("Mail").join("Contents/Info.plist")).unwrap();
     assert!(info.contains("3.0.0"));
+}
+
+fn break_record(s: &Setup, id: &str) -> PathBuf {
+    let dir = s.root.join("data/apps");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{id}.json"));
+    fs::write(&file, "{").unwrap();
+    file
+}
+
+#[test]
+fn list_and_refresh_report_records_that_cannot_be_read() {
+    let s = setup();
+    s.run(&["create", "--preset", "gmail", "--name", "Mail"]);
+    let bad = [break_record(&s, "aaaaaaaa"), break_record(&s, "bbbbbbbb")];
+    for (command, good) in [
+        ("list", "Mail\thttps://mail.google.com/\t"),
+        ("refresh", "Mail: already up to date"),
+    ] {
+        let ran = s.run(&[command]);
+        assert_eq!(ran.code, Some(1), "{command}");
+        assert!(ran.out.starts_with(good), "{command}: {}", ran.out);
+        let lines: Vec<_> = ran.err.lines().collect();
+        assert_eq!(lines.len(), 2, "{command}: {}", ran.err);
+        for (line, file) in lines.iter().zip(&bad) {
+            assert!(line.contains(file.to_str().unwrap()), "{command}: {line}");
+        }
+    }
+}
+
+#[test]
+fn refresh_reports_bad_records_even_with_no_good_one_or_template() {
+    let s = setup();
+    let bad = break_record(&s, "aaaaaaaa");
+    fs::remove_dir_all(s.root.join("template")).unwrap();
+    let ran = s.run(&["refresh"]);
+    assert_eq!(ran.code, Some(1));
+    assert!(ran.err.contains(bad.to_str().unwrap()), "{}", ran.err);
+}
+
+fn closed_pipe() -> Stdio {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer.into()
+}
+
+#[test]
+fn a_closed_output_does_not_stop_a_refresh() {
+    let s = setup();
+    for name in ["Alpha", "Beta"] {
+        s.run(&["create", "--preset", "gmail", "--name", name]);
+    }
+    fs::write(s.root.join("template/version"), "2.0.0\n").unwrap();
+    let mut command = s.command(Path::new(env!("CARGO_BIN_EXE_islnd-make")), &["refresh"]);
+    command.stdout(closed_pipe()).stderr(Stdio::piped());
+    let output = command.spawn().unwrap().wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(output.status.code(), Some(0));
+    for name in ["Alpha", "Beta"] {
+        let info = fs::read_to_string(s.app(name).join("Contents/Info.plist")).unwrap();
+        assert!(info.contains("2.0.0"), "{name}");
+    }
+}
+
+#[test]
+fn a_closed_error_output_does_not_stop_a_refresh() {
+    let s = setup();
+    for name in ["Alpha", "Beta"] {
+        s.run(&["create", "--preset", "gmail", "--name", name]);
+    }
+    fs::remove_dir_all(s.app("Alpha")).unwrap();
+    fs::write(s.root.join("template/version"), "2.0.0\n").unwrap();
+    let mut command = s.command(Path::new(env!("CARGO_BIN_EXE_islnd-make")), &["refresh"]);
+    command.stdout(Stdio::piped()).stderr(closed_pipe());
+    let output = command.spawn().unwrap().wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "Beta: updated\n");
+    assert_eq!(output.status.code(), Some(1));
 }

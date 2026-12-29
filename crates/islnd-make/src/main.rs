@@ -2,6 +2,7 @@ use std::{
     env,
     ffi::OsString,
     fs,
+    io::{self, Write},
     path::{self, PathBuf},
     process::ExitCode,
 };
@@ -33,13 +34,13 @@ enum Command {
 
 fn main() -> ExitCode {
     let Some(command) = parse(env::args_os().skip(1)) else {
-        eprintln!("{USAGE}");
+        complain(USAGE);
         return ExitCode::from(2);
     };
     match run(command) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("{}", one_line(&e));
+            complain(&one_line(&e));
             ExitCode::FAILURE
         }
     }
@@ -92,14 +93,16 @@ fn run(command: Command) -> Result<ExitCode, String> {
             add(&name, &url, IconSource::File(icon), &paths)
         }
         Command::List => {
-            for record in Store::new(&paths).list() {
+            let store = Store::new(&paths);
+            let code = report_unreadable(&store)?;
+            for record in store.list() {
                 let app = find_installed(&record, &paths).map_or_else(
                     || "not installed".to_owned(),
                     |app| app.display().to_string(),
                 );
-                println!("{}\t{}\t{app}", record.name, record.url);
+                say(&format!("{}\t{}\t{app}", record.name, record.url));
             }
-            Ok(ExitCode::SUCCESS)
+            Ok(code)
         }
         Command::Refresh => refresh_all(&paths),
     }
@@ -108,28 +111,51 @@ fn run(command: Command) -> Result<ExitCode, String> {
 fn add(name: &str, url: &str, icon: IconSource, paths: &Paths) -> Result<ExitCode, String> {
     let url = parse_address(url).map_err(text)?;
     let record = AppRecord::new(name, url, icon).map_err(text)?;
-    let app = create(&record, &template()?, paths).map_err(text)?;
-    println!("{}", app.display());
+    let (app, _) = create(&record, &template()?, paths).map_err(text)?;
+    say(&app.display().to_string());
     Ok(ExitCode::SUCCESS)
 }
 
 fn refresh_all(paths: &Paths) -> Result<ExitCode, String> {
-    let records = Store::new(paths).list();
+    let store = Store::new(paths);
+    let mut code = report_unreadable(&store)?;
+    let records = store.list();
     if records.is_empty() {
-        return Ok(ExitCode::SUCCESS);
+        return Ok(code);
     }
     let template = template()?;
-    let mut code = ExitCode::SUCCESS;
     for record in records {
         let name = &record.name;
         match refresh(&record, &template, paths, &SystemRunning) {
-            Ok(Refreshed::Updated) => println!("{name}: updated"),
-            Ok(Refreshed::Current) => println!("{name}: already up to date"),
-            Ok(Refreshed::Deferred) => println!("{name}: running, not updated"),
+            Ok(Refreshed::Updated) => say(&format!("{name}: updated")),
+            Ok(Refreshed::Current) => say(&format!("{name}: already up to date")),
+            Ok(Refreshed::Deferred) => say(&format!("{name}: running, not updated")),
             Err(e) => {
-                eprintln!("{name}: {}", one_line(&e.to_string()));
+                complain(&format!("{name}: {}", one_line(&e.to_string())));
                 code = ExitCode::FAILURE;
             }
+        }
+    }
+    Ok(code)
+}
+
+// Unlike println!, these carry on when nothing is reading any more.
+fn say(line: &str) {
+    let _ = writeln!(io::stdout(), "{line}");
+}
+
+fn complain(line: &str) {
+    let _ = writeln!(io::stderr(), "{line}");
+}
+
+fn report_unreadable(store: &Store) -> Result<ExitCode, String> {
+    let mut code = ExitCode::SUCCESS;
+    for (id, loaded) in store.load_all().map_err(text)? {
+        if let Err(e) = loaded {
+            let file = store.file(&id);
+            let message = one_line(&e.to_string());
+            complain(&format!("Couldn't load {}: {message}", file.display()));
+            code = ExitCode::FAILURE;
         }
     }
     Ok(code)

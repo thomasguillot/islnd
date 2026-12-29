@@ -1,12 +1,12 @@
 use std::{
     fs,
-    io::{self, Write},
+    io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
 use tempfile::NamedTempFile;
 
-use crate::{AppId, AppRecord, Error, Paths, parse_address};
+use crate::{AppId, AppRecord, Error, IconSource, Paths, parse_address};
 
 pub struct Store {
     dir: PathBuf,
@@ -21,6 +21,13 @@ impl Store {
 
     pub fn save(&self, r: &AppRecord) -> Result<(), Error> {
         r.validate()?;
+        if matches!(r.icon, IconSource::File(_)) {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "A custom icon has to be copied before its app is saved.",
+            )
+            .into());
+        }
         let json = serde_json::to_vec_pretty(r).map_err(format_error)?;
         write_atomically(&self.file(&r.id), &json)?;
         Ok(())
@@ -45,22 +52,40 @@ impl Store {
         Ok(record)
     }
 
-    pub fn list(&self) -> Vec<AppRecord> {
-        let Ok(entries) = fs::read_dir(&self.dir) else {
-            return Vec::new();
+    pub fn load_all(&self) -> io::Result<Vec<(AppId, Result<AppRecord, Error>)>> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e),
         };
-        let mut records: Vec<_> = entries
-            .filter_map(|entry| {
-                let name = entry.ok()?.file_name();
-                let id = AppId::parse(name.to_str()?.strip_suffix(".json")?).ok()?;
-                self.load(&id).ok()
-            })
+        let mut all = Vec::new();
+        for entry in entries {
+            let name = entry?.file_name();
+            let id = name
+                .to_str()
+                .and_then(|name| name.strip_suffix(".json"))
+                .and_then(|id| AppId::parse(id).ok());
+            if let Some(id) = id {
+                let record = self.load(&id);
+                all.push((id, record));
+            }
+        }
+        all.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
+        Ok(all)
+    }
+
+    pub fn list(&self) -> Vec<AppRecord> {
+        let mut records: Vec<_> = self
+            .load_all()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(_, record)| record.ok())
             .collect();
         records.sort_by_cached_key(|r| (r.name.to_lowercase(), r.id.as_str().to_owned()));
         records
     }
 
-    fn file(&self, id: &AppId) -> PathBuf {
+    pub fn file(&self, id: &AppId) -> PathBuf {
         self.dir.join(format!("{}.json", id.as_str()))
     }
 }

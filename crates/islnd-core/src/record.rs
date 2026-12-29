@@ -69,6 +69,9 @@ impl From<AppId> for String {
 #[serde(rename_all = "lowercase")]
 pub enum IconSource {
     Preset(String),
+    /// The app's own icon, kept in the data folder.
+    Custom,
+    /// A file to copy from. It is never saved.
     File(PathBuf),
 }
 

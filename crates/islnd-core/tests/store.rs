@@ -30,7 +30,7 @@ fn files(dir: &TempDir) -> Vec<String> {
 fn a_saved_record_loads_back_equal() {
     let (_dir, store) = setup();
     let mut saved = record("Mail");
-    saved.icon = IconSource::File("/tmp/icon.png".into());
+    saved.icon = IconSource::Custom;
     saved.toolbar = false;
     saved.notifications = true;
     saved.unread_count = true;
@@ -177,5 +177,45 @@ fn invalid_records_are_not_loaded() {
         load_with("schema", 2.into()),
         Err(Error::Format(_))
     ));
+    assert_eq!(store.list(), [good]);
+}
+
+#[test]
+fn a_path_to_a_custom_icon_is_never_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths {
+        data: dir.path().join("data"),
+        apps: dir.path().join("Applications"),
+    };
+    let store = Store::new(&paths);
+    let mut record = record("Mail");
+    record.icon = IconSource::File("/tmp/icon.icns".into());
+    assert!(matches!(store.save(&record), Err(Error::Io(_))));
+    assert!(!paths.data.exists());
+}
+
+#[test]
+fn every_record_is_returned_with_how_it_loaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths {
+        data: dir.path().join("data"),
+        apps: dir.path().join("Applications"),
+    };
+    let store = Store::new(&paths);
+    assert!(store.load_all().unwrap().is_empty());
+    let good = record("Mail");
+    store.save(&good).unwrap();
+    let bad = AppId::parse("aaaaaaaa").unwrap();
+    fs::write(store.file(&bad), "{").unwrap();
+    fs::write(paths.data.join("apps/notes.txt"), "").unwrap();
+    let all = store.load_all().unwrap();
+    assert_eq!(all.len(), 2);
+    for (id, loaded) in all {
+        if id == bad {
+            assert!(matches!(loaded, Err(Error::Format(_))));
+        } else {
+            assert_eq!(loaded.unwrap(), good);
+        }
+    }
     assert_eq!(store.list(), [good]);
 }

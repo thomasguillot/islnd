@@ -1,9 +1,9 @@
 use std::{
     cell::Cell,
     fs::{self, File},
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command},
     sync::mpsc,
     thread,
     time::Duration,
@@ -21,7 +21,7 @@ const ICON: &[u8] = b"icns\0\0\0\x08";
 struct Fake(bool);
 
 impl Running for Fake {
-    fn is_running(&self, _: &str) -> bool {
+    fn is_running(&self, _: &str, _: &Path) -> bool {
         self.0
     }
 }
@@ -31,7 +31,7 @@ impl Running for Fake {
 struct OpensLater(Cell<u32>);
 
 impl Running for OpensLater {
-    fn is_running(&self, _: &str) -> bool {
+    fn is_running(&self, _: &str, _: &Path) -> bool {
         self.0.replace(self.0.get() + 1) > 0
     }
 }
@@ -69,11 +69,11 @@ fn setup() -> Setup {
 
 impl Setup {
     fn create(&self, record: &AppRecord) -> Result<PathBuf, Error> {
-        create(record, &self.template, &self.paths)
+        create(record, &self.template, &self.paths).map(|(app, _)| app)
     }
 
     fn update(&self, record: &AppRecord, running: &dyn Running) -> Result<PathBuf, Error> {
-        update(record, &self.template, &self.paths, running)
+        update(record, &self.template, &self.paths, running).map(|(app, _)| app)
     }
 
     fn refresh(&self, record: &AppRecord, running: &dyn Running) -> Result<Refreshed, Error> {
@@ -392,8 +392,10 @@ fn a_second_operation_on_a_record_waits_for_the_first() {
 
 #[test]
 fn an_app_that_was_never_launched_is_not_running() {
-    let id = record("Mail").id.bundle_id();
-    assert!(!SystemRunning.is_running(&id));
+    let s = setup();
+    let record = record("Mail");
+    let app = s.create(&record).unwrap();
+    assert!(!SystemRunning.is_running(&record.id.bundle_id(), &app));
 }
 
 const OTHER_ICON: &[u8] = b"icns\0\0\0\x09!";
@@ -433,7 +435,7 @@ fn create_keeps_a_copy_of_a_custom_icon() {
     let app = s.create(&record).unwrap();
     let copy = s.copy_of(&record);
     assert_eq!(fs::read(&copy).unwrap(), ICON);
-    assert_eq!(s.stored(&record).icon, IconSource::File(copy));
+    assert_eq!(s.stored(&record).icon, IconSource::Custom);
     assert_eq!(bundled_icon(&app), ICON);
     assert_eq!(s.icons(), 1);
 }
@@ -531,15 +533,17 @@ fn a_failed_update_keeps_the_previous_icon() {
     }
 
     let apps = s.paths.data.join("apps");
+    let ino = fs::metadata(s.copy_of(&record)).unwrap().ino();
     let mut unsaved = record.clone();
     for icon in [record.icon.clone(), preset] {
         unsaved.icon = icon;
         set_mode(&apps, 0o500);
         let result = s.update(&unsaved, &Fake(false));
         set_mode(&apps, 0o755);
-        assert!(matches!(result, Err(Error::Io(_))), "{result:?}");
+        assert!(matches!(result, Err(Error::NotSaved { .. })), "{result:?}");
     }
 
+    assert_eq!(fs::metadata(s.copy_of(&record)).unwrap().ino(), ino);
     assert_eq!(s.stored(&record), stored);
     assert_eq!(fs::read(s.copy_of(&record)).unwrap(), ICON);
     assert_eq!(s.icons(), 1);
@@ -558,5 +562,133 @@ fn switching_to_a_preset_removes_the_copy() {
 
     record.icon = IconSource::File(source);
     s.update(&record, &Fake(false)).unwrap();
-    assert_eq!(s.stored(&record).icon, IconSource::File(s.copy_of(&record)));
+    assert_eq!(s.stored(&record).icon, IconSource::Custom);
+}
+
+fn unwritable_records<T>(s: &Setup, action: impl FnOnce() -> T) -> T {
+    let apps = s.paths.data.join("apps");
+    set_mode(&apps, 0o500);
+    let result = action();
+    set_mode(&apps, 0o755);
+    result
+}
+
+#[test]
+fn create_and_update_return_the_saved_record() {
+    let s = setup();
+    let (record, _) = s.custom("Mail");
+    let (app, mut saved) = create(&record, &s.template, &s.paths).unwrap();
+    assert_eq!(saved.icon, IconSource::Custom);
+    assert_eq!(saved, s.stored(&record));
+    let (_, again) = update(&record, &s.template, &s.paths, &Fake(true)).unwrap();
+    assert_eq!(again, saved);
+    saved.name = "Work".into();
+    let (renamed, returned) = update(&saved, &s.template, &s.paths, &Fake(false)).unwrap();
+    assert_ne!(renamed, app);
+    assert_eq!(returned, s.stored(&record));
+}
+
+#[test]
+fn a_custom_icon_survives_moving_the_data_folder() {
+    let mut s = setup();
+    let (record, source) = s.custom("Mail");
+    s.create(&record).unwrap();
+    fs::remove_file(source).unwrap();
+    let moved = s.dir.path().join("moved");
+    fs::rename(&s.paths.data, &moved).unwrap();
+    s.paths.data = moved;
+    s.template.version = "2.0.0".into();
+    assert_eq!(
+        s.refresh(&record, &Fake(false)).unwrap(),
+        Refreshed::Updated
+    );
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_says_the_app_was_changed() {
+    let s = setup();
+    let mut record = record("Mail");
+    s.create(&record).unwrap();
+    let again = unwritable_records(&s, || s.create(&record));
+    record.name = "Work".into();
+    let renamed = unwritable_records(&s, || s.update(&record, &Fake(false)));
+    for result in [again, renamed] {
+        let error = result.unwrap_err();
+        assert!(
+            matches!(&error, Error::NotSaved { leftover: None, .. }),
+            "{error:?}"
+        );
+        let message = error.to_string();
+        assert!(message.starts_with("The app was changed, but its settings couldn't be saved"));
+        assert!(message.contains("Permission denied"), "{message}");
+    }
+}
+
+#[test]
+fn an_unsaved_change_still_reports_the_previous_version_left_behind() {
+    for rename in [false, true] {
+        let s = setup();
+        let _unlock = Unlock(s.dir.path());
+        let mut record = record("Mail");
+        let app = s.create(&record).unwrap();
+        chflags("uchg", &app.join("Contents/Resources/icon.icns"));
+        if rename {
+            record.name = "Work".into();
+        }
+        let result = unwritable_records(&s, || {
+            if rename {
+                s.update(&record, &Fake(false))
+            } else {
+                s.create(&record)
+            }
+        });
+        let error = result.unwrap_err();
+        let Error::NotSaved {
+            leftover: Some((leftover, _)),
+            ..
+        } = &error
+        else {
+            panic!("{error:?}");
+        };
+        assert!(leftover.join("Contents").exists());
+        let message = error.to_string();
+        assert!(message.contains(leftover.to_str().unwrap()), "{message}");
+        assert!(message.contains("Permission denied"), "{message}");
+    }
+}
+
+struct Ended(Child);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn a_process_started_from_inside_the_bundle_counts_as_running() {
+    let s = setup();
+    let app = s.dir.path().join("Fake.app");
+    let macos = app.join("Contents/MacOS");
+    fs::create_dir_all(&macos).unwrap();
+    let program = macos.join("sleep");
+    fs::copy("/bin/sleep", &program).unwrap();
+    // A copy of a system binary is killed at launch unless it is signed again.
+    let signed = Command::new("/usr/bin/codesign")
+        .args(["--force", "--sign", "-"])
+        .arg(&program)
+        .status()
+        .unwrap();
+    assert!(signed.success());
+    let neighbor = s.dir.path().join("Fake");
+    fs::create_dir(&neighbor).unwrap();
+    let id = record("Mail").id.bundle_id();
+
+    let child = Ended(Command::new(&program).arg("60").spawn().unwrap());
+    thread::sleep(Duration::from_millis(500));
+    assert!(SystemRunning.is_running(&id, &app));
+    assert!(!SystemRunning.is_running(&id, &neighbor));
+    drop(child);
+    assert!(!SystemRunning.is_running(&id, &app));
 }

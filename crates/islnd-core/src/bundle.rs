@@ -29,10 +29,10 @@ pub struct Template {
 // Moved aside and checked before deleting, so nothing else that took its place is lost.
 pub(crate) fn take_back(record: &AppRecord, paths: &Paths) -> Result<(), (PathBuf, io::Error)> {
     let id = &record.id;
-    let Some(new) = listed(id, paths).pop() else {
-        return Ok(());
-    };
     let app = app_path(record, paths);
+    let Some(new) = listed(id, paths).pop() else {
+        return Err((app, io::Error::other("it isn't on record as ours")));
+    };
     let staging = tempfile::Builder::new()
         .prefix(&staging_prefix(id))
         .tempdir_in(&paths.apps)
@@ -43,8 +43,10 @@ pub(crate) fn take_back(record: &AppRecord, paths: &Paths) -> Result<(), (PathBu
         Ok(()) if is_bundle(&out, new, id) => {
             fs::remove_dir_all(&out).map_err(|e| (out.clone(), e))
         }
-        Ok(()) => rename(&out, &app, Rename::Exclusive)
-            .map_err(|e| (out.clone(), stranded(&app, &out, e))),
+        Ok(()) => Err(match rename(&out, &app, Rename::Exclusive) {
+            Ok(()) => (app, io::Error::other("something else is there now")),
+            Err(e) => (out.clone(), stranded(&app, &out, e)),
+        }),
         Err(e) => Err((app, e)),
     };
     discard(&staging);
@@ -54,6 +56,8 @@ pub(crate) fn take_back(record: &AppRecord, paths: &Paths) -> Result<(), (PathBu
     result
 }
 
+/// Builds the app for `record` and puts it in place. It takes no lock and keeps no copy of
+/// a custom icon: use [`create`](crate::create) or [`update`](crate::update) to change an app.
 pub fn install(record: &AppRecord, template: &Template, paths: &Paths) -> Result<PathBuf, Error> {
     install_over(record, record, template, paths, &|| Ok(()))
 }
@@ -68,7 +72,7 @@ pub(crate) fn install_over(
     ready: &dyn Fn() -> Result<(), Error>,
 ) -> Result<PathBuf, Error> {
     record.validate()?;
-    let icon = icon_file(&record.icon, template)?;
+    let icon = icon_file(record, template, paths)?;
     fs::create_dir_all(&paths.apps)?;
     remove_leftovers(&record.id, &paths.apps);
     let target = app_path(record, paths);
@@ -95,23 +99,27 @@ pub fn installed_version(app: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
-pub(crate) fn icon_file(icon: &IconSource, template: &Template) -> Result<PathBuf, Error> {
-    match icon {
-        IconSource::Preset(slug) => Ok(template.presets.join(format!("{slug}.icns"))),
-        IconSource::File(path) => {
-            let usable = path.is_absolute()
-                && path.extension().is_some_and(|e| e == "icns")
-                && fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file());
-            if usable {
-                Ok(path.clone())
-            } else {
-                Err(io::Error::new(
-                    ErrorKind::InvalidInput,
-                    format!("This isn't an .icns file: {}", path.display()),
-                )
-                .into())
-            }
-        }
+pub(crate) fn icon_file(
+    record: &AppRecord,
+    template: &Template,
+    paths: &Paths,
+) -> Result<PathBuf, Error> {
+    let path = match &record.icon {
+        IconSource::Preset(slug) => return Ok(template.presets.join(format!("{slug}.icns"))),
+        IconSource::Custom => paths.icon(&record.id),
+        IconSource::File(path) => path.clone(),
+    };
+    let usable = path.is_absolute()
+        && path.extension().is_some_and(|e| e == "icns")
+        && fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file());
+    if usable {
+        Ok(path)
+    } else {
+        Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("This isn't an .icns file: {}", path.display()),
+        )
+        .into())
     }
 }
 
@@ -826,6 +834,26 @@ mod tests {
         fs::set_permissions(held.join("locked"), fs::Permissions::from_mode(0o700)).unwrap();
         assert!(error.contains("Gmail.app"), "{error}");
         assert!(error.contains(held.to_str().unwrap()), "{error}");
+    }
+
+    #[test]
+    fn taking_back_an_app_that_is_not_there_to_remove_is_not_a_success() {
+        for case in ["something else there", "nothing there", "no list"] {
+            let s = setup("Mail.app");
+            let target = s.path("Mail.app");
+            match case {
+                "something else there" => replace_with_foreign(&target),
+                "nothing there" => fs::remove_dir_all(&target).unwrap(),
+                _ => fs::remove_file(list_file(&s.id, &s.paths)).unwrap(),
+            }
+            let before = listed(&s.id, &s.paths);
+            let result = take_back(&s.record("Mail"), &s.paths);
+            assert!(result.is_err(), "{case}");
+            assert_eq!(listed(&s.id, &s.paths), before, "{case}");
+            if case == "something else there" {
+                assert_eq!(marker(&target), "foreign");
+            }
+        }
     }
 
     #[test]

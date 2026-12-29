@@ -3,6 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::AppId;
+
 pub struct Paths {
     pub data: PathBuf,
     pub apps: PathBuf,
@@ -15,6 +17,10 @@ impl Paths {
             data: home.join("Library/Application Support/com.thomasguillot.islnd"),
             apps: apps_folder(Path::new("/Applications"), &home),
         }
+    }
+
+    pub(crate) fn icon(&self, id: &AppId) -> PathBuf {
+        self.data.join(format!("icons/{}.icns", id.as_str()))
     }
 }
 

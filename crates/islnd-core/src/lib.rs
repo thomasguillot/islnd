@@ -29,6 +29,15 @@ pub enum Error {
     NameTaken(PathBuf),
     #[error("The app is running. Quit it and try again.")]
     Running,
+    #[error(
+        "The app was changed, but its settings couldn't be saved: {cause}{}",
+        also_left(.leftover)
+    )]
+    NotSaved {
+        app: PathBuf,
+        cause: Box<Error>,
+        leftover: Option<(PathBuf, io::Error)>,
+    },
     #[error("{0} isn't installed.")]
     NotInstalled(String),
     #[error(

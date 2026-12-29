@@ -1,7 +1,10 @@
 use std::{
+    ffi::OsString,
     fs::{self, File},
     io::{self, ErrorKind, Write},
+    os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
+    ptr,
 };
 
 use objc2_app_kit::NSRunningApplication;
@@ -14,20 +17,65 @@ use crate::{
         Template, app_path, find_installed, icon_file, install, install_over, installed_version,
         take_back,
     },
-    store::write_atomically,
 };
 
 pub trait Running {
-    fn is_running(&self, bundle_id: &str) -> bool;
+    /// `app` is the installed bundle that has this ID.
+    fn is_running(&self, bundle_id: &str, app: &Path) -> bool;
 }
 
 pub struct SystemRunning;
 
 impl Running for SystemRunning {
-    fn is_running(&self, bundle_id: &str) -> bool {
+    fn is_running(&self, bundle_id: &str, app: &Path) -> bool {
         let id = NSString::from_str(bundle_id);
+        // The list of applications can be out of date in a process without a run loop.
         !NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).is_empty()
+            || runs_inside(app)
     }
+}
+
+fn runs_inside(app: &Path) -> bool {
+    // A process reports its real path, so the bundle's has to be resolved to match.
+    let Ok(app) = fs::canonicalize(app) else {
+        return false;
+    };
+    process_ids()
+        .into_iter()
+        .filter_map(executable)
+        .any(|path| path.starts_with(&app))
+}
+
+fn process_ids() -> Vec<libc::pid_t> {
+    // SAFETY: a null buffer only asks for the number of processes.
+    let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
+    let mut capacity = usize::try_from(count).unwrap_or(0) + 64;
+    loop {
+        let mut ids: Vec<libc::pid_t> = vec![0; capacity];
+        let size = i32::try_from(size_of_val(ids.as_slice())).unwrap_or(i32::MAX);
+        // SAFETY: the size given is that of the buffer.
+        let found = unsafe { libc::proc_listallpids(ids.as_mut_ptr().cast(), size) };
+        let found = usize::try_from(found).unwrap_or(0);
+        if found < capacity {
+            ids.truncate(found);
+            return ids;
+        }
+        capacity *= 2;
+    }
+}
+
+fn executable(id: libc::pid_t) -> Option<PathBuf> {
+    let mut path = vec![0; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: the size given is that of the buffer.
+    let length = unsafe {
+        libc::proc_pidpath(
+            id,
+            path.as_mut_ptr().cast(),
+            libc::PROC_PIDPATHINFO_MAXSIZE as u32,
+        )
+    };
+    path.truncate(usize::try_from(length).ok().filter(|length| *length > 0)?);
+    Some(OsString::from_vec(path).into())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,65 +85,72 @@ pub enum Refreshed {
     Deferred,
 }
 
-pub fn create(record: &AppRecord, template: &Template, paths: &Paths) -> Result<PathBuf, Error> {
+/// Returns the app and the record as saved.
+pub fn create(
+    record: &AppRecord,
+    template: &Template,
+    paths: &Paths,
+) -> Result<(PathBuf, AppRecord), Error> {
     let _lock = lock(&record.id, paths)?;
     let fresh = find_installed(record, paths).is_none();
     record.validate()?;
     let icon = stage_icon(record, template, paths)?;
-    let installed = install(&built_from(record, icon.as_ref()), template, paths);
-    if let Err(e) = &installed
-        && placed(e).is_none()
-    {
-        return installed;
-    }
-    if let Err(cause) = keep(record, icon, paths) {
-        if fresh {
+    let installed = match install(&built_from(record, icon.as_ref()), template, paths) {
+        Err(e) if placed(&e).is_none() => return Err(e),
+        changed => changed,
+    };
+    match keep(record, icon, paths) {
+        Ok(saved) => installed.map(|app| (app, saved)),
+        Err(cause) if fresh => {
             take_back(record, paths).map_err(|(leftover, e)| {
                 io::Error::other(format!(
-                    "The app couldn't be saved ({cause}), and its bundle couldn't be removed ({e}). It is at {}",
+                    "The app couldn't be saved ({cause}), and its bundle at {} couldn't be removed ({e})",
                     leftover.display()
                 ))
             })?;
+            Err(cause)
         }
-        return Err(cause);
+        Err(cause) => Err(not_saved(installed, cause)),
     }
-    installed
 }
 
+/// Returns the app and the record as saved.
 pub fn update(
     record: &AppRecord,
     template: &Template,
     paths: &Paths,
     running: &dyn Running,
-) -> Result<PathBuf, Error> {
+) -> Result<(PathBuf, AppRecord), Error> {
     let _lock = lock(&record.id, paths)?;
     let store = Store::new(paths);
     let stored = store.load(&record.id)?;
     let mut record = record.clone();
     if same_icon(&record, &stored, template, paths) {
-        record.icon = stored.icon.clone();
+        record.icon = IconSource::Custom;
     }
     if stored.name == record.name && stored.icon == record.icon {
         store.save(&record)?;
-        return Ok(find_installed(&record, paths).unwrap_or_else(|| app_path(&record, paths)));
+        let app = find_installed(&record, paths).unwrap_or_else(|| app_path(&record, paths));
+        return Ok((app, record));
     }
     let ready = || closed(&stored, paths, running);
     ready()?;
     record.validate()?;
     let icon = stage_icon(&record, template, paths)?;
     let building = built_from(&record, icon.as_ref());
-    let installed = install_over(&building, &stored, template, paths, &ready);
-    if let Err(e) = &installed
-        && placed(e).is_none()
-    {
-        return installed;
-    }
-    keep(&record, icon, paths)?;
-    if installed.is_ok() && matches!(record.icon, IconSource::Preset(_)) {
+    let installed = match install_over(&building, &stored, template, paths, &ready) {
+        Err(e) if placed(&e).is_none() => return Err(e),
+        changed => changed,
+    };
+    let saved = match keep(&record, icon, paths) {
+        Ok(saved) => saved,
+        Err(cause) => return Err(not_saved(installed, cause)),
+    };
+    if installed.is_ok() && matches!(saved.icon, IconSource::Preset(_)) {
         // A copy left behind is never read, so failing to remove it is harmless.
-        let _ = fs::remove_file(icon_copy(&record.id, paths));
+        let _ = fs::remove_file(paths.icon(&saved.id));
     }
-    installed
+    installed.map(|app| (app, saved))
 }
 
 pub fn refresh(
@@ -109,7 +164,7 @@ pub fn refresh(
     let record = Store::new(paths).load(&record.id)?;
     let app =
         find_installed(&record, paths).ok_or_else(|| Error::NotInstalled(record.name.clone()))?;
-    if running.is_running(&record.id.bundle_id()) {
+    if running.is_running(&record.id.bundle_id(), &app) {
         return Ok(Refreshed::Deferred);
     }
     if installed_version(&app).as_ref() == Some(&template.version) {
@@ -123,19 +178,12 @@ pub fn refresh(
     }
 }
 
-fn icon_copy(id: &AppId, paths: &Paths) -> PathBuf {
-    paths.data.join(format!("icons/{}.icns", id.as_str()))
-}
-
 // The original may have been saved again since it was copied, so the bytes decide.
 fn same_icon(new: &AppRecord, stored: &AppRecord, template: &Template, paths: &Paths) -> bool {
-    let copy = icon_copy(&stored.id, paths);
-    if stored.icon != IconSource::File(copy.clone()) {
-        return false;
-    }
-    matches!(new.icon, IconSource::File(_))
-        && icon_file(&new.icon, template)
-            .and_then(|file| Ok(fs::read(file)? == fs::read(copy)?))
+    stored.icon == IconSource::Custom
+        && matches!(new.icon, IconSource::File(_))
+        && icon_file(new, template, paths)
+            .and_then(|file| Ok(fs::read(file)? == fs::read(paths.icon(&stored.id))?))
             .unwrap_or(false)
 }
 
@@ -145,22 +193,19 @@ fn stage_icon(
     template: &Template,
     paths: &Paths,
 ) -> Result<Option<NamedTempFile>, Error> {
-    let copy = icon_copy(&record.id, paths);
-    match &record.icon {
-        IconSource::File(source) if *source != copy => {
-            let bytes = fs::read(icon_file(&record.icon, template)?)?;
-            let dir = paths.data.join("icons");
-            fs::create_dir_all(&dir)?;
-            let mut staged = tempfile::Builder::new()
-                .prefix(".")
-                .suffix(".icns")
-                .tempfile_in(dir)?;
-            staged.write_all(&bytes)?;
-            staged.as_file().sync_all()?;
-            Ok(Some(staged))
-        }
-        _ => Ok(None),
+    if !matches!(record.icon, IconSource::File(_)) {
+        return Ok(None);
     }
+    let bytes = fs::read(icon_file(record, template, paths)?)?;
+    let dir = paths.data.join("icons");
+    fs::create_dir_all(&dir)?;
+    let mut staged = tempfile::Builder::new()
+        .prefix(".")
+        .suffix(".icns")
+        .tempfile_in(dir)?;
+    staged.write_all(&bytes)?;
+    staged.as_file().sync_all()?;
+    Ok(Some(staged))
 }
 
 fn built_from(record: &AppRecord, icon: Option<&NamedTempFile>) -> AppRecord {
@@ -171,27 +216,78 @@ fn built_from(record: &AppRecord, icon: Option<&NamedTempFile>) -> AppRecord {
     record
 }
 
-// Puts a staged icon in place and saves the record pointing at it, or neither.
-fn keep(record: &AppRecord, icon: Option<NamedTempFile>, paths: &Paths) -> Result<(), Error> {
-    let store = Store::new(paths);
-    let Some(icon) = icon else {
-        return store.save(record);
-    };
-    let copy = icon_copy(&record.id, paths);
-    let before = match fs::read(&copy) {
-        Ok(bytes) => Some(bytes),
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
-    };
-    icon.persist(&copy).map_err(|e| e.error)?;
+fn keep(
+    record: &AppRecord,
+    icon: Option<NamedTempFile>,
+    paths: &Paths,
+) -> Result<AppRecord, Error> {
+    keep_with(record, icon, paths, |record| Store::new(paths).save(record))
+}
+
+fn keep_with(
+    record: &AppRecord,
+    icon: Option<NamedTempFile>,
+    paths: &Paths,
+    save: impl FnOnce(&AppRecord) -> Result<(), Error>,
+) -> Result<AppRecord, Error> {
     let mut record = record.clone();
-    record.icon = IconSource::File(copy.clone());
-    store.save(&record).inspect_err(|_| {
-        let _ = match before {
-            Some(bytes) => write_atomically(&copy, &bytes),
-            None => fs::remove_file(&copy),
-        };
-    })
+    let Some(icon) = icon else {
+        save(&record)?;
+        return Ok(record);
+    };
+    record.icon = IconSource::Custom;
+    let copy = paths.icon(&record.id);
+    let aside = set_aside(&copy, &record.id)?;
+    let kept = icon
+        .persist(&copy)
+        .map_err(|e| e.error.into())
+        .and_then(|_| save(&record));
+    let Err(cause) = kept else {
+        if let Some(aside) = aside {
+            let _ = fs::remove_file(aside);
+        }
+        return Ok(record);
+    };
+    // Renaming needs no free space, unlike writing the old bytes again.
+    let (undone, failure, at) = match &aside {
+        Some(aside) => (
+            fs::rename(aside, &copy),
+            "the previous icon couldn't be put back",
+            aside,
+        ),
+        None => (
+            fs::remove_file(&copy).or_else(|e| match e.kind() {
+                ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            }),
+            "the new icon couldn't be removed",
+            &copy,
+        ),
+    };
+    match undone {
+        Ok(()) => Err(cause),
+        Err(e) => Err(io::Error::other(format!(
+            "{cause}; {failure} ({e}) and is at {}",
+            at.display()
+        ))
+        .into()),
+    }
+}
+
+// A new name each time, so a copy that an earlier failure left aside is not overwritten.
+fn set_aside(copy: &Path, id: &AppId) -> io::Result<Option<PathBuf>> {
+    match fs::symlink_metadata(copy) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+        Ok(_) => {}
+    }
+    let aside = tempfile::Builder::new()
+        .prefix(&format!("{}.previous-", id.as_str()))
+        .suffix(".icns")
+        .tempfile_in(copy.parent().unwrap_or(Path::new(".")))?
+        .into_temp_path();
+    fs::rename(copy, &aside)?;
+    Ok(Some(aside.keep()?))
 }
 
 // Held until the file is closed. The file stays, as removing it would split the lock in two.
@@ -208,20 +304,98 @@ fn lock(id: &AppId, paths: &Paths) -> io::Result<File> {
 }
 
 fn closed(record: &AppRecord, paths: &Paths, running: &dyn Running) -> Result<(), Error> {
-    if running.is_running(&record.id.bundle_id()) {
+    let app =
+        find_installed(record, paths).ok_or_else(|| Error::NotInstalled(record.name.clone()))?;
+    if running.is_running(&record.id.bundle_id(), &app) {
         Err(Error::Running)
-    } else if find_installed(record, paths).is_none() {
-        Err(Error::NotInstalled(record.name.clone()))
     } else {
         Ok(())
     }
 }
 
-// The new app, for the errors that leave it working.
 fn placed(error: &Error) -> Option<&Path> {
     match error {
         Error::NotRemoved { app, .. } => Some(app),
         Error::NotRenamed { target, .. } => Some(target),
         _ => None,
+    }
+}
+
+// The app is already changed here, so the error has to say so and keep what install reported.
+fn not_saved(installed: Result<PathBuf, Error>, cause: Error) -> Error {
+    let (app, leftover) = match installed {
+        Ok(app) => (app, None),
+        Err(Error::NotRemoved {
+            app,
+            leftover,
+            source,
+        }) => (app, Some((leftover, source))),
+        Err(Error::NotRenamed {
+            target, leftover, ..
+        }) => (target, leftover),
+        Err(_) => return cause,
+    };
+    Error::NotSaved {
+        app,
+        cause: Box::new(cause),
+        leftover,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn an_icon_that_cannot_be_put_back_is_reported_with_where_it_is() {
+        for previous in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = Paths {
+                data: dir.path().join("data"),
+                apps: dir.path().join("Applications"),
+            };
+            let source = dir.path().join("mine.icns");
+            fs::write(&source, "new").unwrap();
+            let url = "https://example.com/".parse().unwrap();
+            let record = AppRecord::new("Mail", url, IconSource::File(source)).unwrap();
+            let template = Template {
+                runtime: PathBuf::new(),
+                presets: PathBuf::new(),
+                version: String::new(),
+            };
+            let icons = paths.data.join("icons");
+            let copy = paths.icon(&record.id);
+            fs::create_dir_all(&icons).unwrap();
+            if previous {
+                fs::write(&copy, "old").unwrap();
+            }
+            let staged = stage_icon(&record, &template, &paths).unwrap();
+
+            let error = keep_with(&record, staged, &paths, |_| {
+                fs::set_permissions(&icons, fs::Permissions::from_mode(0o500)).unwrap();
+                Err(io::Error::other("no room").into())
+            })
+            .unwrap_err()
+            .to_string();
+
+            fs::set_permissions(&icons, fs::Permissions::from_mode(0o700)).unwrap();
+            let left: Vec<_> = fs::read_dir(&icons)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| *p != copy)
+                .collect();
+            let at = if previous {
+                assert_eq!(left.len(), 1);
+                assert_eq!(fs::read_to_string(&left[0]).unwrap(), "old");
+                &left[0]
+            } else {
+                assert!(left.is_empty());
+                &copy
+            };
+            assert!(error.contains("no room"), "{error}");
+            assert!(error.contains(at.to_str().unwrap()), "{error}");
+        }
     }
 }
