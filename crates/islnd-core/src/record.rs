@@ -112,7 +112,8 @@ impl AppRecord {
         if parse_name(&self.name)? != self.name {
             return Err(Error::InvalidName(self.name.clone()));
         }
-        if !is_allowed(&self.url) {
+        // The equality refuses a Url like "example.com:443", which parse_address would complete.
+        if parse_address(self.url.as_str())? != self.url {
             return Err(Error::InvalidAddress(without_credentials(
                 self.url.as_str(),
             )));

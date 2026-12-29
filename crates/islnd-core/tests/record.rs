@@ -105,6 +105,7 @@ fn rejects_addresses() {
         "http://example.com",
         "http://test",
         "http://.test",
+        "https://localhost./",
         "http://news.test.example.com",
         "http://localhost.example.com",
         "file:///etc/passwd",
@@ -199,6 +200,7 @@ fn new_records_reject_refused_urls() {
         "example.com:443",
         "https://user:pw@example.com/",
         "https://gmail/",
+        "https://localhost./",
     ] {
         let url = Url::parse(bad).unwrap();
         let result = AppRecord::new("Mail", url, IconSource::Preset("gmail".into()));

@@ -1,10 +1,12 @@
 use std::{io, path::PathBuf};
 
+mod bundle;
 mod paths;
 mod presets;
 mod record;
 mod store;
 
+pub use bundle::{Template, find_installed, install, installed_version};
 pub use paths::Paths;
 pub use presets::{Preset, presets};
 pub use record::{AppId, AppRecord, BUNDLE_PREFIX, IconSource, parse_address, parse_name};

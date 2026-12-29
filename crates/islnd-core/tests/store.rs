@@ -160,6 +160,7 @@ fn invalid_records_are_not_loaded() {
         "javascript:alert(1)",
         "https://user:pw@example.com/",
         "https://gmail/",
+        "https://localhost./",
         "https://1234/",
         "https://0x7f.1/",
         "gmail",
