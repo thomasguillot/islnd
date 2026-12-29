@@ -4,7 +4,7 @@ import light from "../pictures/new-app.svg";
 export function NewTile() {
   return (
     <span className="tile">
-      <picture>
+      <picture className="drawing">
         <source srcSet={dark} media="(prefers-color-scheme: dark)" />
         <img src={light} alt="" draggable={false} />
       </picture>

@@ -8,16 +8,11 @@ type Props = {
 };
 
 export function Tile({ picture, set = "classic" }: Props) {
-  if (!picture) {
-    return (
-      <span className="tile is-blank">
-        <AppWindow aria-hidden />
-      </span>
-    );
-  }
   return (
-    <span className={`tile is-${set}`}>
-      <img src={picture} alt="" draggable={false} />
+    <span className={picture ? `tile is-${set}` : "tile is-blank"}>
+      <span className="drawing">
+        {picture ? <img src={picture} alt="" draggable={false} /> : <AppWindow aria-hidden />}
+      </span>
     </span>
   );
 }
