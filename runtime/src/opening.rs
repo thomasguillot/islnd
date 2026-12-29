@@ -1,3 +1,4 @@
+use islnd_core::{safari_user_agent, safari_version};
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::NSAutoresizingMaskOptions;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
@@ -13,7 +14,6 @@ use crate::{
     leaving::Stage,
     row::push_row,
     session,
-    shell::safari_user_agent,
     site::{Site, change, common, native, read, show, view},
     window, zoom,
 };
@@ -127,12 +127,4 @@ pub fn build(
         });
     })?;
     view(id).ok_or(tauri::Error::WebviewNotFound)
-}
-
-fn safari_version() -> Option<String> {
-    plist::Value::from_file("/Applications/Safari.app/Contents/Info.plist")
-        .ok()?
-        .into_dictionary()?
-        .remove("CFBundleShortVersionString")?
-        .into_string()
 }

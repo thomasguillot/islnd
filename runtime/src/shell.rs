@@ -1,7 +1,5 @@
 use tauri::Url;
 
-const FALLBACK_SAFARI: &str = "18.6";
-
 #[derive(Debug, PartialEq)]
 pub enum LinkAction {
     Web,
@@ -16,17 +14,6 @@ pub enum NewWindow {
     Popup,
     External(Url),
     Refuse,
-}
-
-pub fn safari_user_agent(version: Option<&str>) -> String {
-    let version = version
-        .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))
-        .filter(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.'))
-        .unwrap_or(FALLBACK_SAFARI);
-    format!(
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
-         (KHTML, like Gecko) Version/{version} Safari/605.1.15"
-    )
 }
 
 pub fn classify(url: &Url) -> LinkAction {
@@ -61,22 +48,6 @@ mod tests {
 
     fn classified(url: &str) -> LinkAction {
         classify(&Url::parse(url).unwrap())
-    }
-
-    #[test]
-    fn the_user_agent_carries_the_safari_version() {
-        let agent = safari_user_agent(Some("27.3.1"));
-        assert!(agent.starts_with("Mozilla/5.0 (Macintosh; "));
-        assert!(agent.ends_with("Version/27.3.1 Safari/605.1.15"));
-    }
-
-    #[test]
-    fn the_user_agent_survives_a_missing_or_odd_version() {
-        let fallback = safari_user_agent(None);
-        assert!(fallback.ends_with("Version/18.6 Safari/605.1.15"));
-        for odd in ["", ".", "27\r\nX: y", "27 beta"] {
-            assert_eq!(safari_user_agent(Some(odd)), fallback);
-        }
     }
 
     #[test]
