@@ -1,5 +1,5 @@
 {
-  "productName": "Islnd app",
+  "productName": "islnd app",
   "version": "0.1.0",
   "identifier": "com.thomasguillot.islnd.runtime",
   "build": { "frontendDist": "dist" },

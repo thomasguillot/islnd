@@ -163,7 +163,7 @@ fn is_newer(json: &[u8]) -> bool {
 fn refuse_newer(path: &Path) -> Result<(), Error> {
     match fs::read(path) {
         Ok(json) if is_newer(&json) => Err(Error::Format(
-            "a newer version of Islnd saved this window".to_owned(),
+            "a newer version of islnd saved this window".to_owned(),
         )),
         Ok(_) => Ok(()),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),

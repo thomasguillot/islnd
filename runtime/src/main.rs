@@ -48,7 +48,7 @@ use tauri::{App, RunEvent};
 
 /// How long to wait for islnd to finish changing this app.
 const PATIENCE: Duration = Duration::from_secs(10);
-const MISSING: &str = "This app's settings are missing. Open Islnd to repair it.";
+const MISSING: &str = "This app's settings are missing. Open islnd to repair it.";
 
 fn main() {
     let mtm = MainThreadMarker::new().expect("main runs on the main thread");

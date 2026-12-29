@@ -52,7 +52,7 @@ pub enum Error {
     NameTaken(PathBuf),
     #[error("The app is running. Quit it and try again.")]
     Running,
-    #[error("Islnd is changing this app. Try again in a moment.")]
+    #[error("islnd is changing this app. Try again in a moment.")]
     Changing,
     #[error(
         "The app was changed, but its settings couldn't be saved: {cause}{}",
