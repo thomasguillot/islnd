@@ -1,16 +1,28 @@
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, HashSet},
+    iter,
+};
 
 use adblock::{content_blocking::CbRule, lists::ParsedLine};
 
 use crate::{
+    Problem,
     checks::{is_valid, is_whole_site, only_valid_sites},
-    convert::converted,
+    convert::{Budget, converted, sites_size},
 };
 
 const WHOLE_PAGE: [&str; 4] = ["*", "html", "body", ":root"];
 
-pub(crate) fn hiding(line: &str, rule: ParsedLine) -> Option<CbRule> {
-    let mut rule = converted(rule).pop()?;
+pub(crate) fn hiding(
+    line: &str,
+    rule: ParsedLine,
+    budget: &mut Budget,
+) -> Result<Option<CbRule>, Problem> {
+    let rule = converted(rule, budget)?.pop();
+    Ok(rule.and_then(|rule| harmless(line, rule)))
+}
+
+fn harmless(line: &str, mut rule: CbRule) -> Option<CbRule> {
     let trigger = &mut rule.trigger;
     // The converter drops a site it can't read, and the rule would then hold everywhere.
     if !line.starts_with('#') && trigger.if_domain.is_none() && trigger.unless_domain.is_none() {
@@ -54,6 +66,9 @@ pub(crate) struct Shown(HashMap<String, Spared>);
 #[derive(Default)]
 struct Spared {
     sites: Vec<String>,
+    names: HashSet<String>,
+    /// All that the sites belong to, themselves included.
+    around: HashSet<String>,
     everywhere: bool,
 }
 
@@ -67,9 +82,18 @@ impl Shown {
             let site = site.to_ascii_lowercase();
             let site = idna::domain_to_ascii(&site).map(|site| format!("*{site}"));
             match site {
-                Ok(site) if is_valid(&site) => spared.sites.push(site),
+                Ok(site) if is_valid(&site) => spared.add(site),
                 _ => spared.everywhere = true,
             }
+        }
+    }
+
+    /// How much `leave_out` adds to a rule.
+    pub(crate) fn added(&self, rule: &CbRule) -> usize {
+        let selector = rule.action.selector.as_deref().unwrap_or_default().trim();
+        match self.0.get(selector) {
+            Some(spared) if rule.trigger.if_domain.is_none() => sites_size(&spared.sites),
+            _ => 0,
         }
     }
 
@@ -84,7 +108,7 @@ impl Shown {
         let trigger = &mut rule.trigger;
         if let Some(sites) = &mut trigger.if_domain {
             // WebKit can't hold a rule to a site and spare a part of it.
-            sites.retain(|site| !spared.sites.iter().any(|other| overlap(site, other)));
+            sites.retain(|site| !spared.overlaps(site));
             return (!sites.is_empty()).then_some(rule);
         }
         let unless = trigger.unless_domain.get_or_insert_default();
@@ -93,11 +117,24 @@ impl Shown {
     }
 }
 
-fn overlap(one: &str, other: &str) -> bool {
-    let (one, other) = (one.trim_start_matches('*'), other.trim_start_matches('*'));
-    let within = |host: &str, site: &str| {
-        host.strip_suffix(site)
-            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
-    };
-    within(one, other) || within(other, one)
+impl Spared {
+    fn add(&mut self, site: String) {
+        let name = site.trim_start_matches('*');
+        if self.names.insert(name.to_owned()) {
+            self.around.extend(with_parents(name).map(str::to_owned));
+            self.sites.push(site);
+        }
+    }
+
+    fn overlaps(&self, site: &str) -> bool {
+        let name = site.trim_start_matches('*');
+        self.around.contains(name) || with_parents(name).any(|parent| self.names.contains(parent))
+    }
+}
+
+/// "a.b.test", "b.test" and "test".
+fn with_parents(name: &str) -> impl Iterator<Item = &str> {
+    iter::successors(Some(name), |name| {
+        name.split_once('.').map(|(_, parent)| parent)
+    })
 }

@@ -3,6 +3,7 @@ mod convert;
 mod fetch;
 mod hiding;
 mod sign_in;
+mod sites;
 
 use thiserror::Error;
 use url::Url;
@@ -39,7 +40,7 @@ pub enum Problem {
     Unreachable(String),
     #[error("the server answered with status {0}")]
     Status(u16),
-    #[error("the list is too large")]
+    #[error("the list or what it is made into is too large")]
     TooLarge,
     #[error("the download was cut short")]
     CutShort,

@@ -222,6 +222,34 @@ fn a_server_that_stops_answering_is_given_up_on() {
 }
 
 #[test]
+fn a_server_that_answers_drop_by_drop_is_given_up_on() {
+    let limits = Limits {
+        time: Duration::from_millis(500),
+        ..LIMITS
+    };
+    let head = "HTTP/1.1 200 OK\r\nContent-Length: 900\r\n\r\n";
+    for slowly in [head.to_owned(), "a".repeat(900)] {
+        let server = Server::new(move |stream| {
+            if !slowly.starts_with("HTTP") {
+                let _ = stream.write_all(head.as_bytes());
+            }
+            for byte in slowly.bytes() {
+                if stream.write_all(&[byte]).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let started = Instant::now();
+        assert!(matches!(
+            server.fetch_within(&limits),
+            Err(Problem::Unreachable(_))
+        ));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+}
+
+#[test]
 fn text_that_is_not_utf_8_is_refused() {
     let server = Server::sending(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n\xff\xfe".to_vec());
     assert_eq!(server.fetch(), Err(Problem::NotAList));

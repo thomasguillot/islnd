@@ -1,8 +1,10 @@
 use adblock::content_blocking::CbTrigger;
 use regex::Regex;
 
+const HOST_LENGTH: usize = 253;
+
 /// Ordinary addresses. A rule for all sites that matches one of them is a mistake or worse.
-const ORDINARY: [&str; 8] = [
+const ORDINARY: [&str; 13] = [
     "https://www.example.com/",
     "https://example.org/index.html",
     "http://docs.example.net/css/style.css",
@@ -11,6 +13,11 @@ const ORDINARY: [&str; 8] = [
     "https://api.example.de/v1/items",
     "https://www.example.com.au/news/2026/",
     "https://example.co.jp/video.mp4",
+    "wss://live.example.com/socket",
+    "ws://example.net/",
+    "ftp://example.org/file.zip",
+    "blob:https://www.example.com/1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
+    "data:image/png;base64,iVBORw0KGgo=",
 ];
 
 /// Whether the pattern names a host that is more than a suffix such as "co.uk".
@@ -23,6 +30,16 @@ pub(crate) fn is_narrow(pattern: &str) -> bool {
         .next()
         .unwrap_or_default();
     host.trim_matches('.').contains('.') && host.len() > 6
+}
+
+/// Quicker than building a regular expression, which 100,000 lines would take seconds for.
+pub(crate) fn may_be_ordinary(pattern: &str) -> bool {
+    let pattern = pattern.to_ascii_lowercase();
+    ORDINARY.iter().any(|address| {
+        let address = address.to_ascii_lowercase();
+        let mut pieces = pattern.split(['*', '^', '|']);
+        pieces.all(|piece| address.contains(piece))
+    })
 }
 
 pub(crate) fn is_ordinary(url_filters: &[String]) -> bool {
@@ -40,7 +57,7 @@ pub(crate) fn is_valid(site: &str) -> bool {
     let allowed = |byte: u8| {
         byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'_')
     };
-    !host.is_empty() && host.bytes().all(allowed)
+    (1..=HOST_LENGTH).contains(&host.len()) && host.bytes().all(allowed)
 }
 
 /// More than "com", which would stand for every site under it.
