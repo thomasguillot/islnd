@@ -8,76 +8,66 @@ use std::{
     time::SystemTime,
 };
 
-use islnd_core::free_name;
+use islnd_core::{AppId, free_name};
 
 const ATTEMPTS: usize = 100;
+const PARTIAL_START: &str = ".islnd-";
+const PARTIAL_END: &str = ".download";
 
-/// A download on its way to its final name. Until it is complete it sits in a folder of its
-/// own, so half a file never passes for a whole one and nothing is ever overwritten.
+/// A download on its way to its final name. Until it is complete it is a hidden file, so half a
+/// file never passes for a whole one and nothing is ever overwritten.
 pub struct Landing {
     pub target: PathBuf,
-    folder: PathBuf,
+    pub partial: PathBuf,
 }
 
 impl Landing {
-    pub fn reserve(downloads: &Path, target: PathBuf, taken: &[PathBuf]) -> io::Result<Self> {
-        fs::create_dir_all(downloads)?;
-        let wanted = format!("{}.download", name(&target));
-        let (folder, ()) =
-            in_free_place(downloads, &wanted, taken, |folder| fs::create_dir(folder))?;
-        Ok(Self { target, folder })
+    pub fn new(target: PathBuf) -> io::Result<Self> {
+        let folder = target.parent().unwrap_or(Path::new("/"));
+        fs::create_dir_all(folder)?;
+        let random = AppId::random();
+        let partial = folder.join(format!("{PARTIAL_START}{}{PARTIAL_END}", random.as_str()));
+        Ok(Self { target, partial })
     }
 
-    pub fn file(&self) -> PathBuf {
-        self.folder.join(name(&self.target))
-    }
-
-    pub fn settle(
-        self,
-        taken: &[PathBuf],
-        mark: impl FnOnce(&Path) -> io::Result<()>,
-    ) -> io::Result<PathBuf> {
-        let kept = mark(&self.file()).and_then(|()| self.place(taken));
-        self.discard();
+    pub fn settle(self, taken: &[PathBuf], app: &str) -> io::Result<PathBuf> {
+        let kept = quarantine(&self.partial, app).and_then(|()| self.place(taken));
+        if kept.is_err() {
+            self.discard();
+        }
         kept
     }
 
     fn place(&self, taken: &[PathBuf]) -> io::Result<PathBuf> {
-        let downloads = self.target.parent().unwrap_or(Path::new("/"));
-        let others: Vec<_> = taken
+        let folder = self.target.parent().unwrap_or(Path::new("/"));
+        let mut taken: Vec<_> = taken
             .iter()
             .filter(|path| **path != self.target)
             .cloned()
             .collect();
-        let (target, ()) = in_free_place(downloads, &name(&self.target), &others, |target| {
-            move_to_free(&self.file(), target)
-        })?;
-        Ok(target)
+        // Another program may take a name at any moment, so only the attempt itself tells.
+        for _ in 0..ATTEMPTS {
+            let target = free_name(folder, &name(&self.target), &taken);
+            match move_to_free(&self.partial, &target) {
+                Ok(()) => return Ok(target),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => taken.push(target),
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
     }
 
     pub fn discard(&self) {
-        let _ = fs::remove_file(self.file());
-        let _ = fs::remove_dir(&self.folder);
+        remove_partial(&self.partial);
     }
 }
 
-/// Another program may take a name at any moment, so only the attempt itself tells.
-fn in_free_place<T>(
-    folder: &Path,
-    wanted: &str,
-    taken: &[PathBuf],
-    mut attempt: impl FnMut(&Path) -> io::Result<T>,
-) -> io::Result<(PathBuf, T)> {
-    let mut taken = taken.to_vec();
-    for _ in 0..ATTEMPTS {
-        let path = free_name(folder, wanted, &taken);
-        match attempt(&path) {
-            Ok(made) => return Ok((path, made)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => taken.push(path),
-            Err(e) => return Err(e),
-        }
+/// Removes an unfinished download, and nothing else.
+pub fn remove_partial(path: &Path) {
+    let name = name(path);
+    if name.starts_with(PARTIAL_START) && name.ends_with(PARTIAL_END) {
+        let _ = fs::remove_file(path);
     }
-    Err(io::ErrorKind::AlreadyExists.into())
 }
 
 // Unlike rename(2), this fails when something is already there.
@@ -126,10 +116,9 @@ pub fn name(path: &Path) -> String {
 mod tests {
     use super::*;
 
-    fn start(downloads: &Path, suggested: &str, taken: &[PathBuf], text: &str) -> Landing {
-        let target = free_name(downloads, suggested, taken);
-        let landing = Landing::reserve(downloads, target, taken).unwrap();
-        fs::write(landing.file(), text).unwrap();
+    fn start(folder: &Path, suggested: &str, taken: &[PathBuf], text: &str) -> Landing {
+        let landing = Landing::new(free_name(folder, suggested, taken)).unwrap();
+        fs::write(&landing.partial, text).unwrap();
         landing
     }
 
@@ -146,8 +135,8 @@ mod tests {
     fn a_file_gets_its_name_only_when_it_is_complete() {
         let folder = tempfile::tempdir().unwrap();
         let landing = start(folder.path(), "report.pdf", &[], "all of it");
-        assert_eq!(names(folder.path()), ["report.pdf.download"]);
-        let path = landing.settle(&[], |_| Ok(())).unwrap();
+        assert!(names(folder.path())[0].starts_with(".islnd-"));
+        let path = landing.settle(&[], "Mail").unwrap();
         assert_eq!(names(folder.path()), ["report.pdf"]);
         assert_eq!(fs::read_to_string(path).unwrap(), "all of it");
     }
@@ -158,8 +147,8 @@ mod tests {
         let first = start(folder.path(), "a.txt", &[], "first");
         let taken = [first.target.clone()];
         let second = start(folder.path(), "a.txt", &taken, "second");
-        second.settle(&taken, |_| Ok(())).unwrap();
-        first.settle(&[], |_| Ok(())).unwrap();
+        second.settle(&taken, "Mail").unwrap();
+        first.settle(&[], "Mail").unwrap();
         assert_eq!(names(folder.path()), ["a 2.txt", "a.txt"]);
         let read = |name| fs::read_to_string(folder.path().join(name)).unwrap();
         assert_eq!(
@@ -173,7 +162,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let landing = start(folder.path(), "a.txt", &[], "new");
         fs::write(folder.path().join("a.txt"), "mine").unwrap();
-        let path = landing.settle(&[], |_| Ok(())).unwrap();
+        let path = landing.settle(&[], "Mail").unwrap();
         assert_eq!(name(&path), "a 2.txt");
         let mine = fs::read_to_string(folder.path().join("a.txt")).unwrap();
         assert_eq!(mine, "mine");
@@ -193,20 +182,20 @@ mod tests {
     #[test]
     fn a_failed_download_leaves_nothing_of_its_own() {
         let folder = tempfile::tempdir().unwrap();
-        fs::create_dir(folder.path().join("a.txt.download")).unwrap();
-        fs::write(folder.path().join("a.txt.download/keep"), "mine").unwrap();
+        fs::write(folder.path().join("a.txt"), "mine").unwrap();
         let landing = start(folder.path(), "a.txt", &[], "half");
         landing.discard();
-        assert_eq!(names(folder.path()), ["a.txt.download"]);
-        assert!(folder.path().join("a.txt.download/keep").exists());
+        assert_eq!(names(folder.path()), ["a.txt"]);
+        remove_partial(&folder.path().join("a.txt"));
+        assert_eq!(names(folder.path()), ["a.txt"]);
     }
 
     #[test]
     fn a_file_that_cannot_be_marked_is_not_kept() {
         let folder = tempfile::tempdir().unwrap();
         let landing = start(folder.path(), "a.txt", &[], "text");
-        let refused = landing.settle(&[], |_| Err(io::ErrorKind::PermissionDenied.into()));
-        assert!(refused.is_err());
+        fs::remove_file(&landing.partial).unwrap();
+        assert!(landing.settle(&[], "Mail").is_err());
         assert!(names(folder.path()).is_empty());
     }
 

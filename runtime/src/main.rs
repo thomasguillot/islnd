@@ -150,6 +150,7 @@ fn run(record: AppRecord, held: File) {
 fn open(app: &mut App, record: AppRecord) -> tauri::Result<()> {
     let mtm = MainThreadMarker::new().expect("setup runs on the main thread");
     let saved = session::start(paths(), record.id.clone());
+    downloads::tidy();
     input::watch();
     quit::watch(mtm);
     menu::install(&record.name, record.tabs, mtm);

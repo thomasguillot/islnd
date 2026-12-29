@@ -13,19 +13,24 @@ use objc2::{
 };
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{
-    NSArray, NSData, NSError, NSHTTPURLResponse, NSString, NSURL, NSURLResponse,
+    NSArray, NSData, NSError, NSHTTPURLResponse, NSString, NSURL, NSURLResponse, NSUserDefaults,
 };
 use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 use serde::Serialize;
 
 use crate::{
-    landing::{Landing, name, quarantine},
+    landing::{Landing, name, quarantine, remove_partial},
     later::later,
     row::push_row,
     site,
 };
 
 const SHOWN_FOR: Duration = Duration::from_secs(10);
+/// How long the top row may ask for a finished file.
+const KEPT_FOR: f64 = 300.0;
+const MARK_EVERY: f64 = 0.05;
+const MARK_TRIES: u32 = 100;
+pub const UNFINISHED: &str = "UnfinishedDownloads";
 
 /// What the top row says about the latest download.
 #[derive(Serialize)]
@@ -117,6 +122,17 @@ pub fn show(id: u32) {
     NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&urls);
 }
 
+/// Removes what was left if the app didn't get to it the last time. The folder itself isn't
+/// searched, as macOS would ask for access to it at every start.
+pub fn tidy() {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let left = defaults.stringArrayForKey(&NSString::from_str(UNFINISHED));
+    for path in left.iter().flatten() {
+        remove_partial(Path::new(&path.to_string()));
+    }
+    defaults.removeObjectForKey(&NSString::from_str(UNFINISHED));
+}
+
 /// Removes what unfinished downloads left, before the app quits.
 pub fn abandon() {
     let items = DOWNLOADS.with_borrow_mut(|all| std::mem::take(&mut all.items));
@@ -124,6 +140,32 @@ pub fn abandon() {
         if let State::Loading(landing) = item.state {
             landing.discard();
         }
+    }
+    note_unfinished();
+}
+
+fn note_unfinished() {
+    let paths: Vec<_> = DOWNLOADS.with_borrow(|all| {
+        let loading = all.items.iter().filter_map(|item| match &item.state {
+            State::Loading(landing) => Some(landing.partial.to_string_lossy()),
+            _ => None,
+        });
+        loading.map(|path| NSString::from_str(&path)).collect()
+    });
+    let paths = NSArray::from_retained_slice(&paths);
+    let defaults = NSUserDefaults::standardUserDefaults();
+    unsafe { defaults.setObject_forKey(Some(&paths), &NSString::from_str(UNFINISHED)) };
+}
+
+/// Marks the file as soon as the web engine has made it, not only when it is complete.
+fn mark_early(file: PathBuf, tries: u32) {
+    let loading = DOWNLOADS.with_borrow(|all| {
+        all.items
+            .iter()
+            .any(|item| matches!(&item.state, State::Loading(landing) if landing.partial == file))
+    });
+    if loading && tries > 0 && quarantine(&file, &site::app_name()).is_err() {
+        later(MARK_EVERY, move || mark_early(file, tries - 1));
     }
 }
 
@@ -157,12 +199,16 @@ define_class!(
                 .is_some_and(|response| response.statusCode() >= 400);
             let file = begin(download, &suggested.to_string(), refused);
             let given = file.is_some();
-            let url = file.map(|file| file_url(&file));
+            let url = file.as_deref().map(file_url);
             let url = url
                 .as_ref()
                 .map_or(std::ptr::null_mut(), |url| Retained::as_ptr(url).cast_mut());
             handler.call((url,));
+            if let Some(file) = file {
+                mark_early(file, MARK_TRIES);
+            }
             if given {
+                note_unfinished();
                 push_row();
             } else {
                 end(download, false);
@@ -191,9 +237,9 @@ fn begin(download: &WKDownload, suggested: &str, refused: bool) -> Option<PathBu
         if refused {
             return None;
         }
-        match Landing::reserve(&folder, target, &taken) {
+        match Landing::new(target) {
             Ok(landing) => {
-                let file = landing.file();
+                let file = landing.partial.clone();
                 item.state = State::Loading(landing);
                 Some(file)
             }
@@ -207,35 +253,36 @@ fn begin(download: &WKDownload, suggested: &str, refused: bool) -> Option<PathBu
 
 fn end(download: &WKDownload, complete: bool) {
     let agent = site::app_name();
-    DOWNLOADS.with_borrow_mut(|all| {
+    let id = DOWNLOADS.with_borrow_mut(|all| {
         let taken = all.taken();
-        let Some(item) = all.item(download) else {
-            return;
-        };
+        let item = all.item(download)?;
         item.download = None;
         let now = Instant::now();
         item.state = match std::mem::replace(&mut item.state, State::Failed(now)) {
-            State::Loading(landing) if complete => {
-                match landing.settle(&taken, |file| quarantine(file, &agent)) {
-                    Ok(path) => {
-                        item.name = name(&path);
-                        State::Saved(path, now)
-                    }
-                    Err(e) => {
-                        eprintln!("can't keep the download: {e}");
-                        State::Failed(now)
-                    }
+            State::Loading(landing) if complete => match landing.settle(&taken, &agent) {
+                Ok(path) => {
+                    item.name = name(&path);
+                    State::Saved(path, now)
                 }
-            }
+                Err(e) => {
+                    eprintln!("can't keep the download: {e}");
+                    State::Failed(now)
+                }
+            },
             State::Loading(landing) => {
                 landing.discard();
                 State::Failed(now)
             }
             _ => State::Failed(now),
         };
+        Some(item.id)
     });
+    note_unfinished();
     push_row();
     later(SHOWN_FOR.as_secs_f64() + 0.1, push_row);
+    later(KEPT_FOR, move || {
+        DOWNLOADS.with_borrow_mut(|all| all.items.retain(|item| Some(item.id) != id));
+    });
 }
 
 impl Downloads {
