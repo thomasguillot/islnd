@@ -10,8 +10,8 @@ use std::{
 };
 
 use islnd_core::{
-    AppId, AppRecord, Error, Frame, IconSource, Paths, Running, SessionState, SiteData, Store,
-    SystemRunning, SystemTrash, Template, Trash, clear_data, create, delete,
+    AppId, AppRecord, Error, Frame, IconSource, Paths, Running, SavedTab, SessionState, SiteData,
+    Store, SystemRunning, SystemTrash, Template, Trash, clear_data, create, delete, hold_open,
 };
 use tempfile::TempDir;
 
@@ -435,25 +435,36 @@ fn an_app_that_opens_while_it_is_trashed_keeps_its_data() {
 fn an_app_that_holds_its_open_lock_counts_as_running() {
     let s = setup();
     let (record, app) = s.app("Mail");
-    let held = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(
-            s.paths
-                .data
-                .join(format!("locks/{}.open", record.id.as_str())),
-        )
-        .unwrap();
-    held.lock_shared().unwrap();
-
-    assert!(matches!(s.clear(&record.id), Err(Error::Running)));
+    let held = hold_open(&record.id, &s.paths, Duration::ZERO).unwrap();
+    let again = hold_open(&record.id, &s.paths, Duration::ZERO).unwrap();
     assert!(matches!(s.delete(&record.id), Err(Error::Running)));
+    assert!(matches!(s.clear(&record.id), Err(Error::Running)));
     assert!(app.is_dir());
     assert_eq!(s.left(&record.id).len(), 7);
-
-    held.unlock().unwrap();
+    drop(held);
+    assert!(matches!(s.delete(&record.id), Err(Error::Running)));
+    drop(again);
     s.delete(&record.id).unwrap();
+}
+
+#[test]
+fn an_app_waits_a_while_for_a_change_to_end() {
+    let s = setup();
+    let id = AppId::random();
+    drop(hold_open(&id, &s.paths, Duration::ZERO).unwrap());
+    let changing = File::open(s.paths.data.join(format!("locks/{}.open", id.as_str()))).unwrap();
+    changing.lock().unwrap();
+
+    let refused = hold_open(&id, &s.paths, Duration::from_millis(50));
+    assert!(matches!(refused, Err(Error::Changing)));
+
+    thread::scope(|scope| {
+        let opening = scope.spawn(|| hold_open(&id, &s.paths, Duration::from_secs(30)));
+        thread::sleep(Duration::from_millis(150));
+        assert!(!opening.is_finished());
+        changing.unlock().unwrap();
+        opening.join().unwrap().unwrap();
+    });
 }
 
 #[test]
@@ -468,7 +479,10 @@ fn clearing_forgets_the_tabs_and_keeps_the_window() {
             width: 900.0,
             height: 700.0,
         }),
-        tabs: vec!["https://example.com/private".parse().unwrap()],
+        tabs: vec![SavedTab {
+            url: "https://example.com/private".parse().unwrap(),
+            title: "My private page".into(),
+        }],
         active: 0,
         ..SessionState::default()
     };

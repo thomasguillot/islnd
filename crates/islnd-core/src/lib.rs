@@ -22,8 +22,8 @@ pub use record::{
     AppId, AppRecord, BUNDLE_PREFIX, IconSource, NAME_BYTE_LIMIT, NAME_LIMIT, parse_address,
     parse_name,
 };
-pub use remove::{SiteData, SystemTrash, Trash, clear_data, delete};
-pub use session::{Frame, SessionState};
+pub use remove::{SiteData, SystemTrash, Trash, clear_data, delete, hold_open};
+pub use session::{Frame, SavedTab, SessionState};
 pub use store::Store;
 pub use tabs::{Closed, Tab, TabList};
 
@@ -52,6 +52,8 @@ pub enum Error {
     NameTaken(PathBuf),
     #[error("The app is running. Quit it and try again.")]
     Running,
+    #[error("Islnd is changing this app. Try again in a moment.")]
+    Changing,
     #[error(
         "The app was changed, but its settings couldn't be saved: {cause}{}",
         also_left(.leftover)
