@@ -21,6 +21,7 @@ use crate::{
 
 const ATTEMPTS: usize = 3;
 const RETRY: Duration = Duration::from_millis(100);
+const LETTING_GO: Duration = Duration::from_millis(300);
 
 pub struct SiteData {
     pub library: PathBuf,
@@ -183,10 +184,15 @@ fn open_lock_file(id: &AppId, paths: &Paths) -> io::Result<File> {
 
 pub(crate) fn open_lock(id: &AppId, paths: &Paths) -> Result<File, Error> {
     let file = open_lock_file(id, paths)?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(Error::Running),
-        Err(TryLockError::Error(e)) => Err(e.into()),
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            // A program the app was starting as it quit can still hold the lock for a moment.
+            Err(TryLockError::WouldBlock) if start.elapsed() < LETTING_GO => sleep(RETRY),
+            Err(TryLockError::WouldBlock) => return Err(Error::Running),
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
     }
 }
 

@@ -41,6 +41,10 @@ install anything.
 bundle ID. It takes its folders from `ISLND_DATA`, `ISLND_APPS` and
 `ISLND_TEMPLATE`, and must never ship. The same variables work with `islnd-make`.
 
+A debug build with `ISLND_DATA` set doesn't download the block lists. To try
+that, serve `easylist.txt` and `easyprivacy.txt` on this Mac and set
+`ISLND_FILTERS` to their address, which has to start with `http://127.0.0.1`.
+
 To try the app's screens in a browser with made-up apps:
 
 ```sh
