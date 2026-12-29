@@ -6,6 +6,7 @@ mod lifecycle;
 mod paths;
 mod presets;
 mod record;
+mod session;
 mod store;
 mod tabs;
 
@@ -15,6 +16,7 @@ pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, update};
 pub use paths::Paths;
 pub use presets::{Preset, presets};
 pub use record::{AppId, AppRecord, BUNDLE_PREFIX, IconSource, parse_address, parse_name};
+pub use session::{Frame, SessionState};
 pub use store::Store;
 pub use tabs::{Closed, Tab, TabList};
 
