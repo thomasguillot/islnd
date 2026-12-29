@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/islnd-core", "crates/islnd-make"]
+members = ["crates/islnd-core", "crates/islnd-make", "runtime"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,14 @@
+{
+  "productName": "Islnd app",
+  "version": "0.1.0",
+  "identifier": "com.thomasguillot.islnd.runtime",
+  "build": { "frontendDist": "dist" },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost",
+      "capabilities": ["toolbar"]
+    }
+  },
+  "bundle": { "active": false }
+}
