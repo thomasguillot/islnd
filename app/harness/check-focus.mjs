@@ -1,0 +1,100 @@
+// jsdom has no layout, so it can't show where WebKit really puts focus. Run with: pnpm check:focus
+import { fileURLToPath } from "node:url";
+import { webkit } from "playwright-core";
+import { createServer } from "vite";
+
+const configFile = fileURLToPath(new URL("vite.config.ts", import.meta.url));
+const server = await createServer({ configFile, logLevel: "error", server: { port: 0, strictPort: false } });
+await server.listen();
+const { port } = server.httpServer.address();
+const browser = await webkit.launch();
+let failed = 0;
+
+async function check(what, scene, expected, steps) {
+  const page = await browser.newPage({ locale: "en-US", viewport: { width: 1000, height: 680 } });
+  await page.goto(`http://127.0.0.1:${port}/?${scene}`);
+  await page.locator(".page").waitFor();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const settings = async (name) => {
+    await button(`Options for ${name}`).click();
+    await page.getByRole("menuitem", { name: "Settings…" }).click();
+  };
+  await steps({ page, button, settings, press: (key) => page.keyboard.press(key) });
+  await page.waitForTimeout(700);
+  const found = await page.evaluate(() => {
+    const focused = document.activeElement;
+    if (focused === document.body) return "nothing";
+    return focused.getAttribute("aria-label") ?? focused.labels?.[0]?.innerText ?? focused.innerText.trim();
+  });
+  const isRight = found === expected;
+  if (!isRight) failed += 1;
+  console.log(`${isRight ? "ok  " : "FAIL"} ${what}: ${found}${isRight ? "" : `, not ${expected}`}`);
+  await page.close();
+}
+
+// Long enough for a button to take a press as meant for what it does now.
+const settle = 600;
+
+await check("first app made with Return", "scene=0", "Gmail", async ({ page, button, press }) => {
+  await button("Gmail").click();
+  await page.waitForTimeout(settle);
+  await press("Enter");
+});
+await check("app made with a click", "scene=4", "Example Site", async ({ page, button, press }) => {
+  await button("New app").click();
+  await page.keyboard.type("example.com");
+  await press("Enter");
+  await page.waitForTimeout(settle);
+  await button("Make app").click();
+});
+await check("settings saved with Return", "scene=4", "Options for Mail", async ({ page, settings, press }) => {
+  await settings("Gmail");
+  await page.getByLabel("Name").fill("Mail");
+  await page.waitForTimeout(settle);
+  await press("Enter");
+});
+await check("settings left with Escape", "scene=4", "Options for Gmail", async ({ settings, press }) => {
+  await settings("Gmail");
+  await press("Escape");
+});
+await check("changes discarded", "scene=4", "Options for Gmail", async ({ page, button, settings }) => {
+  await settings("Gmail");
+  await page.getByLabel("Name").fill("Mail");
+  await page.keyboard.press("Escape");
+  await button("Discard").click();
+});
+await check("changes kept", "scene=4", "Name", async ({ page, settings, press }) => {
+  await settings("Gmail");
+  await page.getByLabel("Name").fill("Mail");
+  await press("Escape");
+  await press("Enter");
+});
+await check("data cleared", "scene=4", "Clear data…", async ({ button, settings }) => {
+  await settings("Gmail");
+  await button("Clear data…").click();
+  await button("Clear data").click();
+});
+await check("app deleted from its settings", "scene=4", "Docs", async ({ button, settings }) => {
+  await settings("Gmail");
+  await button("Delete app…").click();
+  await button("Delete").click();
+});
+await check("app deleted from the menu", "scene=4", "Docs", async ({ page, button }) => {
+  await button("Options for Gmail").click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await button("Delete").click();
+});
+await check("app repaired", "scene=problems", "Work Docs", async ({ page, button }) => {
+  await button("Work Docs Not found").click();
+  await button("Repair").click();
+});
+await check("icon picked", "scene=4", "Change icon", async ({ button, settings, press }) => {
+  await settings("Gmail");
+  await button("Change icon").click();
+  await button("Back").waitFor();
+  await press("Escape");
+});
+
+await browser.close();
+await server.close();
+process.exit(failed ? 1 : 0);

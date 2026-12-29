@@ -22,6 +22,8 @@ export function useFocusReturn(isCovered: boolean) {
     const wanted = goal.current;
     if (isCovered || !wanted) return;
     goal.current = null;
+    // WebKit ignores focus() right after a dialog that had focus was removed, until the page is laid out.
+    void document.body.offsetWidth;
     if ("element" in wanted && wanted.element.isConnected) return wanted.element.focus();
     const items = [...document.querySelectorAll<HTMLElement>(".grid > li")];
     const item =
