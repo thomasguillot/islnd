@@ -1021,3 +1021,36 @@ fn set_aside_icons_are_kept_when_the_record_cannot_be_read() {
     assert!(aside.exists());
     assert!(s.copy_of(&record).exists());
 }
+
+#[test]
+fn refresh_hardens_an_app_made_before_apps_were_hardened() {
+    let s = setup();
+    let record = record("Mail");
+    let app = s.create(&record).unwrap();
+    let file = app.join("Contents/Info.plist");
+    let mut info = plist::Value::from_file(&file)
+        .unwrap()
+        .into_dictionary()
+        .unwrap();
+    info.insert("IslndFormat".into(), 2.into());
+    plist::Value::Dictionary(info).to_file_xml(&file).unwrap();
+    let codesign = |args: &[&str]| {
+        let output = std::process::Command::new("/usr/bin/codesign")
+            .args(args)
+            .arg(&app)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    codesign(&["--force", "--sign", "-"]);
+    assert!(codesign(&["-d", "--verbose=2"]).contains("flags=0x2(adhoc)"));
+
+    assert_eq!(
+        s.refresh(&record, &Fake(false)).unwrap(),
+        Refreshed::Updated
+    );
+
+    assert!(codesign(&["-d", "--verbose=2"]).contains("flags=0x10002(adhoc,runtime)"));
+    assert_eq!(bundle_id(&app), record.id.bundle_id());
+}
