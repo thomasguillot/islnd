@@ -51,7 +51,8 @@ test("what ships in the apps is gathered, and nothing that is only used to build
 
 test("the document names islnd, the icons and the font, and holds every text", () => {
   const text = document(root);
-  assert.match(text, /islnd \d+\.\d+\.\d+/);
+  assert.match(text, /^islnd is MIT-licensed\./);
+  assert.ok(text.indexOf("Rust crates:") < text.indexOf("Permission is hereby granted"), "the list comes first");
   assert.match(text, /Copyright \(c\) 2026 Thomas Guillot/);
   assert.match(text, /Phosphor Icons .*MIT/);
   assert.match(text, /Google Sans Flex .*OFL-1\.1/);

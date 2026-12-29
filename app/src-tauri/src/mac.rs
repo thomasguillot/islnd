@@ -18,9 +18,10 @@ use islnd_core::{
 use islnd_site::{ImageKind, SiteInfo};
 use objc2::{MainThreadMarker, runtime::AnyObject};
 use objc2_app_kit::{
-    NSAboutPanelOptionCredits, NSApplication, NSApplicationActivationOptions, NSColor, NSFont,
-    NSFontAttributeName, NSForegroundColorAttributeName, NSModalResponse, NSModalResponseOK,
-    NSOpenPanel, NSRunningApplication, NSWindow, NSWorkspace, NSWorkspaceApplicationKey,
+    NSAboutPanelOptionCredits, NSAboutPanelOptionVersion, NSApplication,
+    NSApplicationActivationOptions, NSColor, NSFont, NSFontAttributeName,
+    NSForegroundColorAttributeName, NSModalResponse, NSModalResponseOK, NSOpenPanel,
+    NSRunningApplication, NSWindow, NSWorkspace, NSWorkspaceApplicationKey,
     NSWorkspaceDidTerminateApplicationNotification,
 };
 use objc2_foundation::{
@@ -190,6 +191,9 @@ pub fn show_about(credits: Option<&str>) {
     };
     let app = NSApplication::sharedApplication(mtm);
     let options = NSMutableDictionary::<NSString, AnyObject>::new();
+    // Or the version is followed by the same number again, in brackets.
+    // SAFETY: a constant that the framework provides, with a value of its kind.
+    unsafe { options.insert(NSAboutPanelOptionVersion, ns_string!("")) };
     if let Some(credits) = credits {
         // Without a color of its own the text stays black in dark mode.
         let color = NSColor::labelColor();
@@ -205,7 +209,7 @@ pub fn show_about(credits: Option<&str>) {
             options.insert(NSAboutPanelOptionCredits, &text);
         }
     }
-    // SAFETY: the only value that may be in it is the text for the credits.
+    // SAFETY: each value in it is of the kind that its key asks for.
     unsafe { app.orderFrontStandardAboutPanelWithOptions(&options) };
 }
 

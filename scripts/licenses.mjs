@@ -143,7 +143,6 @@ export function document(root) {
     }
   }
   const shipped = (file) => read(join(root, file));
-  const version = json(join(root, "app/src-tauri/tauri.conf.json")).version;
   const phosphor = json(join(root, "packages/ui/package.json")).devDependencies["@phosphor-icons/core"];
   const line = "-".repeat(72);
   const list = (kind) =>
@@ -156,11 +155,7 @@ export function document(root) {
     .map(({ name, version }) => `  https://crates.io/crates/${name}/${version}`)
     .join("\n");
 
-  return `islnd ${version}
-
-${shipped("LICENSE")}
-
-${line}
+  return `islnd is MIT-licensed. The texts of all these licenses follow the list.
 
 islnd and the apps it makes include:
 
@@ -178,6 +173,12 @@ ${list("Rust")}
 The source code of the parts under the Mozilla Public License 2.0:
 
 ${sources}
+
+${line}
+
+islnd (MIT)
+
+${shipped("LICENSE")}
 
 ${line}
 
