@@ -81,6 +81,10 @@ fn notice(title: &str, text: &str, can_reload: bool) -> String {
         ""
     };
     include_str!("notice.html")
+        .replace(
+            "{fonts}",
+            include_str!(concat!(env!("OUT_DIR"), "/fonts.css")),
+        )
         .replace("{tokens}", include_str!("../../packages/ui/tokens.css"))
         .replace("{reload}", reload)
         .replace("{title}", &escaped(title))
@@ -106,6 +110,15 @@ mod tests {
         assert!(!page.contains("<b>"));
         assert!(!page.contains("{t") && !page.contains("{reload}"));
         assert!(page.contains("--bg:"));
+    }
+
+    #[test]
+    fn our_pages_carry_the_shared_font_as_nothing_else_serves_it_to_them() {
+        let page = stopped_page("example.com");
+        assert_eq!(page.matches("@font-face").count(), 2);
+        assert_eq!(page.matches("url(\"data:font/woff2;base64,").count(), 2);
+        assert!(!page.contains("./fonts/") && !page.contains("{fonts}"));
+        assert!(page.contains("font-variation-settings: var(--unrounded)"));
     }
 
     #[test]

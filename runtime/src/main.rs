@@ -184,4 +184,18 @@ mod tests {
         assert_eq!(capability["permissions"], serde_json::json!(wanted));
         assert_eq!(capability["webviews"], serde_json::json!(["toolbar"]));
     }
+
+    #[test]
+    fn the_top_row_is_served_the_shared_font() {
+        let page = include_str!("../dist/index.html");
+        assert!(page.contains(r#"<link rel="stylesheet" href="fonts.css">"#));
+        let fonts = include_str!("../dist/fonts.css");
+        assert_eq!(fonts, include_str!("../../packages/ui/fonts.css"));
+        let dist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("dist");
+        for url in fonts.split("url(\"./").skip(1) {
+            let file = url.split('"').next().unwrap();
+            assert!(dist.join(file).is_file(), "{file}");
+        }
+        assert!(include_str!("../tauri.conf.json").contains("font-src 'self';"));
+    }
 }

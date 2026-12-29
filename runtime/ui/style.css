@@ -14,6 +14,7 @@ body {
   background: var(--row);
   color: var(--row-ink);
   font: var(--text) / var(--text-leading) var(--font);
+  font-variation-settings: var(--unrounded);
   -webkit-font-smoothing: antialiased;
   -webkit-user-select: none;
   user-select: none;

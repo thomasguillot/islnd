@@ -1497,6 +1497,7 @@ dependencies = [
 name = "islnd-runtime"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "block2",
  "idna",
  "islnd-core",

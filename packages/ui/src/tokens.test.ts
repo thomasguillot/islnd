@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { apca, fade, toRgb, wcag } from "./contrast.fixture";
 
 const css = readFileSync(new URL("../tokens.css", import.meta.url), "utf8");
 const [light = "", dark = ""] = css.split("@media (prefers-color-scheme: dark)");
 const translucent = ["pill-light", "pill-shadow"];
+const setByScripts = ["--progress"];
 const isPlain = /^(?:-?[\d.]+(?:px|rem|em|%)?|"[^#]*|-apple-system.*)$/;
 
 function colorsIn(block: string) {
@@ -91,4 +92,20 @@ test("the measure matches APCA's published values", () => {
   expect(apca(toRgb("#888"), toRgb("#fff"))).toBeCloseTo(63.06, 1);
   expect(apca(toRgb("#fff"), toRgb("#888"))).toBeCloseTo(68.54, 1);
   expect(apca(toRgb("#000"), toRgb("#aaa"))).toBeCloseTo(58.15, 1);
+});
+
+const sheetsIn = (folder: string) =>
+  readdirSync(new URL(folder, import.meta.url))
+    .filter((name) => /\.(css|html)$/.test(name))
+    .map((name) => readFileSync(new URL(`${folder}${name}`, import.meta.url), "utf8"));
+
+test.each([
+  ["the app", sheetsIn("../../../app/src/styles/")],
+  ["the top row", sheetsIn("../../../runtime/ui/")],
+  ["our pages in a site's view", [readFileSync(new URL("../../../runtime/src/notice.html", import.meta.url), "utf8")]],
+])("%s asks only for tokens that exist", (_, sheets) => {
+  const all = [css, ...sheets].join("\n");
+  const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(([, name]) => name));
+  const asked = [...all.matchAll(/var\((--[\w-]+)\s*[),]/g)].map(([, name]) => name!);
+  expect(asked.filter((name) => !defined.has(name) && !setByScripts.includes(name))).toEqual([]);
 });
