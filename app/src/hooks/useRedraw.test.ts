@@ -64,6 +64,22 @@ test("leaves open apps alone and tries them again next time", async () => {
   await waitFor(() => expect(backend.changeApp).toHaveBeenCalledOnce());
 });
 
+test.each(["missing", "broken"] as const)("draws a %s app again once it is repaired", async (status) => {
+  const { unmount } = start(anApp("Old", { status }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(backend.changeApp).not.toHaveBeenCalled();
+  unmount();
+  start(anApp("Old"));
+  await waitFor(() => expect(backend.changeApp).toHaveBeenCalledOnce());
+});
+
+test("keeps the letter as it is, picked or not", async () => {
+  designs.letter = { kind: "letter", letter: "X", color: "red", set: "classic" };
+  start(anApp("Letter"));
+  await waitFor(() => expect(backend.changeApp).toHaveBeenCalledOnce());
+  expect(backend.changeApp.mock.calls[0]![1].iconDesign).toMatchObject({ letter: "X", picked: true });
+});
+
 test("a failure is quiet and doesn't stop the others", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   start(anApp("Old"), anApp("Letter"));

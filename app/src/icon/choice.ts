@@ -52,8 +52,8 @@ export function colorFor(host: string): TileColor {
   return hostColors[sum % hostColors.length]!;
 }
 
-export function keptIcon(picture: string | null, preset: string | null, design: unknown): Kept {
-  const known = readDesign(design);
+export function keptIcon(picture: string | null, preset: string | null, design: unknown, name: string): Kept {
+  const known = readDesign(design, name);
   return { picture, kind: known?.kind ?? (preset ? "site" : "picture"), design: known };
 }
 
@@ -69,7 +69,7 @@ export function firstChoice({ kept, preset, host }: IconSources): IconChoice {
   };
   const design = kept?.design;
   if (design?.kind === "symbol") return { ...choice, kind: "symbol", symbol: { name: design.name, path: "" }, color: design.color };
-  if (design?.kind === "letter") return { ...choice, kind: "letter", letter: design.letter, color: design.color };
+  if (design?.kind === "letter") return { ...choice, kind: "letter", letter: design.picked ? design.letter : null, color: design.color };
   if (kept) return { ...choice, kind: kept.kind };
   if (!preset) return choice;
   const symbol = { name: preset.symbol, path: presetIcon(preset).path };
@@ -111,9 +111,10 @@ export function iconFor(choice: IconChoice, sources: IconSources): Icon {
     if (isSame(design, kept?.design)) return { from: "kept", picture: kept!.picture };
     return { from: kind, spec: { kind, path: symbol.path, color }, design };
   }
-  const design: Design = { kind: "letter", letter: letterFor(choice, sources), color };
+  const letter = letterFor(choice, sources);
+  const design: Design = { kind: "letter", letter, color, picked: choice.letter !== null };
   if (isSame(design, kept?.design)) return { from: "kept", picture: kept!.picture };
-  return { from: "letter", spec: design, design };
+  return { from: "letter", spec: { kind: "letter", letter, color }, design };
 }
 
 const isSame = (one: Design, other: Design | null | undefined) => JSON.stringify(one) === JSON.stringify(other);

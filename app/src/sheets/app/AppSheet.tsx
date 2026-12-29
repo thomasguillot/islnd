@@ -5,6 +5,7 @@ import { shorten } from "../../address";
 import { changeApp, makeApp, type App, type IconSet } from "../../bindings";
 import { useAppDraft } from "../../hooks/useAppDraft";
 import { useWork } from "../../hooks/useWork";
+import type { IconChoice } from "../../icon/choice";
 import { ClearSheet } from "../ClearSheet";
 import { DeleteSheet } from "../DeleteSheet";
 import { Dialog } from "../Dialog";
@@ -58,6 +59,11 @@ export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onC
     setPage("form");
   }
 
+  function pickIcon(choice: IconChoice) {
+    work.forgetFailure();
+    draft.pickIcon(choice);
+  }
+
   function closePicker() {
     setWasPicking(true);
     setPage("form");
@@ -93,7 +99,7 @@ export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onC
       )}
       {page === "icon" && (
         <Suspense>
-          <IconPicker draft={draft} onBack={closePicker} />
+          <IconPicker draft={draft} onPick={pickIcon} onBack={closePicker} />
         </Suspense>
       )}
       {question === "discard" && <DiscardSheet onDiscard={onClose} onClose={() => setQuestion(null)} />}

@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { svgDataUrl, tileSvg } from "@islnd/ui";
 import { colorFor } from "../icon/choice";
 import { anApp } from "../test/apps";
 import { backend, library, renderPage, resetBackend } from "../test/page";
+import { passTime } from "../test/time";
 import { aPicture } from "../test/pictures";
 
 beforeEach(() => {
@@ -24,6 +25,7 @@ async function start() {
   const { user } = renderPage();
   await user.click(await screen.findByRole("button", { name: "New app" }));
   await user.type(sheet().getByRole("combobox"), "example.com{Enter}");
+  passTime(600);
   await user.click(sheet().getByRole("button", { name: "Change icon" }));
   await sheet().findByRole("button", { name: "Back" });
   return { user };
@@ -109,6 +111,30 @@ describe("a letter", () => {
     expect(sheet().getByRole("alert").textContent).toContain("Latin letter");
     expect((await make(user)).iconDesign).toMatchObject({ letter: "E" });
   });
+
+  test("can be typed with a dead key", async () => {
+    const { user } = await start();
+    await user.click(kind("Letter"));
+    const letter = sheet().getByRole<HTMLInputElement>("textbox", { name: "Letter" });
+    fireEvent.compositionStart(letter);
+    fireEvent.input(letter, { target: { value: "\u00b4" }, isComposing: true });
+    expect(letter.value).toBe("\u00b4");
+    expect(sheet().queryByRole("alert")).toBeNull();
+    fireEvent.input(letter, { target: { value: "é" }, isComposing: true });
+    fireEvent.compositionEnd(letter);
+    expect(letter.value).toBe("É");
+    expect((await make(user)).iconDesign).toMatchObject({ letter: "É", picked: true });
+  });
+
+  test("follows the name again once the field is cleared", async () => {
+    const { user } = await start();
+    await user.click(kind("Letter"));
+    const letter = sheet().getByRole<HTMLInputElement>("textbox", { name: "Letter" });
+    await user.type(letter, "q");
+    await user.clear(letter);
+    expect(letter.value).toBe("E");
+    expect((await make(user)).iconDesign).toMatchObject({ letter: "E", picked: false });
+  });
 });
 
 test("ten colors have names, and the last symbol, letter and color are remembered", async () => {
@@ -164,6 +190,37 @@ describe("a picture", () => {
     await waitFor(() => expect(from()).toBe("picture"));
   });
 
+  test("that comes late doesn't replace what was picked meanwhile", async () => {
+    const { user } = await start();
+    await user.click(kind("Picture"));
+    let answer!: (picture: string) => void;
+    backend.choosePicture.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
+    await user.click(kind("Letter"));
+    await user.type(sheet().getByRole("textbox", { name: "Letter" }), "k");
+    await user.click(color("Pink"));
+    await act(async () => answer(aPicture));
+    expect(kind("Letter")).toHaveProperty("checked", true);
+    expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Letter" }).value).toBe("K");
+    expect(color("Pink")).toHaveProperty("checked", true);
+    await user.click(kind("Picture"));
+    expect(from()).toBe("picture");
+  });
+
+  test("that was asked for earlier doesn't replace a later one", async () => {
+    const { user } = await start();
+    await user.click(kind("Picture"));
+    let answer!: (picture: string) => void;
+    backend.choosePicture.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const choose = sheet().getByRole("button", { name: "Choose a file…" });
+    await user.click(choose);
+    fireEvent.drop(choose, { dataTransfer: { files: [file()], types: ["Files"] } });
+    await waitFor(() => expect(from()).toBe("picture"));
+    const later = drawing();
+    await act(async () => answer("data:image/png;base64,AAAA"));
+    expect(drawing()).toBe(later);
+  });
+
   test.each([
     ["picture_too_large", "too large"],
     ["picture_unsupported", "can't be used"],
@@ -186,6 +243,39 @@ describe("the site's icon", () => {
     backend.lookUpSite.mockResolvedValueOnce({ url: "", name: "Example", icon: { dataUrl: aPicture, kind: "png" } });
     await user.click(sheet().getByRole("button", { name: "Look again" }));
     await waitFor(() => expect(from()).toBe("site"));
+  });
+});
+
+describe("the letter of an app that was made before", () => {
+  async function rename(design: Record<string, unknown>, to: string) {
+    library.apps = [anApp("Mail")];
+    backend.appDetails.mockResolvedValue({ app: library.apps[0]!, dataSize: 0, preset: null, iconDesign: design });
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Options for Mail" }));
+    await user.click(screen.getByRole("menuitem", { name: "Settings…" }));
+    await act(async () => undefined);
+    expect(from()).toBe("kept");
+    fireEvent.change(sheet().getByRole("textbox", { name: "Name" }), { target: { value: to } });
+    await user.click(sheet().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(backend.changeApp).toHaveBeenCalledOnce());
+    return backend.changeApp.mock.calls[0]![1];
+  }
+  const design = { kind: "letter", letter: "M", color: "teal", set: "default" };
+
+  test.each([
+    ["automatic", { ...design, picked: false }],
+    ["from before that was stored", design],
+  ])("follows a new name when it was %s", async (_, stored) => {
+    const { icon, iconDesign } = await rename(stored, "Work");
+    expect(icon).not.toBe("keep");
+    expect(iconDesign).toEqual({ ...design, letter: "W", picked: false });
+  });
+
+  test.each([
+    ["picked, even if it is the first one", { ...design, picked: true }],
+    ["another one from before that was stored", { ...design, letter: "X" }],
+  ])("stays when it was %s", async (_, stored) => {
+    expect((await rename(stored, "Work")).icon).toBe("keep");
   });
 });
 

@@ -35,18 +35,19 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
   const isLate = !preset && (!looked || looked.isLooking);
   const found = app?.name ?? preset?.name ?? looked?.name ?? (isLate ? "" : host);
   const name = edits.name ?? found;
+  const finalName = name.trim() || host;
 
   const { preset: keptPreset = null, iconDesign = null } = about.details ?? {};
   const appIcon = app?.icon ?? null;
   const kept = useMemo(
-    () => (app ? keptIcon(appIcon, keptPreset, iconDesign) : null),
-    [app?.id, appIcon, keptPreset, iconDesign],
+    () => (app ? keptIcon(appIcon, keptPreset, iconDesign, app.name ?? "") : null),
+    [app?.id, app?.name, appIcon, keptPreset, iconDesign],
   );
   const sources: IconSources = { kept, preset, site: looked?.icon ?? null, name, host };
   const choice = picked ?? firstChoice(sources);
   const icon = iconFor(choice, sources);
 
-  const changesLooks = app !== null && (name !== app.name || icon.from !== "kept");
+  const changesLooks = app !== null && (finalName !== app.name || icon.from !== "kept");
   const changesRest = !isSameAddress(address, before.address) || toolbar !== before.toolbar || tabs !== before.tabs;
   const touchesNew = app === null && (edits.name !== undefined || picked !== null);
 
@@ -58,6 +59,8 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
     tabs,
     sources,
     choice,
+    /** Null for as long as the icon is the one that was found. */
+    picked,
     icon,
     iconSet,
     site,
@@ -76,7 +79,7 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
     async toSend(): Promise<Draft> {
       return {
         token,
-        name: edits.name ?? (found || host),
+        name: finalName,
         url: address,
         ...(await toDraft(icon, iconSet)),
         toolbar,

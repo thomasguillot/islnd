@@ -14,21 +14,27 @@ import { PicturePanel } from "./PicturePanel";
 import { SitePanel } from "./SitePanel";
 import { SymbolPanel } from "./SymbolPanel";
 
-type Props = { draft: AppDraft; onBack: () => void };
+type Props = { draft: AppDraft; onPick: (choice: IconChoice) => void; onBack: () => void };
 
 /** The second page of the sheet. It is loaded when it is needed, with all the symbols. */
-export default function IconPicker({ draft, onBack }: Props) {
+export default function IconPicker({ draft, onPick, onBack }: Props) {
   const { t } = useTranslation();
   const page = useRef<HTMLDivElement>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const { choice, sources, icon } = draft;
+  const latest = useRef(draft);
+  const pictures = useRef(0);
+
+  useLayoutEffect(() => {
+    latest.current = draft;
+  }, [draft]);
 
   useLayoutEffect(() => page.current!.querySelector<HTMLElement>("input:checked")!.focus(), []);
 
   function change(more: Partial<IconChoice>) {
-    const next = { ...choice, ...more };
+    const next = { ...latest.current.choice, ...more };
     const path = next.symbol.path || findSymbol(next.symbol.name)?.path || "";
-    draft.pickIcon({ ...next, symbol: { ...next.symbol, path } });
+    onPick({ ...next, symbol: { ...next.symbol, path } });
     setFailure(null);
   }
 
@@ -39,12 +45,21 @@ export default function IconPicker({ draft, onBack }: Props) {
   }
 
   async function take(get: () => Promise<string | null>) {
+    const request = ++pictures.current;
+    const { picked } = draft;
+    const receive = (more: Partial<IconChoice>, problem: Failure | null = null) => {
+      if (request !== pictures.current) return;
+      const now = latest.current;
+      // What was picked meanwhile counts more than a picture that comes late.
+      const isWanted = now.picked === picked || now.choice.kind === "picture";
+      change({ ...(isWanted && pickKind(now.choice, "picture", now.sources)), ...more });
+      setFailure(problem);
+    };
     try {
       const picture = await readyPicture(get);
-      if (picture) change({ ...pickKind(choice, "picture", sources), picture });
+      if (picture) receive({ picture });
     } catch (error) {
-      change(pickKind(choice, "picture", sources));
-      setFailure(error as Failure);
+      receive({}, error as Failure);
     }
   }
 

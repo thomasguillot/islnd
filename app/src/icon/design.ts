@@ -1,19 +1,24 @@
-import { tileColors, type PreparedPicture, type TileColor } from "@islnd/ui";
+import { letterIn, tileColors, type PreparedPicture, type TileColor } from "@islnd/ui";
 import type { IconSet } from "../bindings";
 
 /** How an icon was made, as far as it can be written down. Pictures are too large to keep. */
 export type Design =
   | { kind: "symbol"; name: string; color: TileColor }
-  | { kind: "letter"; letter: string; color: TileColor }
+  /** `picked` is false for a letter that follows the name of the app. */
+  | { kind: "letter"; letter: string; color: TileColor; picked: boolean }
   | ({ kind: "site" | "picture" } & Pick<PreparedPicture, "fit" | "tile">);
 
-/** Reads back what was stored with an app, without trusting it. */
-export function readDesign(stored: unknown): Design | null {
+/** Reads back what was stored with an app of that name, without trusting it. */
+export function readDesign(stored: unknown, appName: string): Design | null {
   if (typeof stored !== "object" || !stored) return null;
-  const { kind, name, letter, color, fit, tile } = stored as Record<string, unknown>;
+  const { kind, name, letter, color, picked, fit, tile } = stored as Record<string, unknown>;
   const isColor = tileColors.includes(color as TileColor);
   if (kind === "symbol" && typeof name === "string" && isColor) return { kind, name, color: color as TileColor };
-  if (kind === "letter" && typeof letter === "string" && isColor) return { kind, letter, color: color as TileColor };
+  if (kind === "letter" && typeof letter === "string" && isColor) {
+    // The first designs didn't say whether the letter was picked.
+    const wasPicked = typeof picked === "boolean" ? picked : letter !== letterIn(appName);
+    return { kind, letter, color: color as TileColor, picked: wasPicked };
+  }
   if (kind === "site" || kind === "picture") {
     return { kind, fit: fit === "inset" ? "inset" : "fill", tile: tile === "graphite" ? "graphite" : "white" };
   }
