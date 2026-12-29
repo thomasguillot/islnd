@@ -174,7 +174,7 @@ impl Setup {
         .map(|file| self.paths.data.join(file))
     }
 
-    fn delete(&self, id: &AppId) -> Result<(), Error> {
+    fn delete(&self, id: &AppId) -> Result<Vec<PathBuf>, Error> {
         delete(
             id,
             &self.data,
@@ -185,7 +185,7 @@ impl Setup {
         )
     }
 
-    fn delete_anyway(&self, id: &AppId) -> Result<(), Error> {
+    fn delete_anyway(&self, id: &AppId) -> Result<Vec<PathBuf>, Error> {
         delete(id, &self.data, &self.paths, &Fake(false), &self.trash, true)
     }
 
@@ -313,7 +313,7 @@ fn delete_trashes_the_app_and_removes_what_is_its_own() {
         .join(format!("icons/{}.previous-abc.icns", record.id.as_str()));
     write(&set_aside, b"old");
 
-    s.delete(&record.id).unwrap();
+    assert_eq!(s.delete(&record.id).unwrap(), Vec::<PathBuf>::new());
 
     assert_eq!(*s.trash.taken.borrow(), std::slice::from_ref(&app));
     assert!(!there(&app));
@@ -686,7 +686,7 @@ fn delete_and_clear_wait_for_the_records_lock() {
                     taken: RefCell::default(),
                 };
                 let result = if deleting {
-                    delete(&record.id, s_data, s_paths, &Fake(false), &trash, false)
+                    delete(&record.id, s_data, s_paths, &Fake(false), &trash, false).map(drop)
                 } else {
                     clear_data(&record.id, s_data, s_paths, &Fake(false))
                 };
@@ -789,8 +789,7 @@ fn an_old_version_that_cant_be_identified_is_mentioned_and_left() {
     let result = s.delete(&record.id);
     fs::set_permissions(&info, fs::Permissions::from_mode(0o644)).unwrap();
 
-    let error = result.unwrap_err().to_string();
-    assert!(error.contains(out.to_str().unwrap()), "{error}");
+    assert_eq!(result.unwrap(), std::slice::from_ref(&out));
     assert!(out.is_dir());
     assert_eq!(*s.trash.taken.borrow(), [app]);
     assert!(s.kept(&record.id).iter().all(|file| !there(file)));

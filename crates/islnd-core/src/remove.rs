@@ -83,7 +83,10 @@ pub fn clear_data(
     report(left)
 }
 
-/// Run it again after an error: the record stays until everything else is gone.
+/// On success the app, its data and its record are gone. The paths returned, usually none, are
+/// old bundles left in place because they couldn't be identified.
+///
+/// After an error the record is still there, and it can be run again.
 ///
 /// Nothing is removed when the app itself can't be found, unless `remove_data_anyway` is set.
 pub fn delete(
@@ -93,7 +96,7 @@ pub fn delete(
     running: &dyn Running,
     trash: &dyn Trash,
     remove_data_anyway: bool,
-) -> Result<(), Error> {
+) -> Result<Vec<PathBuf>, Error> {
     let _lock = lock(id, paths)?;
     let _closed = open_lock(id, paths)?;
     match closed_app(id, paths, running)? {
@@ -136,11 +139,7 @@ pub fn delete(
         remove_all([Store::new(paths).file(id)], &mut left);
     }
     // These don't stop the delete: they may never become readable.
-    for path in unreadable {
-        let why = io::Error::other("its Info.plist can't be read, so it was left alone");
-        left.push((path, why));
-    }
-    report(left)
+    report(left).map(|()| unreadable)
 }
 
 // A running app holds this lock shared.
