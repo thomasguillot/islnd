@@ -1,6 +1,7 @@
 import type { TileColor } from "@islnd/ui/palette";
 import type { IconSpec } from "@islnd/ui/tile";
 import { appLetter, demo, moveTo, readHost, suggestName, type App, type Chosen } from "../lib/app";
+import { setText } from "../lib/dom";
 import { iconUri } from "../lib/icons";
 import { raiseIsland } from "./sea";
 
@@ -10,7 +11,7 @@ const selectAll = <T extends Element = HTMLElement>(selector: string) => [...doc
 const addressField = select<HTMLInputElement>("#address");
 const nameField = select<HTMLInputElement>("#app-name");
 const addressHint = select("#address-hint");
-const hintText = addressHint.textContent;
+const hintText = addressHint.textContent!;
 const previewPage = select("#preview-page");
 const demoPage = select("#preview-page .postcard");
 const skeletonPage = select("#preview-page .skeleton");
@@ -67,13 +68,13 @@ addressField.addEventListener("input", () => {
   const host = readHost(addressField.value);
   if (!host) {
     complaint = window.setTimeout(() => {
-      addressHint.textContent = `Use an address like ${demo.host}.`;
+      setText(addressHint, `Use an address like ${demo.host}.`);
       addressHint.classList.add("error");
       addressField.setAttribute("aria-invalid", "true");
     }, 900);
     return;
   }
-  addressHint.textContent = hintText;
+  setText(addressHint, hintText);
   addressHint.classList.remove("error");
   addressField.removeAttribute("aria-invalid");
 
