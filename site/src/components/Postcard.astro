@@ -1,16 +1,16 @@
 ---
-import { demo } from "../lib/mail";
+import { inbox } from "../lib/mail";
 import Banner from "./Banner.astro";
 import Messages from "./Messages.astro";
 ---
 
-<div class="postcard">
+<div class="postcard" aria-hidden="true">
   <Banner account="ana@postcard.example" />
   <div class="mailbox">
-    <Messages rows={demo} />
+    <Messages rows={inbox} />
     <div class="card">
       <div class="message">
-        <h3>The boat is fixed</h3>
+        <p class="subject">The boat is fixed</p>
         <p>Hello Ana,</p>
         <p>It floats again, and Saturday looks sunny. Come early and bring a sweater. I’ll make the soup.</p>
         <p>Ines</p>
@@ -24,7 +24,7 @@ import Messages from "./Messages.astro";
     </div>
   </div>
 </div>
-<div class="skeleton" hidden>
+<div class="skeleton" hidden aria-hidden="true">
   <div class="skeleton-bar"><i class="logo"></i><strong data-host></strong><i></i><i></i><i></i></div>
   <div class="skeleton-hero">
     <div><i class="title"></i><i class="title short"></i><i></i><i class="short"></i><i class="action"></i></div>

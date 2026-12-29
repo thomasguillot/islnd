@@ -44,8 +44,8 @@
 .mailbox .unread + li::before { display: none }
 .card { align-self: center; justify-self: center; display: grid; grid-template-columns: 1.35fr 1fr; width: calc(100% - 56px); max-width: 540px; min-height: min(270px, 100% - 32px); padding: 22px 0; border-radius: 4px; font: 16px/23px Georgia, ui-serif, serif; color: #2b2723; background: #fffdf8; box-shadow: 0 0 0 1px #e3dccd, 0 10px 24px -14px #5b431f66; transform: rotate(-1.2deg) }
 .message { padding: 0 22px; border-right: 1px solid #ddd3c0 }
-.message h3 { margin-bottom: 10px; font-size: 18px; line-height: 24px; font-weight: 600; color: #ad2c1f }
-.message p + p { margin-top: 8px }
+.message .subject { margin-bottom: 10px; font-size: 18px; line-height: 24px; font-weight: 600; color: #ad2c1f }
+.message p:not(.subject) + p { margin-top: 8px }
 .recipient { display: flex; flex-direction: column; padding: 0 22px }
 .recipient p { padding: 7px 0 3px; border-bottom: 1px solid #d3c8b3; font-size: 15px; line-height: 20px; white-space: nowrap }
 .stamp { width: 52px; align-self: flex-end; margin-bottom: auto }

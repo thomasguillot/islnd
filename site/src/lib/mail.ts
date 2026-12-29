@@ -14,7 +14,7 @@ export const home: Message[] = [
   ["Swim club", "Winter timetable", "Same pool, new hours.", "Mon"],
   ["Oscar", "The recipe you asked for", "More lemon than you think.", "Sun"],
 ];
-export const demo: Message[] = [
+export const inbox: Message[] = [
   ["Ines", "The boat is fixed", "Come on Saturday.", "10:42", true],
   ["Tom", "Sunday lunch", "Bring the good chairs.", "9:15"],
   ["Maya", "Photos from the market", "You’re in two of them.", "Tue"],
