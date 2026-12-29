@@ -11,7 +11,6 @@ use std::{
 };
 
 use plist::{Dictionary, Value};
-use serde::{Deserialize, Serialize};
 
 use crate::{AppId, AppRecord, Error, IconSource, Paths, store::write_atomically};
 
@@ -27,32 +26,25 @@ pub struct Template {
     pub version: String,
 }
 
-// A rename keeps these and a copy gets new ones, which is how a copy is never taken for ours.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-struct Identity {
-    dev: u64,
-    ino: u64,
-}
-
 pub fn install(record: &AppRecord, template: &Template, paths: &Paths) -> Result<PathBuf, Error> {
     record.validate()?;
     let icon = icon_file(&record.icon, template)?;
     fs::create_dir_all(&paths.apps)?;
     remove_leftovers(&record.id, &paths.apps);
-    let target = paths.apps.join(format!("{}.app", record.name));
+    let target = app_path(record, paths);
 
     let staging = tempfile::Builder::new()
         .prefix(&staging_prefix(&record.id))
         .tempdir_in(&paths.apps)?
         .keep();
     let result = build(&staging.join(BUILD), record, template, &icon)
-        .and_then(|()| place(&staging, &target, &record.id, paths, rename));
+        .and_then(|()| place(&staging, &target, record, paths, rename));
     discard(&staging);
     result.map(|()| target)
 }
 
-pub fn find_installed(id: &AppId, paths: &Paths) -> Option<PathBuf> {
-    original(id, paths).map(|(app, _)| app)
+pub fn find_installed(record: &AppRecord, paths: &Paths) -> Option<PathBuf> {
+    original(record, paths).map(|(app, _)| app)
 }
 
 pub fn installed_version(app: &Path) -> Option<String> {
@@ -82,6 +74,10 @@ fn icon_file(icon: &IconSource, template: &Template) -> Result<PathBuf, Error> {
     }
 }
 
+fn app_path(record: &AppRecord, paths: &Paths) -> PathBuf {
+    paths.apps.join(format!("{}.app", record.name))
+}
+
 fn exists(path: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
@@ -104,50 +100,76 @@ fn info(app: &Path) -> Option<Dictionary> {
     }
 }
 
-fn identity(path: &Path) -> io::Result<Identity> {
-    let meta = fs::symlink_metadata(path)?;
-    Ok(Identity {
-        dev: meta.dev(),
-        ino: meta.ino(),
+// A rename keeps the file number and a copy gets a new one, so a copy is never taken for ours.
+fn inode(path: &Path) -> io::Result<u64> {
+    Ok(fs::symlink_metadata(path)?.ino())
+}
+
+fn has_bundle_id(app: &Path, id: &AppId) -> bool {
+    info(app).is_some_and(|info| {
+        info.get("CFBundleIdentifier").and_then(Value::as_string) == Some(&id.bundle_id())
     })
 }
 
-fn has_identity(path: &Path, expected: Identity) -> bool {
-    identity(path).is_ok_and(|found| found == expected)
+fn is_bundle(app: &Path, ino: u64, id: &AppId) -> bool {
+    inode(app).is_ok_and(|found| found == ino) && has_bundle_id(app, id)
 }
 
 fn list_file(id: &AppId, paths: &Paths) -> PathBuf {
     paths.data.join(format!("installed/{}.json", id.as_str()))
 }
 
-fn listed(id: &AppId, paths: &Paths) -> Vec<Identity> {
+fn listed(id: &AppId, paths: &Paths) -> Vec<u64> {
     fs::read(list_file(id, paths))
         .ok()
         .and_then(|json| serde_json::from_slice(&json).ok())
         .unwrap_or_default()
 }
 
-fn list(id: &AppId, paths: &Paths, identities: &[Identity]) -> Result<(), Error> {
-    let json = serde_json::to_vec(identities).map_err(|e| Error::Format(e.to_string()))?;
+fn list(id: &AppId, paths: &Paths, inodes: &[u64]) -> Result<(), Error> {
+    let json = serde_json::to_vec(inodes).map_err(|e| Error::Format(e.to_string()))?;
     Ok(write_atomically(&list_file(id, paths), &json)?)
 }
 
-// The bundle install put in place, under whatever name it has now. The last listed wins.
-fn original(id: &AppId, paths: &Paths) -> Option<(PathBuf, Identity)> {
-    let listed = listed(id, paths);
-    fs::read_dir(&paths.apps)
-        .ok()?
+// A file number only means something on its own volume, so mounted volumes are left out.
+fn bundles(apps_dir: &Path, device: u64, id: &AppId) -> Vec<(PathBuf, u64)> {
+    let Ok(entries) = fs::read_dir(apps_dir) else {
+        return Vec::new();
+    };
+    entries
         .flatten()
         .filter_map(|entry| {
             let app = entry.path();
-            let identity = identity(&app).ok()?;
-            let rank = listed.iter().position(|known| *known == identity)?;
-            let bundle_id = id.bundle_id();
-            let ours = info(&app)?.get("CFBundleIdentifier")?.as_string()? == bundle_id;
-            ours.then_some((rank, app, identity))
+            let meta = fs::symlink_metadata(&app).ok()?;
+            (meta.dev() == device && has_bundle_id(&app, id)).then_some((app, meta.ino()))
         })
-        .max_by_key(|(rank, ..)| *rank)
-        .map(|(_, app, identity)| (app, identity))
+        .collect()
+}
+
+// The bundle install put in place, under whatever name it has now. The last listed wins.
+// A restore or migration changes file numbers, so a lone bundle at the record's own name
+// is adopted.
+fn original(record: &AppRecord, paths: &Paths) -> Option<(PathBuf, u64)> {
+    let device = fs::metadata(&paths.apps).ok()?.dev();
+    let mut found = bundles(&paths.apps, device, &record.id);
+    let listed = listed(&record.id, paths);
+    let best = found
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (_, ino))| {
+            let rank = listed.iter().position(|known| known == ino)?;
+            Some((rank, index))
+        })
+        .max();
+    if let Some((_, index)) = best {
+        return Some(found.swap_remove(index));
+    }
+    if found.len() != 1 {
+        return None;
+    }
+    // Looking the name up compares it the way the disk does.
+    let named = inode(&app_path(record, paths)).ok()?;
+    found.pop().filter(|(_, ino)| *ino == named)
 }
 
 fn staging_prefix(id: &AppId) -> String {
@@ -267,30 +289,31 @@ fn rename(from: &Path, to: &Path, mode: Rename) -> io::Result<()> {
 fn place(
     staging: &Path,
     target: &Path,
-    id: &AppId,
+    record: &AppRecord,
     paths: &Paths,
     rename: impl Fn(&Path, &Path, Rename) -> io::Result<()>,
 ) -> Result<(), Error> {
-    let original = original(id, paths);
+    let id = &record.id;
+    let original = original(record, paths);
     let taken = exists(target)?;
     if taken
         && !original
             .as_ref()
-            .is_some_and(|(_, old)| has_identity(target, *old))
+            .is_some_and(|(_, old)| is_bundle(target, *old, id))
     {
         return Err(Error::NameTaken(target.to_owned()));
     }
 
-    let new = identity(&staging.join(BUILD))?;
-    let mut identities: Vec<_> = original.iter().map(|(_, old)| *old).collect();
-    identities.push(new);
-    list(id, paths, &identities)?;
+    let new = inode(&staging.join(BUILD))?;
+    let mut inodes: Vec<_> = original.iter().map(|(_, old)| *old).collect();
+    inodes.push(new);
+    list(id, paths, &inodes)?;
 
     match original {
-        Some((app, old)) if taken => replace(staging, &app, target, old, rename)?,
-        original => move_in(staging, target, original, rename)?,
+        Some((app, old)) if taken => replace(staging, &app, target, old, id, rename)?,
+        original => move_in(staging, target, original, id, rename)?,
     }
-    // Failing to drop the old identity is harmless, as the bundle it named is gone.
+    // Failing to drop the old number is harmless, as the bundle it named is gone.
     let _ = list(id, paths, &[new]);
     Ok(())
 }
@@ -299,7 +322,8 @@ fn replace(
     staging: &Path,
     app: &Path,
     target: &Path,
-    old: Identity,
+    old: u64,
+    id: &AppId,
     rename: impl Fn(&Path, &Path, Rename) -> io::Result<()>,
 ) -> Result<(), Error> {
     let (build, out) = (staging.join(BUILD), staging.join(OUT));
@@ -309,7 +333,7 @@ fn replace(
         let _ = rename(&out, &build, Rename::Plain);
         return Err(e.into());
     }
-    if !has_identity(&out, old) {
+    if !is_bundle(&out, old, id) {
         rename(&out, target, Rename::Swap).map_err(|e| stranded(target, &out, e))?;
         let _ = rename(&out, &build, Rename::Plain);
         return Err(Error::NameTaken(target.to_owned()));
@@ -330,7 +354,8 @@ fn replace(
 fn move_in(
     staging: &Path,
     target: &Path,
-    original: Option<(PathBuf, Identity)>,
+    original: Option<(PathBuf, u64)>,
+    id: &AppId,
     rename: impl Fn(&Path, &Path, Rename) -> io::Result<()>,
 ) -> Result<(), Error> {
     rename(&staging.join(BUILD), target, Rename::Exclusive).map_err(|e| match e.kind() {
@@ -342,7 +367,7 @@ fn move_in(
     };
     let out = staging.join(OUT);
     match rename(&app, &out, Rename::Exclusive) {
-        Ok(()) if has_identity(&out, old) => remove(&out, target),
+        Ok(()) if is_bundle(&out, old, id) => remove(&out, target),
         Ok(()) => rename(&out, &app, Rename::Exclusive).map_err(|e| stranded(&app, &out, e).into()),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
         Err(source) => Err(Error::NotRemoved {
@@ -395,7 +420,7 @@ mod tests {
             place(
                 &self.staging,
                 &self.path(name),
-                &self.id,
+                &self.record(name.strip_suffix(".app").unwrap()),
                 &self.paths,
                 rename,
             )
@@ -415,8 +440,16 @@ mod tests {
             apps
         }
 
+        fn record(&self, name: &str) -> AppRecord {
+            let url = "https://mail.google.com/".parse().unwrap();
+            let mut record = AppRecord::new(name, url, IconSource::Preset("gmail".into())).unwrap();
+            record.id = self.id.clone();
+            record
+        }
+
+        // No app has this name, so only the list can make one count as installed.
         fn found(&self) -> Option<String> {
-            find_installed(&self.id, &self.paths).map(|app| marker(&app))
+            find_installed(&self.record("Nobody"), &self.paths).map(|app| marker(&app))
         }
 
         // Fails the test if any step leaves no app that counts as installed.
@@ -451,8 +484,8 @@ mod tests {
         let id = AppId::random();
         app(&staging.join(BUILD), &id.bundle_id(), "new");
         app(&paths.apps.join(old), &id.bundle_id(), "old");
-        let identity = identity(&paths.apps.join(old)).unwrap();
-        list(&id, &paths, &[identity]).unwrap();
+        let ino = inode(&paths.apps.join(old)).unwrap();
+        list(&id, &paths, &[ino]).unwrap();
         Setup {
             _dir: dir,
             paths,
@@ -505,7 +538,7 @@ mod tests {
             let s = setup(old);
             s.place(new, |f, t, m| s.checked(f, t, m)).unwrap();
             assert_eq!(s.apps(), owned(&[(new, "new")]));
-            assert_eq!(listed(&s.id, &s.paths), [identity(&s.path(new)).unwrap()]);
+            assert_eq!(listed(&s.id, &s.paths), [inode(&s.path(new)).unwrap()]);
             assert!(!s.staging.join(OUT).exists());
         }
     }
@@ -513,8 +546,8 @@ mod tests {
     #[test]
     fn the_new_app_is_listed_after_the_old_one_before_it_is_placed() {
         let s = setup("Mail.app");
-        let old = identity(&s.path("Mail.app")).unwrap();
-        let new = identity(&s.staging.join(BUILD)).unwrap();
+        let old = inode(&s.path("Mail.app")).unwrap();
+        let new = inode(&s.staging.join(BUILD)).unwrap();
         let _ = s.place("Work.app", |_, _, _| {
             assert_eq!(listed(&s.id, &s.paths), [old, new]);
             Err(denied())
@@ -615,6 +648,32 @@ mod tests {
             s.apps(),
             owned(&[("Mail.app", "foreign"), ("Work.app", "new")])
         );
+    }
+
+    #[test]
+    fn an_old_app_that_is_no_longer_ours_is_not_removed() {
+        let s = setup("Mail.app");
+        let old = s.path("Mail.app");
+        s.place("Work.app", |f, t, m| {
+            if f == old {
+                let mut info = Dictionary::new();
+                info.insert("CFBundleIdentifier".into(), "com.example.mail".into());
+                Value::Dictionary(info)
+                    .to_file_xml(f.join("Contents/Info.plist"))
+                    .unwrap();
+            }
+            rename(f, t, m)
+        })
+        .unwrap();
+        assert_eq!(s.apps(), owned(&[("Mail.app", "old"), ("Work.app", "new")]));
+    }
+
+    #[test]
+    fn a_child_on_another_volume_is_skipped() {
+        let s = setup("Mail.app");
+        let device = fs::metadata(&s.paths.apps).unwrap().dev();
+        assert_eq!(bundles(&s.paths.apps, device, &s.id).len(), 1);
+        assert_eq!(bundles(&s.paths.apps, device + 1, &s.id), []);
     }
 
     #[test]

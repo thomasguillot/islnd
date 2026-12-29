@@ -173,7 +173,7 @@ fn installs_a_signed_bundle() {
         ICON
     );
     assert!(codesign_verify(&app));
-    assert_eq!(find_installed(&record.id, &s.paths), Some(app.clone()));
+    assert_eq!(find_installed(&record, &s.paths), Some(app.clone()));
     assert_eq!(installed_version(&app), Some("1.2.3".into()));
 }
 
@@ -280,7 +280,7 @@ fn renaming_moves_the_app_and_keeps_its_bundle_id() {
     let new = s.install(&record).unwrap();
     assert!(!old.exists());
     assert_eq!(plist(&new, "CFBundleIdentifier"), record.id.bundle_id());
-    assert_eq!(find_installed(&record.id, &s.paths), Some(new));
+    assert_eq!(find_installed(&record, &s.paths), Some(new));
     assert_eq!(s.entries(), ["Work.app"]);
 }
 
@@ -367,22 +367,22 @@ fn anything_else_at_the_target_is_untouched() {
 fn find_installed_stays_inside_the_folder() {
     let s = setup();
     let record = record("Mail");
-    assert_eq!(find_installed(&record.id, &s.paths), None);
+    assert_eq!(find_installed(&record, &s.paths), None);
 
     let app = s.install(&record).unwrap();
     let outside = s.dir.path().join("Outside.app");
     fs::rename(&app, &outside).unwrap();
     symlink(&outside, &app).unwrap();
-    assert_eq!(find_installed(&record.id, &s.paths), None);
+    assert_eq!(find_installed(&record, &s.paths), None);
     fs::remove_file(&app).unwrap();
 
     let nested = s.paths.apps.join("Folder");
     fs::create_dir(&nested).unwrap();
     fs::rename(&outside, nested.join("Mail.app")).unwrap();
-    assert_eq!(find_installed(&record.id, &s.paths), None);
+    assert_eq!(find_installed(&record, &s.paths), None);
 
     fs::rename(nested.join("Mail.app"), &app).unwrap();
-    assert_eq!(find_installed(&record.id, &s.paths), Some(app));
+    assert_eq!(find_installed(&record, &s.paths), Some(app));
 }
 
 #[test]
@@ -463,7 +463,7 @@ fn renaming_onto_our_own_copy_is_refused() {
     copy_app(&app, &copy);
     record.name = "Work".into();
     assert_name_taken(&s, &record, &copy);
-    assert_eq!(find_installed(&record.id, &s.paths), Some(app));
+    assert_eq!(find_installed(&record, &s.paths), Some(app));
 }
 
 #[test]
@@ -539,13 +539,13 @@ fn a_renamed_original_is_replaced_and_the_copy_beside_it_survives() {
     let copy = s.paths.apps.join("Backup.app");
     copy_app(&renamed, &copy);
     let before = snapshot(&copy);
-    assert_eq!(find_installed(&record.id, &s.paths), Some(renamed));
+    assert_eq!(find_installed(&record, &s.paths), Some(renamed));
 
     let app = s.install(&record).unwrap();
 
     assert_eq!(s.entries(), ["Backup.app", "Mail.app"]);
     assert_eq!(snapshot(&copy), before);
-    assert_eq!(find_installed(&record.id, &s.paths), Some(app));
+    assert_eq!(find_installed(&record, &s.paths), Some(app));
 }
 
 #[test]
@@ -557,7 +557,7 @@ fn a_copy_left_after_the_original_was_deleted_survives() {
     copy_app(&app, &copy);
     fs::remove_dir_all(&app).unwrap();
     let before = snapshot(&copy);
-    assert_eq!(find_installed(&record.id, &s.paths), None);
+    assert_eq!(find_installed(&record, &s.paths), None);
 
     s.install(&record).unwrap();
 
@@ -565,23 +565,94 @@ fn a_copy_left_after_the_original_was_deleted_survives() {
     assert_eq!(snapshot(&copy), before);
 }
 
+fn list_file(s: &Setup, record: &AppRecord) -> PathBuf {
+    s.paths
+        .data
+        .join(format!("installed/{}.json", record.id.as_str()))
+}
+
+// What a restore or a migration does: the same bundle under a new file number.
+fn restore(app: &Path, to: &Path) {
+    let before = fs::metadata(app).unwrap().ino();
+    let held = app.with_extension("restoring");
+    fs::rename(app, &held).unwrap();
+    copy_app(&held, to);
+    assert_ne!(fs::metadata(to).unwrap().ino(), before);
+    fs::remove_dir_all(held).unwrap();
+}
+
 #[test]
-fn without_a_readable_list_nothing_counts_as_installed() {
+fn a_restored_app_at_its_own_name_is_adopted_and_updated() {
+    let mut s = setup();
+    let mut record = record("Mail");
+    let app = s.install(&record).unwrap();
+    restore(&app, &app);
+    assert_eq!(find_installed(&record, &s.paths), Some(app.clone()));
+
+    s.template.version = "2.0.0".into();
+    assert_eq!(s.install(&record).unwrap(), app);
+    assert_eq!(installed_version(&app), Some("2.0.0".into()));
+    assert_eq!(s.entries(), ["Mail.app"]);
+
+    record.name = "Work".into();
+    assert_eq!(find_installed(&record, &s.paths), Some(app));
+}
+
+#[test]
+fn without_a_usable_list_only_an_app_at_its_own_name_is_adopted() {
+    let s = setup();
+    let record = record("Gmail");
+    let app = s.install(&record).unwrap();
+    let list = list_file(&s, &record);
+    for broken in ["[", "", "[]", r#"[{"dev":1,"ino":2}]"#] {
+        fs::write(&list, broken).unwrap();
+        assert_eq!(find_installed(&record, &s.paths), Some(app.clone()));
+    }
+    fs::remove_file(&list).unwrap();
+    assert_eq!(find_installed(&record, &s.paths), Some(app.clone()));
+
+    let other_case = s.paths.apps.join("gmail.app");
+    fs::rename(&app, &other_case).unwrap();
+    assert_eq!(find_installed(&record, &s.paths), Some(other_case.clone()));
+
+    fs::rename(&other_case, s.paths.apps.join("Post.app")).unwrap();
+    assert_eq!(find_installed(&record, &s.paths), None);
+}
+
+#[test]
+fn two_unlisted_bundles_are_both_left_alone() {
+    let s = setup();
+    let mut record = record("Mail");
+    let app = s.install(&record).unwrap();
+    restore(&app, &app);
+    let copy = s.paths.apps.join("Backup.app");
+    copy_app(&app, &copy);
+    let before = (snapshot(&app), snapshot(&copy));
+    assert_eq!(find_installed(&record, &s.paths), None);
+    assert_name_taken(&s, &record, &app);
+
+    record.name = "Work".into();
+    s.install(&record).unwrap();
+
+    assert_eq!(s.entries(), ["Backup.app", "Mail.app", "Work.app"]);
+    assert_eq!((snapshot(&app), snapshot(&copy)), before);
+}
+
+#[test]
+fn a_single_copy_under_another_name_is_left_alone() {
     let s = setup();
     let record = record("Mail");
     let app = s.install(&record).unwrap();
-    let list = s
-        .paths
-        .data
-        .join(format!("installed/{}.json", record.id.as_str()));
-    for broken in ["[", ""] {
-        fs::write(&list, broken).unwrap();
-        assert_eq!(find_installed(&record.id, &s.paths), None);
-        assert_name_taken(&s, &record, &app);
-    }
-    fs::remove_file(&list).unwrap();
-    assert_eq!(find_installed(&record.id, &s.paths), None);
-    assert_name_taken(&s, &record, &app);
+    let copy = s.paths.apps.join("Post.app");
+    restore(&app, &copy);
+    let before = snapshot(&copy);
+    assert_eq!(find_installed(&record, &s.paths), None);
+
+    let app = s.install(&record).unwrap();
+
+    assert_eq!(s.entries(), ["Mail.app", "Post.app"]);
+    assert_eq!(snapshot(&copy), before);
+    assert_eq!(find_installed(&record, &s.paths), Some(app));
 }
 
 #[test]
@@ -594,7 +665,7 @@ fn an_unreadable_neighbor_is_skipped() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
     let result = s.install(&record);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(find_installed(&record.id, &s.paths), Some(result.unwrap()));
+    assert_eq!(find_installed(&record, &s.paths), Some(result.unwrap()));
 }
 
 #[test]
@@ -619,7 +690,7 @@ fn an_old_app_that_cannot_be_deleted_is_reported() {
         assert_eq!(new, target);
         assert!(leftover.join("Contents/Resources/icon.icns").exists());
         assert!(codesign_verify(&target));
-        assert_eq!(find_installed(&record.id, &s.paths), Some(target.clone()));
+        assert_eq!(find_installed(&record, &s.paths), Some(target.clone()));
 
         assert_eq!(s.install(&record).unwrap(), target);
         assert!(leftover.join("Contents/Resources/icon.icns").exists());
