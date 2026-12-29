@@ -232,4 +232,5 @@ reducedMotion.addEventListener("change", () => {
 
 export function raiseIsland(): void {
   appMade = true;
+  wake();
 }
