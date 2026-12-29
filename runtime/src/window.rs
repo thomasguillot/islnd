@@ -4,13 +4,15 @@ use std::{cell::RefCell, ptr::NonNull};
 
 use block2::RcBlock;
 use islnd_core::Frame;
-use objc2::{MainThreadMarker, rc::Retained};
+use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{
-    NSApplication, NSAutoresizingMaskOptions, NSView, NSWindow,
+    NSApplication, NSAutoresizingMaskOptions, NSView, NSViewFrameDidChangeNotification, NSWindow,
     NSWindowDidExitFullScreenNotification, NSWindowDidMoveNotification,
     NSWindowDidResizeNotification, NSWindowStyleMask,
 };
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
+use objc2_foundation::{
+    NSNotification, NSNotificationCenter, NSNotificationName, NSPoint, NSRect, NSSize,
+};
 use tauri::{
     App, LogicalPosition, LogicalSize, TitleBarStyle, Url, WebviewUrl, Window, WindowEvent,
     utils::config::WindowConfig,
@@ -123,24 +125,36 @@ fn follow(window: &NSWindow) {
         ]
     };
     for name in names {
-        let changed = RcBlock::new(move |_: NonNull<NSNotification>| {
-            if let Some(window) = native() {
-                lights::place(&window, has_row());
-            }
+        observe(&center, name, window, move || {
+            place_lights();
             if *name == *unsafe { NSWindowDidExitFullScreenNotification } && take_hiding() {
                 hide();
             }
             session::note();
         });
-        // The window lives as long as the app, so nothing has to be removed.
-        unsafe {
-            center.addObserverForName_object_queue_usingBlock(
-                Some(name),
-                Some(window.as_ref()),
-                None,
-                &changed,
-            );
-        }
+    }
+    for view in lights::moved_with(window) {
+        let name = unsafe { NSViewFrameDidChangeNotification };
+        observe(&center, name, &view, place_lights);
+    }
+}
+
+// What is observed lives as long as the app, so nothing has to be removed.
+fn observe(
+    center: &NSNotificationCenter,
+    name: &'static NSNotificationName,
+    object: &AnyObject,
+    act: impl Fn() + 'static,
+) {
+    let changed = RcBlock::new(move |_: NonNull<NSNotification>| act());
+    unsafe {
+        center.addObserverForName_object_queue_usingBlock(Some(name), Some(object), None, &changed);
+    }
+}
+
+fn place_lights() {
+    if let Some(window) = native() {
+        lights::place(&window, has_row());
     }
 }
 
@@ -179,9 +193,7 @@ pub fn arrange() {
     for tab in site::tab_views() {
         put(&tab, layout.site, &content);
     }
-    if let Some(window) = native() {
-        lights::place(&window, has_row());
-    }
+    place_lights();
 }
 
 // The web engine moves a page that fills the screen into a window of its own.
