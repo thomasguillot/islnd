@@ -15,25 +15,38 @@ use tempfile::NamedTempFile;
 use crate::{
     AppId, AppRecord, Error, IconSource, Paths, Store,
     bundle::{
-        EXECUTABLE, Template, app_path, find_installed, has_current_format, icon_file, icon_set,
-        install, install_over, installed_icon_set, installed_version, take_back,
+        EXECUTABLE, Template, app_path, bundle_id_of, find_installed, has_current_format,
+        icon_file, icon_set, install, install_over, installed_icon_set, installed_version,
+        take_back,
     },
 };
 
 pub trait Running {
     /// `app` is the installed bundle that has this ID.
     fn is_running(&self, bundle_id: &str, app: &Path) -> bool;
+
+    /// For an ID that no installed bundle has any more.
+    fn is_running_without_bundle(&self, bundle_id: &str) -> bool {
+        self.is_running(bundle_id, Path::new(""))
+    }
 }
 
 pub struct SystemRunning;
 
 impl Running for SystemRunning {
     fn is_running(&self, bundle_id: &str, app: &Path) -> bool {
-        let id = NSString::from_str(bundle_id);
         // The list of applications can be out of date in a process without a run loop.
-        !NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).is_empty()
-            || runs_inside(app)
+        is_registered(bundle_id) || runs_inside(app)
     }
+
+    fn is_running_without_bundle(&self, bundle_id: &str) -> bool {
+        is_registered(bundle_id) || any_runs_elsewhere(bundle_id, &process_ids())
+    }
+}
+
+fn is_registered(bundle_id: &str) -> bool {
+    let id = NSString::from_str(bundle_id);
+    !NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).is_empty()
 }
 
 // Every doubt counts as running: replacing an open app is worse than waiting for another time.
@@ -53,8 +66,27 @@ fn any_runs_inside(app: &Path, ids: &[libc::pid_t]) -> bool {
     };
     // The same folder can be reached by another path, through /System/Volumes/Data.
     let is_bundle = |dir: &Path| file_id(dir).is_ok_and(|found| found == folder);
+    any_process(ids, |path| {
+        path.starts_with(&real) || path.ancestors().skip(1).any(is_bundle)
+    })
+}
+
+// The bundle may have been moved while its app stayed open.
+fn any_runs_elsewhere(bundle_id: &str, ids: &[libc::pid_t]) -> bool {
+    ids.is_empty()
+        || any_process(ids, |path| {
+            let in_a_bundle = path.ends_with(Path::new("Contents/MacOS").join(EXECUTABLE));
+            in_a_bundle
+                && path
+                    .ancestors()
+                    .nth(3)
+                    .is_some_and(|app| bundle_id_of(app).is_none_or(|found| found == bundle_id))
+        })
+}
+
+fn any_process(ids: &[libc::pid_t], matches: impl Fn(&Path) -> bool) -> bool {
     ids.iter().any(|&id| match executable(id) {
-        Ok(path) => path.starts_with(&real) || path.ancestors().skip(1).any(is_bundle),
+        Ok(path) => matches(&path),
         Err(e) if has_ended(&e) => false,
         // A deleted executable has no path any more, but the process keeps its name.
         Err(_) => match process_name(id) {
@@ -147,6 +179,7 @@ pub fn create(
 ) -> Result<(PathBuf, AppRecord), Error> {
     let _lock = lock(&record.id, paths)?;
     tidy_previous_icons(&record.id, paths)?;
+    let record = &record.without_unused_design();
     let fresh = find_installed(record, paths).is_none();
     record.validate()?;
     let icon = stage_icon(record, template, paths)?;
@@ -180,7 +213,7 @@ pub fn update(
     tidy_previous_icons(&record.id, paths)?;
     let store = Store::new(paths);
     let stored = store.load(&record.id)?;
-    let mut record = record.clone();
+    let mut record = record.without_unused_design();
     if same_icon(&record, &stored, template, paths) {
         record.icon = IconSource::Custom;
     }
@@ -339,7 +372,7 @@ fn remove_if_there(file: &Path) -> io::Result<()> {
     })
 }
 
-fn previous_prefix(id: &AppId) -> String {
+pub(crate) fn previous_prefix(id: &AppId) -> String {
     format!("{}.previous-", id.as_str())
 }
 
@@ -394,7 +427,7 @@ fn tidy_previous_icons(id: &AppId, paths: &Paths) -> io::Result<()> {
 }
 
 // Held until the file is closed. The file stays, as removing it would split the lock in two.
-fn lock(id: &AppId, paths: &Paths) -> io::Result<File> {
+pub(crate) fn lock(id: &AppId, paths: &Paths) -> io::Result<File> {
     let dir = paths.data.join("locks");
     fs::create_dir_all(&dir)?;
     let file = File::options()

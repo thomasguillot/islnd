@@ -13,6 +13,7 @@ const NAME_LIMIT: usize = 64;
 // A file name holds 255 bytes, and the app's also needs ".app".
 const NAME_BYTE_LIMIT: usize = 240;
 const SCHEMA: u32 = 1;
+const DESIGN_LIMIT: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -82,6 +83,9 @@ pub struct AppRecord {
     pub name: String,
     pub url: Url,
     pub icon: IconSource,
+    /// How a custom icon was made, so that it can be edited again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_design: Option<serde_json::Value>,
     #[serde(default = "shown")]
     pub toolbar: bool,
     #[serde(default)]
@@ -102,12 +106,21 @@ impl AppRecord {
             name: parse_name(name)?,
             url,
             icon,
+            icon_design: None,
             toolbar: shown(),
             notifications: false,
             unread_count: false,
         };
         record.validate()?;
         Ok(record)
+    }
+
+    pub(crate) fn without_unused_design(&self) -> Self {
+        let mut record = self.clone();
+        if matches!(record.icon, IconSource::Preset(_)) {
+            record.icon_design = None;
+        }
+        record
     }
 
     pub(crate) fn validate(&self) -> Result<(), Error> {
@@ -122,6 +135,10 @@ impl AppRecord {
             return Err(Error::InvalidAddress(without_credentials(
                 self.url.as_str(),
             )));
+        }
+        let design_size = |design: &serde_json::Value| design.to_string().len();
+        if self.icon_design.as_ref().map_or(0, design_size) > DESIGN_LIMIT {
+            return Err(Error::DesignTooLarge);
         }
         match &self.icon {
             IconSource::Preset(slug) if presets().iter().all(|p| p.slug != slug) => {

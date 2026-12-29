@@ -219,3 +219,40 @@ fn every_record_is_returned_with_how_it_loaded() {
     }
     assert_eq!(store.list(), [good]);
 }
+
+#[test]
+fn a_record_without_an_icon_design_still_loads() {
+    let (dir, store) = setup();
+    let saved = record("Mail");
+    store.save(&saved).unwrap();
+    let file = dir
+        .path()
+        .join(format!("data/apps/{}.json", saved.id.as_str()));
+    assert!(!fs::read_to_string(file).unwrap().contains("icon_design"));
+    assert_eq!(store.load(&saved.id).unwrap().icon_design, None);
+}
+
+#[test]
+fn a_custom_icon_keeps_its_design_up_to_4_kb() {
+    let (_dir, store) = setup();
+    let mut saved = record("Mail");
+    saved.icon = IconSource::Custom;
+    // With its quotes, this is exactly 4096 bytes.
+    saved.icon_design = Some("a".repeat(4094).into());
+    store.save(&saved).unwrap();
+    assert_eq!(store.load(&saved.id).unwrap(), saved);
+
+    let mut larger = saved.clone();
+    larger.icon_design = Some("a".repeat(4095).into());
+    assert!(matches!(store.save(&larger), Err(Error::DesignTooLarge)));
+    assert_eq!(store.load(&saved.id).unwrap(), saved);
+}
+
+#[test]
+fn a_preset_icon_has_no_design() {
+    let (_dir, store) = setup();
+    let mut saved = record("Mail");
+    saved.icon_design = Some("a".repeat(5000).into());
+    store.save(&saved).unwrap();
+    assert_eq!(store.load(&saved.id).unwrap().icon_design, None);
+}
