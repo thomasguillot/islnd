@@ -29,7 +29,6 @@ impl Driver {
         self.wait("a notice says whose page it is", || {
             self.notice() == "127.0.0.1 is now full screen. Press Escape to leave."
         });
-        self.hold("fullscreen");
         sleep(Duration::from_millis(3200));
         expect("the notice goes after a while", self.notice(), "");
         self.escape();

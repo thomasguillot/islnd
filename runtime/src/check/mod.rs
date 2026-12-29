@@ -134,7 +134,6 @@ pub fn start(app: &App) {
                 log(&format!("== {part}"));
                 match part {
                     "page" => driver.everything(),
-                    "pictures" => driver.pictures(),
                     "certificate" => driver.certificate(),
                     "windows" => driver.windows(),
                     "popups" => driver.small_windows(),

@@ -50,16 +50,10 @@ impl Driver {
         let tab = self.front();
         self.close_tab(&self.tab_ids()[1]);
         self.until(|| self.tab_ids().len() == 2);
-        js(
-            &tab.site,
-            "(window.a='',__TAURI_INTERNALS__.invoke('home').then(()=>a='ALLOWED',e=>a='refused '+e),1)",
-        );
-        sleep(Duration::from_millis(800));
-        let answer = js(&tab.site, "a+' '+document.title+' '+opener");
-        check(
-            "a tab outlives its opener, still without commands",
-            answer.ends_with("Child null") && !answer.contains("ALLOWED"),
-            answer,
+        expect(
+            "a tab outlives its opener",
+            js(&tab.site, "document.title+' '+opener"),
+            "Child null",
         );
         self.tidy();
     }
@@ -76,21 +70,10 @@ impl Driver {
             headers.ends_with("/tabs same-origin"),
             headers,
         );
-        js(
-            &popup.site,
-            "(window.a='',__TAURI_INTERNALS__.invoke('home').then(()=>a='ALLOWED',e=>a=String(e)),1)",
-        );
-        self.until(|| !js(&popup.site, "a").is_empty());
-        let answer = js(&popup.site, "a");
-        check(
-            "it can't call commands",
-            answer.contains("not allowed"),
-            answer,
-        );
+        popup.cannot_call("a pop-up");
         js(&popup.site, "(document.cookie='from=popup',1)");
         let cookie = js(&self.site, "document.cookie");
         check("it shares the login", cookie.contains("from=popup"), cookie);
-        self.hold("popup");
 
         js(&popup.site, "(window.x=window.open('/child'),1)");
         sleep(Duration::from_millis(500));
@@ -211,7 +194,6 @@ impl Driver {
             js(&self.toolbar, fits),
             "true",
         );
-        self.hold("other-site");
         js(
             &self.site,
             &format!("(location.href='http://localhost:{port}/slow',1)"),

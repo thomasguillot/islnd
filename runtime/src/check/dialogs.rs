@@ -58,7 +58,6 @@ impl Driver {
                 .map_or(0.0, |sheet| sheet.frame().size.height)
         });
         check("and leaves its buttons in reach", height < 500.0, height);
-        self.hold("long-question");
         self.press_in_sheet("OK");
         self.wait("with a field below it", || {
             js(&self.site, "answers.at(-1)") == "yes"

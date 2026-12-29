@@ -1,6 +1,5 @@
 use std::{
     cell::RefCell,
-    path::PathBuf,
     sync::{atomic::Ordering::SeqCst, mpsc::channel},
     thread::sleep,
     time::{Duration, Instant},
@@ -207,6 +206,17 @@ impl Driver {
         )
     }
 
+    pub fn cannot_call(&self, name: &str) {
+        js(
+            &self.site,
+            "(window.a='',__TAURI_INTERNALS__.invoke('home').then(()=>a='ALLOWED',e=>a=String(e)),1)",
+        );
+        self.until(|| !js(&self.site, "a").is_empty());
+        let answer = js(&self.site, "a");
+        let refused = answer.contains("not allowed");
+        check(&format!("{name} can't call commands"), refused, answer);
+    }
+
     pub fn failure(&self) -> String {
         js(
             &self.site,
@@ -315,20 +325,4 @@ pub fn has_button(view: &NSView, title: &str) -> bool {
             .is_some_and(|button| button.title().to_string() == title)
             || has_button(&child, title)
     })
-}
-
-impl Driver {
-    /// Waits for a picture to be taken, when someone asked for one.
-    pub fn hold(&self, name: &str) {
-        let Some(signal) = std::env::var_os("ISLND_CHECK_HOLD").map(PathBuf::from) else {
-            return;
-        };
-        super::log(&format!("READY {name}"));
-        for _ in 0..600 {
-            if std::fs::remove_file(&signal).is_ok() {
-                break;
-            }
-            sleep(Duration::from_millis(100));
-        }
-    }
 }

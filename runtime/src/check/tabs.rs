@@ -101,16 +101,7 @@ impl Driver {
             js(&self.front().site, "String(window.opener)"),
             "null",
         );
-        let calls = "(window.a='',__TAURI_INTERNALS__.invoke('home').then(()=>a='ALLOWED',e=>a=String(e)),1)";
-        let tab = self.front();
-        js(&tab.site, calls);
-        self.until(|| !js(&tab.site, "a").is_empty());
-        let answer = js(&tab.site, "a");
-        check(
-            "a tab opened by a page can't call commands",
-            answer.contains("not allowed"),
-            answer,
-        );
+        self.front().cannot_call("a tab opened by a page");
         self.tidy();
         expect("the page it came from stayed", self.title(), "Tabs");
     }
