@@ -40,6 +40,7 @@ impl Store {
                 record.id.as_str()
             )));
         }
+        record.validate()?;
         Ok(record)
     }
 

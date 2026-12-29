@@ -114,3 +114,51 @@ fn a_record_must_match_its_file_name() {
     assert!(matches!(store.load(&other), Err(Error::Format(_))));
     assert!(store.list().is_empty());
 }
+
+#[test]
+fn invalid_records_are_not_loaded() {
+    let (dir, store) = setup();
+    let good = record("Docs");
+    store.save(&good).unwrap();
+    let id = AppId::parse("abcd2345").unwrap();
+    let path = dir.path().join("data/apps/abcd2345.json");
+    let valid = serde_json::json!({
+        "schema": 1,
+        "id": "abcd2345",
+        "name": "Mail",
+        "url": "https://mail.google.com/",
+        "icon": {"preset": "gmail"},
+    });
+    let load_with = |field: &str, value: serde_json::Value| {
+        let mut json = valid.clone();
+        json[field] = value;
+        fs::write(&path, json.to_string()).unwrap();
+        store.load(&id)
+    };
+
+    assert!(load_with("schema", 1.into()).is_ok());
+    for name in ["", "a/b", ".hidden", " Mail "] {
+        let result = load_with("name", name.into());
+        assert!(matches!(result, Err(Error::InvalidName(_))), "{name:?}");
+    }
+    for url in [
+        "file:///etc/passwd",
+        "http://example.com/",
+        "javascript:alert(1)",
+        "https://user:pw@example.com/",
+        "https://gmail/",
+    ] {
+        let result = load_with("url", url.into());
+        assert!(matches!(result, Err(Error::InvalidAddress(_))), "{url:?}");
+    }
+    for url in ["http://localhost:3000/", "http://news.test/"] {
+        assert!(load_with("url", url.into()).is_ok(), "{url:?}");
+    }
+    let preset = load_with("icon", serde_json::json!({"preset": "../x"}));
+    assert!(matches!(preset, Err(Error::Format(_))));
+    assert!(matches!(
+        load_with("schema", 2.into()),
+        Err(Error::Format(_))
+    ));
+    assert_eq!(store.list(), [good]);
+}

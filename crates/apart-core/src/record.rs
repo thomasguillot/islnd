@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::Error;
+use crate::{Error, presets};
 
 pub const BUNDLE_PREFIX: &str = "com.thomasguillot.apart.site.";
 
@@ -91,7 +91,7 @@ fn shown() -> bool {
 
 impl AppRecord {
     pub fn new(name: &str, url: Url, icon: IconSource) -> Result<Self, Error> {
-        Ok(Self {
+        let record = Self {
             schema: SCHEMA,
             id: AppId::random(),
             name: parse_name(name)?,
@@ -100,7 +100,27 @@ impl AppRecord {
             toolbar: shown(),
             notifications: false,
             unread_count: false,
-        })
+        };
+        record.validate()?;
+        Ok(record)
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), Error> {
+        if self.schema > SCHEMA {
+            return Err(Error::Format(format!("unknown schema {}", self.schema)));
+        }
+        if parse_name(&self.name)? != self.name {
+            return Err(Error::InvalidName(self.name.clone()));
+        }
+        if !is_allowed(&self.url) {
+            return Err(Error::InvalidAddress(self.url.to_string()));
+        }
+        match &self.icon {
+            IconSource::Preset(slug) if presets().iter().all(|p| p.slug != slug) => {
+                Err(Error::Format(format!("unknown preset \"{slug}\"")))
+            }
+            _ => Ok(()),
+        }
     }
 }
 
@@ -127,10 +147,25 @@ pub fn parse_address(input: &str) -> Result<Url, Error> {
     }
     .map_err(|_| invalid())?;
 
-    let host = url.host_str().ok_or_else(invalid)?;
+    // Url::parse turns "1234" into the dotted address 0.0.4.210, so look at what was typed too.
+    let typed = typed_host(address);
+    let dotted = typed.strip_suffix('.').unwrap_or(typed).contains('.');
+    let local = url.host_str() == Some("localhost");
+
+    if is_allowed(&url) && (local || dotted) {
+        Ok(url)
+    } else {
+        Err(invalid())
+    }
+}
+
+fn is_allowed(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
     let host = host.strip_suffix('.').unwrap_or(host);
     let local = host == "localhost";
-    let allowed = match url.scheme() {
+    let secure = match url.scheme() {
         "https" => true,
         "http" => local || host == "127.0.0.1" || host.ends_with(".test"),
         _ => false,
@@ -138,11 +173,23 @@ pub fn parse_address(input: &str) -> Result<Url, Error> {
     let dotted = host.contains('.') && host.split('.').all(|label| !label.is_empty());
     let signed_in = !url.username().is_empty() || url.password().is_some();
 
-    if allowed && (local || dotted) && !signed_in {
-        Ok(url)
-    } else {
-        Err(invalid())
-    }
+    secure && (local || dotted) && !signed_in
+}
+
+fn typed_host(address: &str) -> &str {
+    let rest = match address.split_once("://") {
+        Some((_, rest)) if has_scheme(address) => rest,
+        _ => address,
+    };
+    let authority = rest
+        .trim_start_matches(['/', '\\'])
+        .split(['/', '\\', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    host.split_once(':').map_or(host, |(host, _)| host)
 }
 
 // Url::parse alone would read "localhost:3000" as the scheme "localhost".

@@ -44,6 +44,8 @@ fn accepts_addresses() {
     );
     assert_eq!(ok("HTTPS://Example.com"), "https://example.com/");
     assert_eq!(ok("localhost:3000"), "https://localhost:3000/");
+    assert_eq!(ok("127.0.0.1:3000"), "https://127.0.0.1:3000/");
+    assert_eq!(ok("//example.com"), "https://example.com/");
     assert_eq!(
         ok("example.com/?next=http://other.com"),
         "https://example.com/?next=http://other.com"
@@ -75,6 +77,11 @@ fn rejects_addresses() {
         "gmail.",
         "https://",
         "my site.com",
+        "1234",
+        "1234.",
+        "1234/a.b",
+        "http://1234",
+        "0x7f000001",
     ] {
         assert!(
             matches!(parse_address(bad), Err(Error::InvalidAddress(_))),
@@ -134,6 +141,32 @@ fn new_records_have_default_switches() {
     assert!(!record.notifications);
     assert!(!record.unread_count);
     assert!(AppRecord::new("a/b", url, IconSource::Preset("gmail".into())).is_err());
+}
+
+#[test]
+fn new_records_reject_refused_urls() {
+    for bad in [
+        "http://example.com/",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "example.com:443",
+        "https://user:pw@example.com/",
+        "https://gmail/",
+    ] {
+        let url = Url::parse(bad).unwrap();
+        let result = AppRecord::new("Mail", url, IconSource::Preset("gmail".into()));
+        assert!(matches!(result, Err(Error::InvalidAddress(_))), "{bad:?}");
+    }
+}
+
+#[test]
+fn new_records_reject_unknown_presets() {
+    let url = Url::parse("https://mail.google.com/").unwrap();
+    for bad in ["", "Gmail", "../gmail"] {
+        let result = AppRecord::new("Mail", url.clone(), IconSource::Preset(bad.into()));
+        assert!(matches!(result, Err(Error::Format(_))), "{bad:?}");
+    }
+    assert!(AppRecord::new("Mail", url, IconSource::File("/tmp/a.png".into())).is_ok());
 }
 
 #[test]
