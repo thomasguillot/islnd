@@ -1215,26 +1215,30 @@ fn an_app_that_does_not_go_keeps_waiting() {
     let f = fixture();
     let id = waiting(&f);
     let asked = Instant::now();
-    assert_eq!(f.maker.app_quit(&bundle_id(&id)), None);
+    let report = f.maker.app_quit(&bundle_id(&id)).unwrap();
+    assert_eq!((report.updated, report.waiting, report.failed), (0, 1, 0));
     assert!(asked.elapsed() >= Duration::from_millis(200));
     assert!(f.info("Mail").contains("1.0.0"));
     assert_eq!(f.apps()[0]["waitingForUpdate"], true);
 }
 
 #[test]
-fn quitting_an_app_with_nothing_to_update_says_nothing() {
+fn every_quit_of_an_app_is_passed_on_so_that_the_list_can_be_read_again() {
     let f = fixture();
-    let current = f.make("Mail");
+    let id = f.make("Mail");
+    let report = f.maker.app_quit(&bundle_id(&id)).unwrap();
+    assert_eq!((report.updated, report.waiting, report.failed), (0, 0, 0));
+}
+
+#[test]
+fn quitting_something_that_isnt_one_of_the_apps_says_nothing() {
+    let f = fixture();
     let deleted = f.make("Work");
     f.ok(
         "delete_app",
         json!({ "id": deleted, "removeDataAnyway": false }),
     );
-    for id in [
-        bundle_id(&current),
-        bundle_id(&deleted),
-        "com.apple.Safari".into(),
-    ] {
+    for id in [bundle_id(&deleted), "com.apple.Safari".into()] {
         assert_eq!(f.maker.app_quit(&id), None, "{id}");
     }
 }
