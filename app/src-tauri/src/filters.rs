@@ -160,11 +160,22 @@ impl Refresh {
         if let Err(e) = self.filters.save(&current) {
             return self.end(not_saved(e));
         }
-        remove_others(&self.filters.compiled(), &current.lists);
         self.end(outcome);
     }
 
+    // After a run that failed as much as after one that worked, as each set takes tens of MB.
+    fn remove_unnamed(&self) {
+        let named = match self.filters.current() {
+            Some(current) => current.lists,
+            None if !self.filters.folder.join("current.json").exists() => Vec::new(),
+            // It may be a newer islnd's, so what it names isn't known.
+            None => return,
+        };
+        remove_others(&self.filters.compiled(), &named);
+    }
+
     fn end(self, outcome: Outcome) {
+        self.remove_unnamed();
         if let Err(e) = discard(&self.staging()) {
             eprintln!("Couldn't clear up after the block lists: {e}");
         }

@@ -318,6 +318,37 @@ fn a_list_that_fails_changes_nothing() {
     assert!(data.filters.lock().unwrap().is_some());
 }
 
+// As on a full disk, after the new files have been moved in.
+fn a_save_that_fails_leaves_no_new_files() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let before = kept(&data);
+    server.publish("easylist", NEWER, "||ads.test^");
+    server.publish("easyprivacy", NEWER, "||tracker.test^");
+    let current = data.filters.folder.join("current.json");
+    let locked = |flag: &str| {
+        let mut chflags = Command::new("/usr/bin/chflags");
+        assert!(chflags.arg(flag).arg(&current).status().unwrap().success());
+    };
+    locked("uchg");
+    let outcome = data.refresh(&server, NOW + 8 * DAY);
+    locked("nouchg");
+    assert!(
+        matches!(outcome, Outcome::Failed(Problem::NotSaved(_))),
+        "{outcome:?}"
+    );
+    assert_eq!(kept(&data), before);
+}
+
+fn files_no_list_names_go_when_a_run_fails() {
+    let (server, data) = (Server::new(), Data::new());
+    let compiled = data.filters.compiled();
+    fs::create_dir_all(&compiled).unwrap();
+    fs::write(compiled.join("ContentRuleList-left-over"), "x").unwrap();
+    assert!(matches!(data.refresh(&server, NOW), Outcome::Failed(_)));
+    assert_eq!(data.files("compiled"), [""; 0]);
+}
+
 fn an_older_list_is_refused() {
     let (server, data) = (Server::with_lists(), Data::new());
     server.publish("easylist", NEWER, "||ads.test^");
@@ -581,7 +612,7 @@ fn the_program_says_when_it_failed() {
 
 // WebKit answers on the main thread, which the usual test runner doesn't give a test.
 fn main() {
-    let tests: [(&str, fn()); 20] = [
+    let tests: [(&str, fn()); 22] = [
         (
             "a first run compiles every part",
             a_first_run_compiles_every_part,
@@ -605,6 +636,14 @@ fn main() {
         (
             "a list that fails changes nothing",
             a_list_that_fails_changes_nothing,
+        ),
+        (
+            "a save that fails leaves no new files",
+            a_save_that_fails_leaves_no_new_files,
+        ),
+        (
+            "files no list names go when a run fails",
+            files_no_list_names_go_when_a_run_fails,
         ),
         ("an older list is refused", an_older_list_is_refused),
         (
