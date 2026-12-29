@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/islnd-core", "crates/islnd-filters", "crates/islnd-make", "crates/islnd-site", "runtime", "app/src-tauri"]
+members = ["crates/islnd-core", "crates/islnd-filters", "crates/islnd-make", "crates/islnd-rules", "crates/islnd-site", "runtime", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

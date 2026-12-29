@@ -1551,6 +1551,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "islnd-rules"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "islnd-filters",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
+ "tempfile",
+]
+
+[[package]]
 name = "islnd-runtime"
 version = "0.1.0"
 dependencies = [
