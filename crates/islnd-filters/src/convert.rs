@@ -1,5 +1,6 @@
 use std::{
     collections::HashSet,
+    hash::{DefaultHasher, Hasher},
     panic::{AssertUnwindSafe, catch_unwind},
 };
 
@@ -134,14 +135,23 @@ pub fn convert(lists: &[(&Source, u64, &str)], sign_in: &[SignIn]) -> Result<Vec
             .collect();
             let rules = all.len();
             let json = format!("[{}]", all.join(","));
+            let hash = short_hash(&json);
             parts.push(Part {
-                id: format!("{}-{version}-{FORMAT}-{number}", source.name),
+                id: format!("{}-{version}-{FORMAT}-{number}-{hash}", source.name),
                 rules,
                 json,
             });
         }
     }
     Ok(parts)
+}
+
+/// A part also holds the exceptions of the other lists, so its version doesn't say all, and a
+/// page that gets other rules under a name it knows ends up without any.
+fn short_hash(json: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    hasher.write(json.as_bytes());
+    format!("{:08x}", hasher.finish() >> 32)
 }
 
 fn json<'a>(rules: impl IntoIterator<Item = &'a Rule>) -> Result<Vec<String>, Problem> {
@@ -170,12 +180,15 @@ impl From<CbRule> for Rule {
 
 impl Rule {
     fn json(&self) -> serde_json::Result<String> {
-        if !self.ping {
+        let types = self.rule.trigger.resource_type.as_ref();
+        if !self.ping && types.is_none_or(|types| types.len() < 2) {
             return serde_json::to_string(&self.rule);
         }
         let mut rule = serde_json::to_value(&self.rule)?;
         if let Some(types) = rule["trigger"]["resource-type"].as_array_mut() {
             types.extend(self.ping.then(|| "ping".into()));
+            // The crate gives them in another order each time.
+            types.sort_by(|one, other| one.as_str().cmp(&other.as_str()));
         }
         serde_json::to_string(&rule)
     }

@@ -23,6 +23,12 @@ fn converted(easylist: &str, easyprivacy: &str, sign_in: &[SignIn]) -> Result<Ve
     convert(&lists, sign_in)
 }
 
+/// The names without the hash at their end.
+fn names(parts: &[Part]) -> Vec<&str> {
+    let name = |part: &'_ Part| part.id.len() - "-1a2b3c4d".len();
+    parts.iter().map(|part| &part.id[..name(part)]).collect()
+}
+
 fn rules(part: &Part) -> Vec<Value> {
     let rules: Vec<Value> = serde_json::from_str(&part.json).unwrap();
     assert_eq!(rules.len(), part.rules);
@@ -106,11 +112,45 @@ fn each_kind_of_rule_becomes_what_webkit_knows() {
 #[test]
 fn a_part_is_named_after_its_list() {
     let parts = converted(LIST, LIST, &[]).unwrap();
-    let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
+    let ids = names(&parts);
     assert_eq!(
         ids,
         ["easylist-202612292214-1-0", "easyprivacy-202612292215-1-0"]
     );
+}
+
+#[test]
+fn a_part_is_renamed_when_its_rules_change_and_only_then() {
+    let many: String = (0..100_000).map(|n| format!("||ad{n}.test^\n")).collect();
+    let privacy = "||t.test^$script,image,ping,font\n||u.test^$popup,script,media\n";
+    let ids = |easylist: &str, easyprivacy: &str| -> Vec<String> {
+        let parts = converted(easylist, easyprivacy, SIGN_IN).unwrap();
+        parts.into_iter().map(|part| part.id).collect()
+    };
+    let changed = |before: &[String], after: &[String]| -> Vec<bool> {
+        before
+            .iter()
+            .zip(after)
+            .map(|(before, after)| before != after)
+            .collect()
+    };
+    let list = format!("{many}||one.test^\n");
+    let before = ids(&list, privacy);
+    assert_eq!(before.len(), 3);
+    for id in &before {
+        let (_, hash) = id.rsplit_once('-').unwrap();
+        assert_eq!(hash.len(), 8);
+        let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        assert!(id.chars().all(allowed), "{id}");
+    }
+    assert_eq!(ids(&list, privacy), before);
+
+    let block = ids(&format!("{many}||two.test^\n"), privacy);
+    assert_eq!(changed(&before, &block), [false, true, false]);
+    let privacy = ids(&list, &format!("{privacy}||v.test^\n"));
+    assert_eq!(changed(&before, &privacy), [false, false, true]);
+    let exception = ids(&format!("{list}@@||fine.test^\n"), "||t.test^");
+    assert_eq!(changed(&before, &exception), [true, true, true]);
 }
 
 #[test]
@@ -123,7 +163,7 @@ fn many_rules_are_cut_into_parts_that_all_end_the_same() {
         &[SignIn::Host("id.test")],
     )
     .unwrap();
-    let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
+    let ids = names(&parts);
     assert_eq!(
         ids,
         [
