@@ -1,4 +1,4 @@
-use apart_core::{
+use islnd_core::{
     AppId, AppRecord, BUNDLE_PREFIX, Error, IconSource, parse_address, parse_name, presets,
 };
 use url::Url;
@@ -146,7 +146,7 @@ fn ids_round_trip_through_bundle_ids() {
     assert_eq!(AppId::from_bundle_id(&id.bundle_id()), Some(id));
     assert_eq!(AppId::from_bundle_id("com.apple.mail"), None);
     assert_eq!(
-        AppId::from_bundle_id("com.thomasguillot.apart.site.nope"),
+        AppId::from_bundle_id("com.thomasguillot.islnd.site.nope"),
         None
     );
     assert_ne!(AppId::random(), AppId::random());

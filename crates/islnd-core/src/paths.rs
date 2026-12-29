@@ -12,7 +12,7 @@ impl Paths {
     pub fn system() -> Self {
         let home = env::home_dir().expect("no home folder");
         Self {
-            data: home.join("Library/Application Support/com.thomasguillot.apart"),
+            data: home.join("Library/Application Support/com.thomasguillot.islnd"),
             apps: apps_folder(Path::new("/Applications"), &home),
         }
     }

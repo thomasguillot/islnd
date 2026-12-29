@@ -3,18 +3,6 @@
 version = 4
 
 [[package]]
-name = "apart-core"
-version = "0.1.0"
-dependencies = [
- "getrandom",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "url",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -175,6 +163,18 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "islnd-core"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "url",
 ]
 
 [[package]]

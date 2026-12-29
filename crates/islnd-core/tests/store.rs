@@ -1,6 +1,6 @@
 use std::fs;
 
-use apart_core::{AppId, AppRecord, Error, IconSource, Paths, Store};
+use islnd_core::{AppId, AppRecord, Error, IconSource, Paths, Store};
 use tempfile::TempDir;
 use url::Url;
 

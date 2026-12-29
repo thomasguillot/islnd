@@ -5,7 +5,7 @@ use url::{Host, Url};
 
 use crate::{Error, presets};
 
-pub const BUNDLE_PREFIX: &str = "com.thomasguillot.apart.site.";
+pub const BUNDLE_PREFIX: &str = "com.thomasguillot.islnd.site.";
 
 const ID_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 const ID_LENGTH: usize = 8;
