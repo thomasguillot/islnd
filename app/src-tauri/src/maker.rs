@@ -21,7 +21,7 @@ use tempfile::NamedTempFile;
 use url::Url;
 
 use crate::{
-    changes::Changes,
+    changes::{Change, Changes},
     dto::{App, Deleted, Details, Draft, DraftIcon, Library, Set, Site, Status},
     error::{ErrorCode, Failure},
     icons::{self, Icons},
@@ -83,9 +83,16 @@ impl Maker {
         }
     }
 
-    /// Waits for the changes to apps under way, and says whether they all ended.
-    pub fn wait_for_changes(&self, limit: Duration) -> bool {
-        self.changes.wait(limit)
+    /// For quitting: refuses any further change, waits for those under way, and says whether
+    /// they all ended.
+    pub fn stop_changes(&self, limit: Duration) -> bool {
+        self.changes.stop(limit)
+    }
+
+    fn begin_change(&self) -> Result<Change<'_>, Failure> {
+        self.changes
+            .begin()
+            .ok_or_else(|| Failure::new(ErrorCode::Unexpected, "Islnd is quitting"))
     }
 
     fn icon_set(&self) -> Set {
@@ -248,7 +255,7 @@ impl Maker {
         if token.is_empty() || token.len() > TOKEN_LIMIT {
             return Err(invalid("the draft has no usable token"));
         }
-        let _change = self.changes.begin();
+        let _change = self.begin_change()?;
         // Held while the app is made, so a second press waits for the first and gets its app.
         let mut made = locked(&self.made);
         if let Some(id) = made.get(token) {
@@ -270,7 +277,7 @@ impl Maker {
     pub fn change(&self, id: &str, draft: &Draft) -> Result<App, Failure> {
         let id = AppId::parse(id)?;
         let paths = &self.setup.paths;
-        let _change = self.changes.begin();
+        let _change = self.begin_change()?;
         // Says that a record is damaged, where the core would blame the name or address in it.
         self.load(&id)?;
         let name = parse_name(&draft.name)?;
@@ -278,7 +285,7 @@ impl Maker {
         let (icon, _file) = self.new_icon(&draft.icon)?.unzip();
         let template = self.template()?;
         // The core saves switches and the address of an open app, and refuses the rest.
-        let (app, saved) = change(&id, &template, paths, &*self.system, |record| {
+        let changed = change(&id, &template, paths, &*self.system, |record| {
             record.name = name;
             record.url = url;
             apply(draft, record);
@@ -286,18 +293,30 @@ impl Maker {
                 record.icon = icon;
                 record.icon_design.clone_from(&draft.icon_design);
             }
-        })?;
+        });
+        let (app, saved) = changed.map_err(|e| self.change_failure(&id, e))?;
         if installed_version(&app).as_ref() == Some(&template.version) {
             locked(&self.waiting).remove(&id);
         }
         Ok(self.current(&saved))
     }
 
+    // The core finds no app to change in a broken bundle that doesn't say which it is.
+    fn change_failure(&self, id: &AppId, error: Error) -> Failure {
+        if let Error::NotInstalled(_) = error
+            && let Ok(record) = self.load(id)
+            && let Installed::Broken(app) = installed(&record, &self.setup.paths)
+        {
+            return Failure::new(ErrorCode::AppBroken, app.display());
+        }
+        error.into()
+    }
+
     /// Builds the app again from its record, only ever because the person asked.
     pub fn repair(&self, id: &str) -> Result<App, Failure> {
         let id = AppId::parse(id)?;
         let paths = &self.setup.paths;
-        let _change = self.changes.begin();
+        let _change = self.begin_change()?;
         self.load(&id)?;
         let template = self.template()?;
         let (_, record) = repair(&id, &template, paths, &*self.system, &*self.system)?;
@@ -308,7 +327,7 @@ impl Maker {
     pub fn delete(&self, id: &str, remove_data_anyway: bool) -> Result<Deleted, Failure> {
         let id = AppId::parse(id)?;
         let paths = &self.setup.paths;
-        let _change = self.changes.begin();
+        let _change = self.begin_change()?;
         // What a delete removes last, so without both there is nothing left to delete.
         let deleted = is_gone(&Store::new(paths).file(&id))
             && is_gone(&paths.data.join(format!("installed/{}.json", id.as_str())));
@@ -337,7 +356,7 @@ impl Maker {
     pub fn clear_data(&self, id: &str) -> Result<(), Failure> {
         let id = AppId::parse(id)?;
         let paths = &self.setup.paths;
-        let _change = self.changes.begin();
+        let _change = self.begin_change()?;
         fs::symlink_metadata(Store::new(paths).file(&id)).map_err(|_| ErrorCode::AppNotFound)?;
         Ok(clear_data(&id, &self.setup.data, paths, &*self.system)?)
     }

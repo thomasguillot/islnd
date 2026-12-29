@@ -31,7 +31,7 @@ pub use error::ErrorCode;
 pub use maker::{Maker, Setup, System};
 
 const QUIT_WAIT: Duration = Duration::from_secs(10);
-// How long quitting Islnd waits for a change to an app to end.
+// How long quitting Islnd waits for the changes to apps under way to end.
 const EXIT_WAIT: Duration = Duration::from_secs(15);
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -129,7 +129,7 @@ pub fn run() {
             if let RunEvent::Exit = event
                 && let Some(maker) = app.try_state::<Arc<Maker>>()
             {
-                maker.wait_for_changes(EXIT_WAIT);
+                maker.stop_changes(EXIT_WAIT);
             }
         }),
         Err(e) => {

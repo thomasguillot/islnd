@@ -15,6 +15,8 @@ enum Update {
     /// Missing, or deleted meanwhile.
     Gone,
     Failed,
+    /// Islnd is quitting.
+    Stopped,
 }
 
 impl Maker {
@@ -25,11 +27,13 @@ impl Maker {
 
     /// Brings every closed app up to this version of Islnd, one at a time.
     pub fn refresh_all(&self) -> Refreshed {
+        let mut report = Refreshed::default();
         {
-            let _change = self.changes.begin();
+            let Some(_change) = self.changes.begin() else {
+                return report;
+            };
             clear_unplaced_builds(&self.setup.paths);
         }
-        let mut report = Refreshed::default();
         let records = Store::new(&self.setup.paths).list();
         if records.is_empty() {
             return report;
@@ -48,6 +52,7 @@ impl Maker {
                 Update::Done(Outcome::Deferred) => report.waiting += 1,
                 Update::Done(Outcome::Current) | Update::Gone => {}
                 Update::Failed => report.failed += 1,
+                Update::Stopped => break,
             }
         }
         report
@@ -85,7 +90,9 @@ impl Maker {
 
     // Also keeps count of the apps that are waiting until they are closed.
     fn update_one(&self, record: &AppRecord, template: &Template) -> Update {
-        let _change = self.changes.begin();
+        let Some(_change) = self.changes.begin() else {
+            return Update::Stopped;
+        };
         let paths = &self.setup.paths;
         let update = match refresh(record, template, paths, &*self.system) {
             Ok(outcome) => Update::Done(outcome),

@@ -811,7 +811,6 @@ fn quitting_can_wait_for_the_change_under_way() {
     let f = fixture();
     let id = f.make("Mail");
     f.mac.slow.store(150, Ordering::SeqCst);
-    assert!(f.maker.wait_for_changes(Duration::ZERO));
     thread::scope(|scope| {
         let (window, asked) = (f.window.clone(), id.clone());
         scope.spawn(move || {
@@ -824,10 +823,72 @@ fn quitting_can_wait_for_the_change_under_way() {
             .unwrap();
         });
         thread::sleep(Duration::from_millis(50));
-        assert!(!f.maker.wait_for_changes(Duration::from_millis(10)));
-        assert!(f.maker.wait_for_changes(Duration::from_secs(15)));
+        assert!(!f.maker.stop_changes(Duration::from_millis(10)));
+        assert!(f.maker.stop_changes(Duration::from_secs(15)));
         assert!(f.bundle("Work").is_dir());
     });
+}
+
+#[test]
+fn quitting_stops_a_series_of_updates_after_the_one_under_way() {
+    let f = fixture();
+    for name in ["Docs", "Mail", "Work"] {
+        f.make(name);
+    }
+    fs::write(f.dir.path().join("template/version"), "2.0.0").unwrap();
+    f.mac.slow.store(150, Ordering::SeqCst);
+    thread::scope(|scope| {
+        let maker = f.maker.clone();
+        let refresh = scope.spawn(move || maker.refresh_all());
+        until(|| f.mac.checks.load(Ordering::SeqCst) > 0);
+
+        assert!(f.maker.stop_changes(Duration::from_secs(15)));
+
+        let report = refresh.join().unwrap();
+        assert_eq!((report.updated, report.waiting, report.failed), (1, 0, 0));
+    });
+    let updated = ["Docs", "Mail", "Work"]
+        .iter()
+        .filter(|name| f.info(name).contains("2.0.0"))
+        .count();
+    assert_eq!(updated, 1);
+}
+
+#[test]
+fn no_change_starts_once_quitting_has() {
+    let f = fixture();
+    let id = waiting(&f);
+    f.mac.open.lock().unwrap().clear();
+    assert!(f.maker.stop_changes(Duration::ZERO));
+
+    assert_eq!(f.maker.app_quit(&bundle_id(&id)), None);
+    let keep = with(draft("t", "Work"), "icon", json!("keep"));
+    let refused = [
+        ("make_app", json!({ "draft": draft("new", "New") })),
+        ("change_app", json!({ "id": id, "draft": keep })),
+        ("repair_app", json!({ "id": id })),
+        ("delete_app", json!({ "id": id, "removeDataAnyway": false })),
+        ("clear_app_data", json!({ "id": id })),
+    ];
+    for (command, args) in refused {
+        assert_eq!(f.code(command, args), "unexpected", "{command}");
+    }
+    assert!(f.info("Mail").contains("1.0.0"));
+    assert!(!f.bundle("New").exists());
+}
+
+#[test]
+fn a_broken_app_that_does_not_say_which_it_is_cannot_be_renamed() {
+    let f = fixture();
+    let id = f.make("Mail");
+    fs::write(f.bundle("Mail").join("Contents/Info.plist"), "").unwrap();
+    let keep = with(draft("t", "Work"), "icon", json!("keep"));
+
+    let args = json!({ "id": id, "draft": keep });
+
+    assert_eq!(f.code("change_app", args), "app_broken");
+    assert!(f.bundle("Mail").is_dir());
+    assert!(!f.bundle("Work").exists());
 }
 
 #[test]
