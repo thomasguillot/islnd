@@ -10,14 +10,14 @@ describe("readHost", () => {
     ["my-site.co.uk", "my-site.co.uk"],
     ["example.com:8443", "example.com"],
     ["localhost:3000", "localhost"],
-    ["http://192.168.1.10", "192.168.1.10"],
+    ["192.168.1.10", "192.168.1.10"],
     ["münchen.de", "münchen.de"],
     ["пример.рф", "пример.рф"],
     ["例え.jp", "例え.jp"],
     ["xn--mnchen-3ya.de", "münchen.de"],
   ])("reads %j", (text, host) => expect(readHost(text)).toBe(host));
 
-  it.each(["", " ", "gmail", "two words", "a b.com", "https://", "example.com and more"])("refuses %j", (text) =>
+  it.each(["", " ", "gmail", "two words", "a b.com", "https://", "example.com and more", "mail.", "a..com", "http://example.com"])("refuses %j", (text) =>
     expect(readHost(text)).toBe(""),
   );
 });

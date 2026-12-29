@@ -31,3 +31,7 @@ test("suggests by name first, then by address", () => {
   expect(names("google")).toHaveLength(5);
   expect(names("")).toEqual([]);
 });
+
+test("shows an international address in its own letters", () => {
+  expect(hostOf("xn--mnchen-3ya.de")).toBe("münchen.de");
+});

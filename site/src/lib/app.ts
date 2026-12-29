@@ -1,7 +1,6 @@
 import { hostOf, readAddress } from "@islnd/ui/address";
-import { letterIn } from "@islnd/ui/letters";
+import { letterOf } from "@islnd/ui/letters";
 import type { TileColor } from "@islnd/ui/palette";
-import { toUnicode } from "punycode/punycode.es6.js";
 
 export type App = { host: string; symbol: string; color: TileColor };
 export type Chosen = { name: boolean; symbol: boolean; color: boolean };
@@ -11,15 +10,7 @@ export const demo = { host: "postcard.example", name: "Postcard", symbol: "envel
 const suggestedColors: TileColor[] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "graphite"];
 const longestName = 24;
 
-function readable(host: string): string {
-  try {
-    return toUnicode(host);
-  } catch {
-    return host;
-  }
-}
-
-export const readHost = (text: string) => (readAddress(text) ? readable(hostOf(text)) : "");
+export const readHost = (text: string) => (readAddress(text) ? hostOf(text) : "");
 
 export function suggestName(host: string): string {
   if (host === demo.host) return demo.name;
@@ -35,7 +26,7 @@ export function suggestColor(host: string): TileColor {
   return suggestedColors[hash % suggestedColors.length]!;
 }
 
-export const appLetter = (name: string, host: string) => letterIn(name) ?? letterIn(host) ?? "A";
+export const appLetter = letterOf;
 
 export function moveTo(app: App, chosen: Chosen, host: string): App {
   const isDemo = host === demo.host;

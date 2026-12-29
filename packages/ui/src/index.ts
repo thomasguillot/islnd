@@ -1,6 +1,6 @@
 export { svgDataUrl } from "./icon/canvas";
 export { iconSizes, type IconSet } from "./icon/grid";
-export { letterIn } from "./icon/letters";
+export { letterIn, letterOf } from "./icon/letters";
 export { sampleOf, tileColors, type TileColor } from "./icon/palette";
 export { PictureError, type PictureErrorCode } from "./icon/picture-error";
 export type { PictureLook } from "./icon/picture-tile";
