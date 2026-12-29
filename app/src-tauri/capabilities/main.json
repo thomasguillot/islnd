@@ -1,0 +1,24 @@
+{
+  "identifier": "main",
+  "description": "What Islnd's own window may do.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-list-apps",
+    "allow-look-up-site",
+    "allow-cancel-look-up",
+    "allow-make-app",
+    "allow-change-app",
+    "allow-delete-app",
+    "allow-clear-app-data",
+    "allow-open-app",
+    "allow-quit-app",
+    "allow-app-details",
+    "allow-choose-picture",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

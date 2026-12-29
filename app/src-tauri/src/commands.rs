@@ -1,0 +1,107 @@
+use std::{sync::Arc, thread};
+
+use islnd_core::parse_address;
+use tauri::{AppHandle, Emitter, Runtime, State, async_runtime::spawn_blocking};
+
+use crate::{
+    dto::{App, Deleted, Details, Draft, Library, Site},
+    error::{ErrorCode, Failure},
+    maker::Maker,
+};
+
+type Shared<'a> = State<'a, Arc<Maker>>;
+
+// Files, processes and the network all take time, so none of it runs on the main thread.
+async fn run<T: Send + 'static>(
+    maker: Shared<'_>,
+    work: impl FnOnce(&Maker) -> Result<T, Failure> + Send + 'static,
+) -> Result<T, Failure> {
+    let maker = maker.inner().clone();
+    spawn_blocking(move || work(&maker))
+        .await
+        .unwrap_or_else(|e| Err(Failure::new(ErrorCode::Unexpected, e)))
+}
+
+// Sent once the apps have been brought up to date after starting.
+const REFRESHED: &str = "apps-refreshed";
+
+// The update starts with the first list, as the page is listening for its result by then.
+fn start_refresh<R: Runtime>(app: AppHandle<R>, maker: Arc<Maker>) {
+    if !maker.claim_refresh() {
+        return;
+    }
+    thread::spawn(move || {
+        let report = maker.refresh_all();
+        if let Err(e) = app.emit(REFRESHED, report) {
+            eprintln!("{e}");
+        }
+    });
+}
+
+#[tauri::command]
+pub async fn list_apps<R: Runtime>(
+    app: AppHandle<R>,
+    maker: Shared<'_>,
+) -> Result<Library, Failure> {
+    let refreshed = maker.inner().clone();
+    let library = run(maker, Maker::list).await;
+    start_refresh(app, refreshed);
+    library
+}
+
+#[tauri::command]
+pub async fn look_up_site(maker: Shared<'_>, url: String) -> Result<Site, Failure> {
+    let url = parse_address(&url)?;
+    let stop = maker.next_look_up();
+    run(maker, move |maker| maker.look_up(&url, &stop)).await
+}
+
+#[tauri::command]
+pub async fn cancel_look_up(maker: Shared<'_>) -> Result<(), Failure> {
+    maker.cancel_look_up();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn make_app(maker: Shared<'_>, draft: Draft) -> Result<App, Failure> {
+    run(maker, move |maker| maker.make(&draft)).await
+}
+
+#[tauri::command]
+pub async fn change_app(maker: Shared<'_>, id: String, draft: Draft) -> Result<App, Failure> {
+    run(maker, move |maker| maker.change(&id, &draft)).await
+}
+
+#[tauri::command]
+pub async fn delete_app(
+    maker: Shared<'_>,
+    id: String,
+    remove_data_anyway: bool,
+) -> Result<Deleted, Failure> {
+    run(maker, move |maker| maker.delete(&id, remove_data_anyway)).await
+}
+
+#[tauri::command]
+pub async fn clear_app_data(maker: Shared<'_>, id: String) -> Result<(), Failure> {
+    run(maker, move |maker| maker.clear_data(&id)).await
+}
+
+#[tauri::command]
+pub async fn open_app(maker: Shared<'_>, id: String) -> Result<(), Failure> {
+    run(maker, move |maker| maker.open(&id)).await
+}
+
+#[tauri::command]
+pub async fn quit_app(maker: Shared<'_>, id: String) -> Result<(), Failure> {
+    run(maker, move |maker| maker.quit(&id)).await
+}
+
+#[tauri::command]
+pub async fn app_details(maker: Shared<'_>, id: String) -> Result<Details, Failure> {
+    run(maker, move |maker| maker.details(&id)).await
+}
+
+#[tauri::command]
+pub async fn choose_picture(maker: Shared<'_>) -> Result<Option<String>, Failure> {
+    run(maker, Maker::choose_picture).await
+}

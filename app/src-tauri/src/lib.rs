@@ -1,0 +1,145 @@
+mod command_names;
+mod commands;
+mod dto;
+mod error;
+mod icons;
+mod mac;
+mod maker;
+mod only_one;
+mod picture;
+
+use std::{path::PathBuf, sync::Arc, time::Duration};
+
+use islnd_core::{Paths, SiteData, macos_major};
+use only_one::Claim;
+use tauri::{
+    App, Builder, Context, Manager, Runtime, Url, WebviewWindowBuilder,
+    webview::{NewWindowResponse, PermissionResponse},
+};
+
+pub use command_names::COMMANDS;
+pub use dto::Refreshed;
+pub use error::ErrorCode;
+pub use maker::{Maker, Setup, System};
+
+const QUIT_WAIT: Duration = Duration::from_secs(10);
+
+pub fn context<R: Runtime>() -> Context<R> {
+    tauri::generate_context!()
+}
+
+pub fn builder<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+    builder.invoke_handler(tauri::generate_handler![
+        commands::list_apps,
+        commands::look_up_site,
+        commands::cancel_look_up,
+        commands::make_app,
+        commands::change_app,
+        commands::delete_app,
+        commands::clear_app_data,
+        commands::open_app,
+        commands::quit_app,
+        commands::app_details,
+        commands::choose_picture,
+    ])
+}
+
+pub fn is_own_page(url: &Url) -> bool {
+    // Tauri serves index.html at the bare address.
+    matches!(url.as_str(), "tauri://localhost" | "tauri://localhost/")
+}
+
+struct Places {
+    paths: Paths,
+    data: SiteData,
+    trash: Option<PathBuf>,
+    template: Option<PathBuf>,
+}
+
+fn places() -> Places {
+    // Test folders, which a release build never looks for.
+    #[cfg(debug_assertions)]
+    {
+        let folder = |name| std::env::var_os(name).map(PathBuf::from);
+        let apps = folder("ISLND_APPS");
+        if let Some(data) = folder("ISLND_DATA") {
+            return Places {
+                data: SiteData {
+                    library: data.join("Library"),
+                },
+                trash: Some(data.join("Trash")),
+                template: folder("ISLND_TEMPLATE"),
+                paths: Paths {
+                    apps: apps.unwrap_or_else(|| data.join("Applications")),
+                    data,
+                },
+            };
+        }
+        // Half a test setup would put test apps among the real ones.
+        assert!(apps.is_none(), "ISLND_APPS needs ISLND_DATA");
+    }
+    Places {
+        paths: Paths::system(),
+        data: SiteData::system(),
+        trash: None,
+        template: None,
+    }
+}
+
+pub fn run() {
+    let places = places();
+    let _lock = match only_one::claim(&places.paths.data) {
+        Claim::Ours(lock) => Some(lock),
+        Claim::Theirs(process) => {
+            if let Some(process) = process {
+                mac::bring_forward(process);
+            }
+            return;
+        }
+        // A lock that can't be taken at all must not keep Islnd from starting.
+        Claim::Unknown(e) => {
+            eprintln!("Couldn't check for another Islnd: {e}");
+            None
+        }
+    };
+    let result = builder(Builder::default())
+        .setup(move |app| {
+            start(app, places)?;
+            Ok(())
+        })
+        .run(context());
+    if let Err(e) = result {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+
+fn start(app: &mut App, places: Places) -> tauri::Result<()> {
+    let template = match places.template {
+        Some(template) => template,
+        None => app.path().resource_dir()?.join("template"),
+    };
+    let setup = Setup {
+        paths: places.paths,
+        data: places.data,
+        template,
+        macos: macos_major(),
+        quit_wait: QUIT_WAIT,
+    };
+    let system = mac::Mac {
+        app: app.handle().clone(),
+        trash_folder: places.trash,
+    };
+    let maker = Arc::new(Maker::new(setup, Box::new(system)));
+    app.manage(maker);
+
+    let config = app.config().app.windows[0].clone();
+    let window = WebviewWindowBuilder::from_config(app, &config)?
+        .on_navigation(is_own_page)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        // Without a handler, the camera and microphone are granted without asking.
+        .on_permission_request(|_, _| PermissionResponse::Deny)
+        .build()?;
+    mac::remember_place(window.ns_window()?);
+    Ok(())
+}

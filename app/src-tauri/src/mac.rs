@@ -1,0 +1,144 @@
+use std::{
+    ffi::c_void,
+    fs,
+    path::{Path, PathBuf},
+    process,
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        mpsc,
+    },
+};
+
+use block2::RcBlock;
+use islnd_core::{
+    Error, Running, SystemRunning, SystemTrash, Trash, safari_user_agent, safari_version,
+};
+use islnd_site::SiteInfo;
+use objc2::MainThreadMarker;
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSModalResponse, NSModalResponseOK, NSOpenPanel,
+    NSRunningApplication, NSWindow, NSWorkspace,
+};
+use objc2_foundation::{NSArray, NSString, NSURL, ns_string};
+use objc2_uniform_type_identifiers::UTTypeImage;
+use tauri::{AppHandle, Manager};
+use url::Url;
+
+use crate::maker::System;
+
+pub struct Mac {
+    pub app: AppHandle,
+    /// Set for test runs, so that nothing they delete reaches the real Trash.
+    pub trash_folder: Option<PathBuf>,
+}
+
+impl Running for Mac {
+    fn is_running(&self, bundle_id: &str, app: &Path) -> bool {
+        SystemRunning.is_running(bundle_id, app)
+    }
+
+    fn is_running_without_bundle(&self, bundle_id: &str) -> bool {
+        SystemRunning.is_running_without_bundle(bundle_id)
+    }
+}
+
+impl Trash for Mac {
+    fn trash(&self, path: &Path) -> Result<(), Error> {
+        static TRASHED: AtomicU32 = AtomicU32::new(0);
+        let Some(folder) = &self.trash_folder else {
+            return SystemTrash.trash(path);
+        };
+        fs::create_dir_all(folder)?;
+        let n = TRASHED.fetch_add(1, Ordering::Relaxed);
+        Ok(fs::rename(
+            path,
+            folder.join(format!("{}-{n}", process::id())),
+        )?)
+    }
+}
+
+impl System for Mac {
+    fn open(&self, app: &Path) -> bool {
+        app.to_str().is_some_and(|path| {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+            NSWorkspace::sharedWorkspace().openURL(&url)
+        })
+    }
+
+    fn is_open(&self, bundle_id: &str) -> bool {
+        !running(bundle_id).is_empty()
+    }
+
+    fn ask_to_quit(&self, bundle_id: &str) {
+        for app in running(bundle_id) {
+            app.terminate();
+        }
+    }
+
+    fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
+        let agent = safari_user_agent(safari_version().as_deref());
+        islnd_site::look_up(url, &agent, stop)
+    }
+
+    fn choose_picture(&self) -> Option<PathBuf> {
+        let (chosen, choice) = mpsc::channel();
+        let window = self.app.get_webview_window("main")?;
+        let parent = window.clone();
+        window
+            .run_on_main_thread(move || {
+                if let Ok(parent) = parent.ns_window() {
+                    show_panel(parent, chosen);
+                }
+            })
+            .ok()?;
+        choice.recv().ok().flatten()
+    }
+}
+
+fn running(bundle_id: &str) -> Vec<objc2::rc::Retained<NSRunningApplication>> {
+    let id = NSString::from_str(bundle_id);
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).to_vec()
+}
+
+fn show_panel(parent: *mut c_void, chosen: mpsc::Sender<Option<PathBuf>>) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    // SAFETY: the pointer is the window's own NSWindow, used on the main thread.
+    let Some(parent) = (unsafe { parent.cast::<NSWindow>().as_ref() }) else {
+        return;
+    };
+    let panel = NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseDirectories(false);
+    panel.setAllowsMultipleSelection(false);
+    // SAFETY: a constant that the framework provides.
+    let images = unsafe { UTTypeImage };
+    panel.setAllowedContentTypes(&NSArray::from_slice(&[images]));
+    let opened = panel.clone();
+    let done = RcBlock::new(move |response: NSModalResponse| {
+        let path = (response == NSModalResponseOK)
+            .then(|| opened.URL()?.path())
+            .flatten()
+            .map(|path| PathBuf::from(path.to_string()));
+        let _ = chosen.send(path);
+    });
+    panel.beginSheetModalForWindow_completionHandler(parent, &done);
+}
+
+/// Keeps the window where it was left, the way macOS does for its own apps.
+pub fn remember_place(window: *mut c_void) {
+    // SAFETY: the pointer is a live NSWindow, and this runs on the main thread.
+    let Some(window) = (unsafe { window.cast::<NSWindow>().as_ref() }) else {
+        return;
+    };
+    let name = ns_string!("main");
+    window.setFrameUsingName(name);
+    window.setFrameAutosaveName(name);
+}
+
+/// Brings the Islnd that is already running to the front.
+pub fn bring_forward(process: i32) {
+    if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(process) {
+        app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
+    }
+}

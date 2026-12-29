@@ -1,0 +1,823 @@
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use islnd_app::{COMMANDS, Maker, Setup, System, builder, context};
+use islnd_core::{Error, Paths, Running, SiteData, Trash};
+use islnd_site::{ImageKind, SiteIcon, SiteInfo};
+use serde_json::{Value, json};
+use tauri::{
+    Listener, WebviewWindow, WebviewWindowBuilder,
+    ipc::{CallbackFn, InvokeBody},
+    test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder},
+    webview::InvokeRequest,
+};
+use tempfile::TempDir;
+use url::Url;
+
+const DEFAULT_SIZES: [u32; 6] = [32, 64, 128, 256, 512, 1024];
+
+#[derive(Default)]
+struct Mac {
+    open: Mutex<HashSet<String>>,
+    refuses_to_quit: AtomicBool,
+    cannot_open: AtomicBool,
+    asked_to_quit: Mutex<Vec<String>>,
+    opened: Mutex<Vec<PathBuf>>,
+    picture: Mutex<Option<PathBuf>>,
+    trash: PathBuf,
+    trashed: AtomicU32,
+    look_ups: AtomicU32,
+    stopped: AtomicU32,
+}
+
+struct Fake(Arc<Mac>);
+
+impl Running for Fake {
+    fn is_running(&self, bundle_id: &str, _: &Path) -> bool {
+        self.0.open.lock().unwrap().contains(bundle_id)
+    }
+}
+
+impl Trash for Fake {
+    fn trash(&self, path: &Path) -> Result<(), Error> {
+        let n = self.0.trashed.fetch_add(1, Ordering::SeqCst);
+        fs::rename(path, self.0.trash.join(n.to_string()))?;
+        Ok(())
+    }
+}
+
+impl System for Fake {
+    fn open(&self, app: &Path) -> bool {
+        self.0.opened.lock().unwrap().push(app.to_owned());
+        !self.0.cannot_open.load(Ordering::SeqCst)
+    }
+
+    fn is_open(&self, bundle_id: &str) -> bool {
+        self.0.open.lock().unwrap().contains(bundle_id)
+    }
+
+    fn ask_to_quit(&self, bundle_id: &str) {
+        self.0.asked_to_quit.lock().unwrap().push(bundle_id.into());
+        if !self.0.refuses_to_quit.load(Ordering::SeqCst) {
+            self.0.open.lock().unwrap().remove(bundle_id);
+        }
+    }
+
+    // A host that starts with "slow" answers only once it is told to stop.
+    fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
+        self.0.look_ups.fetch_add(1, Ordering::SeqCst);
+        if url.host_str().is_some_and(|host| host.starts_with("slow")) {
+            let until = Instant::now() + Duration::from_secs(10);
+            while !stop.load(Ordering::SeqCst) && Instant::now() < until {
+                thread::sleep(Duration::from_millis(5));
+            }
+            self.0.stopped.fetch_add(1, Ordering::SeqCst);
+        }
+        SiteInfo {
+            name: Some("Example".into()),
+            icon: Some(SiteIcon {
+                bytes: b"<svg/>".to_vec(),
+                kind: ImageKind::Svg,
+                pixels: None,
+            }),
+        }
+    }
+
+    fn choose_picture(&self) -> Option<PathBuf> {
+        self.0.picture.lock().unwrap().clone()
+    }
+}
+
+struct Fixture {
+    dir: TempDir,
+    mac: Arc<Mac>,
+    maker: Arc<Maker>,
+    window: WebviewWindow<MockRuntime>,
+    app: tauri::App<MockRuntime>,
+}
+
+fn png(pixels: u32) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = [pixels.to_be_bytes(), pixels.to_be_bytes()].concat();
+    header.extend([8, 6, 0, 0, 0]);
+    for (kind, body) in [
+        (b"IHDR", header),
+        (b"IDAT", pixels.to_be_bytes().to_vec()),
+        (b"IEND", Vec::new()),
+    ] {
+        png.extend((body.len() as u32).to_be_bytes());
+        png.extend(kind);
+        png.extend(body);
+        png.extend([0; 4]);
+    }
+    png
+}
+
+fn preset_icns() -> Vec<u8> {
+    let image = png(256);
+    let mut icns = b"icns".to_vec();
+    icns.extend((image.len() as u32 + 16).to_be_bytes());
+    icns.extend(b"ic08");
+    icns.extend((image.len() as u32 + 8).to_be_bytes());
+    icns.extend(image);
+    icns
+}
+
+fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let template = dir.path().join("template");
+    fs::create_dir_all(template.join("presets")).unwrap();
+    fs::copy("/usr/bin/true", template.join("islnd-runtime")).unwrap();
+    for name in ["gmail", "docs"] {
+        fs::write(template.join(format!("presets/{name}.icns")), preset_icns()).unwrap();
+    }
+    fs::write(template.join("version"), "1.0.0\n").unwrap();
+    let trash = dir.path().join("Trash");
+    fs::create_dir(&trash).unwrap();
+    let mac = Arc::new(Mac {
+        trash,
+        ..Mac::default()
+    });
+    let setup = Setup {
+        paths: Paths {
+            data: dir.path().join("data"),
+            apps: dir.path().join("Applications"),
+        },
+        data: SiteData {
+            library: dir.path().join("Library"),
+        },
+        template,
+        macos: 26,
+        quit_wait: Duration::from_millis(200),
+    };
+    let maker = Arc::new(Maker::new(setup, Box::new(Fake(mac.clone()))));
+    let app = builder(mock_builder())
+        .manage(maker.clone())
+        .build(context())
+        .unwrap();
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    Fixture {
+        dir,
+        mac,
+        maker,
+        window,
+        app,
+    }
+}
+
+fn request(
+    window: &WebviewWindow<MockRuntime>,
+    command: &str,
+    args: Value,
+) -> Result<Value, Value> {
+    let request = InvokeRequest {
+        cmd: command.into(),
+        callback: CallbackFn(0),
+        error: CallbackFn(1),
+        url: "tauri://localhost".parse().unwrap(),
+        body: InvokeBody::Json(args),
+        headers: Default::default(),
+        invoke_key: INVOKE_KEY.to_string(),
+    };
+    get_ipc_response(window, request).map(|body| body.deserialize().unwrap())
+}
+
+impl Fixture {
+    fn invoke(&self, command: &str, args: Value) -> Result<Value, Value> {
+        request(&self.window, command, args)
+    }
+
+    fn ok(&self, command: &str, args: Value) -> Value {
+        self.invoke(command, args)
+            .unwrap_or_else(|e| panic!("{command} failed: {e}"))
+    }
+
+    fn code(&self, command: &str, args: Value) -> String {
+        let error = self.invoke(command, args).expect_err(command);
+        error["code"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{command} gave no code: {error}"))
+            .to_owned()
+    }
+
+    fn apps(&self) -> Vec<Value> {
+        self.ok("list_apps", json!({}))["apps"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    fn make(&self, name: &str) -> String {
+        let made = self.ok("make_app", json!({ "draft": draft(name, name) }));
+        made["id"].as_str().unwrap().to_owned()
+    }
+
+    fn bundle(&self, name: &str) -> PathBuf {
+        self.dir.path().join(format!("Applications/{name}.app"))
+    }
+
+    fn record(&self, id: &str) -> PathBuf {
+        self.dir.path().join(format!("data/apps/{id}.json"))
+    }
+
+    fn open_now(&self, id: &str) {
+        let bundle_id = format!("com.thomasguillot.islnd.site.{id}");
+        self.mac.open.lock().unwrap().insert(bundle_id);
+    }
+
+    fn info(&self, name: &str) -> String {
+        fs::read_to_string(self.bundle(name).join("Contents/Info.plist")).unwrap()
+    }
+}
+
+fn draft(token: &str, name: &str) -> Value {
+    json!({
+        "token": token,
+        "name": name,
+        "url": "mail.google.com",
+        "icon": { "preset": "gmail" },
+        "toolbar": true,
+        "tabs": true,
+        "notifications": false,
+        "unreadCount": false,
+        "iconDesign": null,
+    })
+}
+
+fn images(sizes: &[u32]) -> Value {
+    let png: Vec<_> = sizes
+        .iter()
+        .map(|&size| STANDARD.encode(png(size)))
+        .collect();
+    json!({ "set": "default", "png": png })
+}
+
+fn with(mut draft: Value, key: &str, value: Value) -> Value {
+    draft[key] = value;
+    draft
+}
+
+fn data_url_bytes(url: &Value) -> Vec<u8> {
+    let url = url.as_str().unwrap();
+    STANDARD.decode(url.split_once(',').unwrap().1).unwrap()
+}
+
+#[test]
+fn an_empty_list_says_which_icons_to_draw() {
+    let f = fixture();
+    assert_eq!(
+        f.ok("list_apps", json!({})),
+        json!({ "iconSet": "default", "apps": [] })
+    );
+}
+
+#[test]
+fn a_made_app_is_listed() {
+    let f = fixture();
+    let id = f.make("Mail");
+
+    assert!(f.bundle("Mail").is_dir());
+    let apps = f.apps();
+    assert_eq!(apps.len(), 1);
+    let app = &apps[0];
+    assert_eq!(app["id"], id.as_str());
+    assert_eq!(app["name"], "Mail");
+    assert_eq!(app["url"], "https://mail.google.com/");
+    assert_eq!(app["status"], "ok");
+    assert_eq!(app["open"], false);
+    assert_eq!(app["lastOpened"], Value::Null);
+    assert_eq!(app["toolbar"], true);
+    assert_eq!(app["waitingForUpdate"], false);
+    assert!(
+        app["icon"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,")
+    );
+    assert_eq!(data_url_bytes(&app["icon"]), png(256));
+}
+
+#[test]
+fn a_listed_app_shows_whether_it_is_open_and_when_it_was_last() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.open_now(&id);
+    let state = f.dir.path().join(format!("data/state/{id}.json"));
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    fs::write(&state, r#"{"schema":1,"last_opened":1234}"#).unwrap();
+
+    let app = &f.apps()[0];
+    assert_eq!(app["open"], true);
+    assert_eq!(app["lastOpened"], 1234);
+}
+
+#[test]
+fn drawn_icons_are_packed_and_their_design_kept() {
+    let f = fixture();
+    let design = json!({ "kind": "letter", "letter": "M" });
+    let drawn = with(draft("t", "Mail"), "icon", images(&DEFAULT_SIZES));
+    let drawn = with(drawn, "iconDesign", design.clone());
+    let made = f.ok("make_app", json!({ "draft": drawn }));
+
+    assert_eq!(data_url_bytes(&made["icon"]), png(256));
+    let details = f.ok("app_details", json!({ "id": made["id"] }));
+    assert_eq!(details["iconDesign"], design);
+    assert_eq!(details["preset"], Value::Null);
+    assert_eq!(details["dataSize"], 0);
+    assert_eq!(details["app"]["name"], "Mail");
+}
+
+#[test]
+fn icons_that_do_not_fit_this_mac_are_refused() {
+    let f = fixture();
+    let heavy = {
+        let mut icon = images(&DEFAULT_SIZES);
+        let mut big = png(32);
+        big.resize(8 * 1024 * 1024, 0);
+        icon["png"][0] = STANDARD.encode(big).into();
+        icon
+    };
+    let other_set = with(
+        images(&[16, 32, 64, 128, 256, 512, 1024]),
+        "set",
+        "classic".into(),
+    );
+    for icon in [
+        images(&DEFAULT_SIZES[1..]),
+        images(&[32, 32, 128, 256, 512, 1024]),
+        images(&[16, 64, 128, 256, 512, 1024]),
+        json!({ "set": "default", "png": vec!["not base64!"; 6] }),
+        other_set,
+        heavy,
+    ] {
+        let bad = with(draft("t", "Mail"), "icon", icon);
+        assert_eq!(f.code("make_app", json!({ "draft": bad })), "icon_invalid");
+    }
+    assert!(f.apps().is_empty());
+}
+
+#[test]
+fn a_draft_that_cannot_be_used_says_why() {
+    let f = fixture();
+    let cases = [
+        ("name", json!("a/b"), "name_invalid"),
+        ("url", json!("ftp://example.com"), "address_invalid"),
+        ("icon", json!("keep"), "invalid_request"),
+        ("icon", json!({ "preset": "nothing" }), "invalid_request"),
+        ("token", json!(""), "invalid_request"),
+    ];
+    for (key, value, code) in cases {
+        let bad = with(draft("t", "Mail"), key, value);
+        assert_eq!(f.code("make_app", json!({ "draft": bad })), code, "{key}");
+    }
+    let large = with(draft("t", "Mail"), "icon", images(&DEFAULT_SIZES));
+    let large = with(large, "iconDesign", json!({ "x": "x".repeat(5000) }));
+    assert_eq!(
+        f.code("make_app", json!({ "draft": large })),
+        "design_too_large"
+    );
+    assert!(f.apps().is_empty());
+}
+
+#[test]
+fn a_taken_name_is_refused_and_the_same_sheet_can_try_again() {
+    let f = fixture();
+    f.make("Mail");
+    let again = json!({ "draft": draft("second", "Mail") });
+    assert_eq!(f.code("make_app", again), "name_taken");
+
+    f.ok("make_app", json!({ "draft": draft("second", "Work") }));
+    assert_eq!(f.apps().len(), 2);
+}
+
+#[test]
+fn the_same_token_makes_one_app() {
+    let f = fixture();
+    let first = f.ok("make_app", json!({ "draft": draft("t", "Mail") }));
+    let second = f.ok("make_app", json!({ "draft": draft("t", "Work") }));
+    assert_eq!(first["id"], second["id"]);
+    assert_eq!(second["name"], "Mail");
+    assert_eq!(f.apps().len(), 1);
+}
+
+#[test]
+fn the_same_token_sent_twice_at_once_makes_one_app() {
+    let f = fixture();
+    thread::scope(|scope| {
+        let windows = [f.window.clone(), f.window.clone()];
+        let made = windows.map(|window| {
+            scope.spawn(move || {
+                request(&window, "make_app", json!({ "draft": draft("t", "Mail") })).unwrap()
+            })
+        });
+        let [a, b] = made.map(|thread| thread.join().unwrap());
+        assert_eq!(a["id"], b["id"]);
+    });
+    assert_eq!(f.apps().len(), 1);
+}
+
+#[test]
+fn a_missing_app_is_listed_as_missing_and_keeps_its_record() {
+    let f = fixture();
+    let id = f.make("Mail");
+    fs::remove_dir_all(f.bundle("Mail")).unwrap();
+
+    let app = &f.apps()[0];
+    assert_eq!(app["status"], "missing");
+    assert_eq!(app["name"], "Mail");
+    assert!(app["icon"].is_string());
+    assert!(f.record(&id).is_file());
+}
+
+#[test]
+fn a_damaged_record_is_listed_as_damaged() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.make("Work");
+    fs::write(f.record(&id), "{").unwrap();
+
+    let apps = f.apps();
+    assert_eq!(apps.len(), 2);
+    assert_eq!(apps[1]["id"], id.as_str());
+    assert_eq!(apps[1]["status"], "damaged");
+    assert_eq!(apps[1]["name"], Value::Null);
+    for command in ["open_app", "app_details"] {
+        assert_eq!(f.code(command, json!({ "id": id })), "app_damaged");
+    }
+}
+
+#[test]
+fn an_app_can_be_changed() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let change = with(draft("t2", "Work mail"), "icon", json!("keep"));
+    let change = with(change, "toolbar", false.into());
+    let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
+
+    assert_eq!(changed["id"], id.as_str());
+    assert_eq!(changed["name"], "Work mail");
+    assert_eq!(changed["toolbar"], false);
+    assert!(f.bundle("Work mail").is_dir());
+    assert!(!f.bundle("Mail").exists());
+}
+
+#[test]
+fn keeping_a_drawn_icon_keeps_its_design() {
+    let f = fixture();
+    let design = json!({ "kind": "letter" });
+    let drawn = with(draft("t", "Mail"), "icon", images(&DEFAULT_SIZES));
+    let drawn = with(drawn, "iconDesign", design.clone());
+    let id = f.ok("make_app", json!({ "draft": drawn }))["id"].clone();
+
+    let change = with(draft("t", "Work"), "icon", json!("keep"));
+    f.ok("change_app", json!({ "id": id, "draft": change }));
+
+    let details = f.ok("app_details", json!({ "id": id }));
+    assert_eq!(details["iconDesign"], design);
+    assert_eq!(data_url_bytes(&details["app"]["icon"]), png(256));
+}
+
+#[test]
+fn a_new_icon_replaces_the_one_listed_before() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let before = f.apps()[0]["icon"].clone();
+    let mut icon = images(&DEFAULT_SIZES);
+    let mut other = png(256);
+    let data = other.windows(4).position(|w| w == b"IDAT").unwrap() + 4;
+    other[data] = 9;
+    icon["png"][3] = STANDARD.encode(&other).into();
+    let change = with(draft("t", "Mail"), "icon", icon);
+
+    let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
+
+    assert_ne!(changed["icon"], before);
+    assert_eq!(data_url_bytes(&f.apps()[0]["icon"]), other);
+}
+
+#[test]
+fn an_open_app_is_not_changed() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.open_now(&id);
+    let keep = with(draft("t", "Mail"), "icon", json!("keep"));
+    for change in [
+        with(keep.clone(), "name", "Work".into()),
+        with(keep, "toolbar", false.into()),
+    ] {
+        let args = json!({ "id": id, "draft": change });
+        assert_eq!(f.code("change_app", args), "app_open");
+    }
+    assert_eq!(f.apps()[0]["name"], "Mail");
+    assert_eq!(f.apps()[0]["toolbar"], true);
+}
+
+#[test]
+fn a_missing_or_unknown_app_is_not_changed() {
+    let f = fixture();
+    let id = f.make("Mail");
+    fs::remove_dir_all(f.bundle("Mail")).unwrap();
+    for id in [id.as_str(), "aaaaaaaa", "../../etc"] {
+        let args = json!({ "id": id, "draft": draft("t", "Work") });
+        assert_eq!(f.code("change_app", args), "app_not_found", "{id}");
+    }
+}
+
+#[test]
+fn a_deleted_app_goes_to_the_trash_and_stays_deleted() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let args = json!({ "id": id, "removeDataAnyway": false });
+
+    let deleted = f.ok("delete_app", args.clone());
+
+    assert_eq!(deleted, json!({ "leftovers": [] }));
+    assert!(!f.bundle("Mail").exists());
+    assert_eq!(f.mac.trashed.load(Ordering::SeqCst), 1);
+    assert!(f.apps().is_empty());
+    assert_eq!(f.ok("delete_app", args), json!({ "leftovers": [] }));
+}
+
+#[test]
+fn an_open_app_is_not_deleted() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.open_now(&id);
+    let args = json!({ "id": id, "removeDataAnyway": true });
+    assert_eq!(f.code("delete_app", args), "app_open");
+    assert!(f.bundle("Mail").is_dir());
+}
+
+#[test]
+fn deleting_a_missing_app_asks_first() {
+    let f = fixture();
+    let id = f.make("Mail");
+    fs::remove_dir_all(f.bundle("Mail")).unwrap();
+
+    let args = json!({ "id": id, "removeDataAnyway": false });
+    assert_eq!(f.code("delete_app", args), "app_not_found");
+    assert!(f.record(&id).is_file());
+
+    f.ok("delete_app", json!({ "id": id, "removeDataAnyway": true }));
+    assert!(!f.record(&id).exists());
+}
+
+#[test]
+fn clearing_data_removes_it_unless_the_app_is_open() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let cache = f
+        .dir
+        .path()
+        .join(format!("Library/Caches/com.thomasguillot.islnd.site.{id}"));
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("data"), "12345").unwrap();
+    let args = json!({ "id": id });
+    assert_eq!(f.ok("app_details", args.clone())["dataSize"], 5);
+
+    f.open_now(&id);
+    assert_eq!(f.code("clear_app_data", args.clone()), "app_open");
+    assert!(cache.exists());
+
+    f.mac.open.lock().unwrap().clear();
+    f.ok("clear_app_data", args);
+    assert!(!cache.exists());
+    assert_eq!(
+        f.code("clear_app_data", json!({ "id": "aaaaaaaa" })),
+        "app_not_found"
+    );
+}
+
+#[test]
+fn an_app_is_opened_from_its_bundle() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.ok("open_app", json!({ "id": id }));
+    assert_eq!(*f.mac.opened.lock().unwrap(), [f.bundle("Mail")]);
+
+    f.mac.cannot_open.store(true, Ordering::SeqCst);
+    assert_eq!(f.code("open_app", json!({ "id": id })), "open_failed");
+}
+
+#[test]
+fn only_a_bundle_with_the_right_id_is_opened() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let info = f.info("Mail").replace(&id, "aaaaaaaa");
+    fs::write(f.bundle("Mail").join("Contents/Info.plist"), info).unwrap();
+
+    assert_eq!(f.code("open_app", json!({ "id": id })), "app_not_found");
+    assert!(f.mac.opened.lock().unwrap().is_empty());
+}
+
+#[test]
+fn quitting_waits_for_the_app_and_never_forces_it() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let args = json!({ "id": id });
+    f.ok("quit_app", args.clone());
+    assert!(f.mac.asked_to_quit.lock().unwrap().is_empty());
+
+    f.open_now(&id);
+    f.ok("quit_app", args.clone());
+    assert_eq!(f.mac.asked_to_quit.lock().unwrap().len(), 1);
+
+    f.open_now(&id);
+    f.mac.refuses_to_quit.store(true, Ordering::SeqCst);
+    let asked = Instant::now();
+    assert_eq!(f.code("quit_app", args), "still_open");
+    assert!(asked.elapsed() >= Duration::from_millis(200));
+    assert_eq!(f.apps()[0]["open"], true);
+}
+
+#[test]
+fn a_site_is_looked_up() {
+    let f = fixture();
+    let site = f.ok("look_up_site", json!({ "url": "example.com" }));
+    assert_eq!(
+        site,
+        json!({
+            "url": "https://example.com/",
+            "name": "Example",
+            "icon": { "dataUrl": "data:image/svg+xml;base64,PHN2Zy8+", "kind": "svg" },
+        })
+    );
+    let bad = json!({ "url": "not an address" });
+    assert_eq!(f.code("look_up_site", bad), "address_invalid");
+    assert_eq!(f.mac.look_ups.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_look_up_is_cancelled_by_the_next_one_and_on_request() {
+    let f = fixture();
+    let cancels: [(&str, Value); 2] = [
+        ("look_up_site", json!({ "url": "example.com" })),
+        ("cancel_look_up", json!({})),
+    ];
+    for (round, (command, args)) in cancels.into_iter().enumerate() {
+        thread::scope(|scope| {
+            let window = f.window.clone();
+            let started = f.mac.look_ups.load(Ordering::SeqCst);
+            let slow = scope.spawn(move || {
+                request(
+                    &window,
+                    "look_up_site",
+                    json!({ "url": "slow.example.com" }),
+                )
+            });
+            let until = Instant::now() + Duration::from_secs(5);
+            while f.mac.look_ups.load(Ordering::SeqCst) == started {
+                assert!(Instant::now() < until, "the look up never started");
+                thread::yield_now();
+            }
+            let asked = Instant::now();
+            f.ok(command, args);
+            let error = slow.join().unwrap().unwrap_err();
+            assert_eq!(error["code"], "look_up_cancelled");
+            assert!(asked.elapsed() < Duration::from_secs(5));
+        });
+        assert_eq!(f.mac.stopped.load(Ordering::SeqCst), round as u32 + 1);
+    }
+}
+
+#[test]
+fn a_chosen_picture_comes_back_without_its_path() {
+    let f = fixture();
+    let choose = |name: &str, bytes: &[u8]| {
+        let path = f.dir.path().join(name);
+        fs::write(&path, bytes).unwrap();
+        *f.mac.picture.lock().unwrap() = Some(path);
+        f.invoke("choose_picture", json!({}))
+    };
+
+    assert_eq!(f.ok("choose_picture", json!({})), Value::Null);
+    let kinds: [(&[u8], &str); 4] = [
+        (&png(32), "image/png"),
+        (&[0xFF, 0xD8, 0xFF, 0xE0], "image/jpeg"),
+        (b"RIFF\0\0\0\0WEBPVP8 ", "image/webp"),
+        (b"<?xml version=\"1.0\"?>\n<svg/>", "image/svg+xml"),
+    ];
+    for (bytes, kind) in kinds {
+        // The name is wrong on purpose: the contents decide.
+        let url = choose("picture.gif", bytes).unwrap();
+        assert!(
+            url.as_str()
+                .unwrap()
+                .starts_with(&format!("data:{kind};base64,"))
+        );
+        assert_eq!(data_url_bytes(&url), bytes);
+    }
+    for bytes in [b"GIF89a".as_slice(), b"<html></html>"] {
+        assert_eq!(
+            choose("a.png", bytes).unwrap_err()["code"],
+            "picture_unsupported"
+        );
+    }
+    let mut large = png(32);
+    large.resize(3 * 1024 * 1024 + 1, 0);
+    assert_eq!(
+        choose("b.png", &large).unwrap_err()["code"],
+        "picture_too_large"
+    );
+
+    *f.mac.picture.lock().unwrap() = Some(f.dir.path().to_owned());
+    assert_eq!(f.code("choose_picture", json!({})), "picture_unsupported");
+}
+
+#[test]
+fn an_update_reaches_closed_apps_and_waits_for_open_ones() {
+    let f = fixture();
+    let open = f.make("Mail");
+    f.make("Work");
+    let gone = f.make("Gone");
+    fs::remove_dir_all(f.bundle("Gone")).unwrap();
+    f.open_now(&open);
+    assert_eq!(f.maker.refresh_all(), Default::default());
+
+    fs::write(f.dir.path().join("template/version"), "2.0.0").unwrap();
+    let report = f.maker.refresh_all();
+
+    assert_eq!((report.updated, report.waiting, report.failed), (1, 1, 0));
+    assert!(f.info("Work").contains("2.0.0"));
+    assert!(f.info("Mail").contains("1.0.0"));
+    let waiting: Vec<_> = f
+        .apps()
+        .iter()
+        .map(|app| (app["id"] == open.as_str(), app["waitingForUpdate"].clone()))
+        .collect();
+    assert!(waiting.contains(&(true, true.into())));
+    assert!(!waiting.contains(&(false, true.into())));
+    assert!(f.record(&gone).is_file());
+}
+
+#[test]
+fn the_first_list_starts_one_update_and_reports_it() {
+    let f = fixture();
+    f.make("Mail");
+    fs::write(f.dir.path().join("template/version"), "2.0.0").unwrap();
+    let (heard, events) = std::sync::mpsc::channel();
+    f.app.listen_any("apps-refreshed", move |event| {
+        let _ = heard.send(serde_json::from_str::<Value>(event.payload()).unwrap());
+    });
+    assert!(events.recv_timeout(Duration::from_millis(100)).is_err());
+
+    f.apps();
+    let report = events.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(report, json!({ "updated": 1, "waiting": 0, "failed": 0 }));
+
+    f.apps();
+    assert!(events.recv_timeout(Duration::from_millis(300)).is_err());
+}
+
+#[test]
+fn a_missing_template_is_reported() {
+    let f = fixture();
+    fs::remove_file(f.dir.path().join("template/version")).unwrap();
+    let args = json!({ "draft": draft("t", "Mail") });
+    assert_eq!(f.code("make_app", args), "template_missing");
+}
+
+#[test]
+fn every_command_is_allowed_and_nothing_else() {
+    let f = fixture();
+    let refused = |command: &str| {
+        let error = f.invoke(command, json!({}));
+        error.err().is_some_and(|e| {
+            e.as_str()
+                .is_some_and(|e| e.contains("not allowed") || e.contains("not found"))
+        })
+    };
+    for command in COMMANDS {
+        assert!(!refused(command), "{command}");
+    }
+    for command in [
+        "eval",
+        "plugin:app|version",
+        "plugin:window|close",
+        "plugin:window|set_title",
+        "plugin:webview|create_webview_window",
+        "plugin:shell|execute",
+        "plugin:fs|read_file",
+        "plugin:dialog|open",
+        "plugin:opener|open_url",
+        "plugin:http|fetch",
+    ] {
+        assert!(
+            refused(command),
+            "{command}: {:?}",
+            f.invoke(command, json!({}))
+        );
+    }
+}
