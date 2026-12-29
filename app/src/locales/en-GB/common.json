@@ -167,7 +167,7 @@
     "invalid_request": "islnd couldn't do that. Close this sheet and try again.",
     "icon_invalid": "This icon couldn't be used. Choose another one.",
     "picture_unsupported": "This picture can't be used. Try another PNG, JPEG, WebP or SVG.",
-    "picture_too_large": "This picture is too large. Choose one under 3 MB.",
+    "picture_too_large": "This picture is too large. The limit is 3 MB, or 1 MB for SVG and ICO.",
     "design_invalid": "This icon's settings couldn't be saved. Choose the icon again.",
     "design_too_large": "This icon's settings couldn't be saved. Choose the icon again.",
     "app_open": "This app is open. Quit it first.",

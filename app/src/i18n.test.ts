@@ -20,3 +20,9 @@ test("both languages have the same words, except for spelling", () => {
     );
   expect(paths(translations["en-GB"].common)).toEqual(paths(translations.en.common));
 });
+
+test("the size message gives the limit of every kind of picture", () => {
+  for (const { common } of Object.values(translations)) {
+    expect(common.errors.picture_too_large).toContain("3 MB, or 1 MB for SVG and ICO");
+  }
+});
