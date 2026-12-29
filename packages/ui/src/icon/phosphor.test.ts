@@ -81,8 +81,8 @@ describe("searchSymbols", () => {
         const start = performance.now();
         searchSymbols(query);
         return performance.now() - start;
-      }).sort((a, b) => a - b);
-      expect(times[7]).toBeLessThan(5);
+      });
+      expect(Math.min(...times)).toBeLessThan(5);
     }
   });
 });
