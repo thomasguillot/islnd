@@ -356,7 +356,7 @@ fn drawn_icons_are_packed_and_their_design_kept() {
     let drawn = with(drawn, "iconDesign", design.clone());
     let made = f.ok("make_app", json!({ "draft": drawn }));
 
-    assert_eq!(data_url_bytes(&made["icon"]), png(256));
+    assert_eq!(data_url_bytes(&made["icon"]), png(512));
     let details = f.ok("app_details", json!({ "id": made["id"] }));
     assert_eq!(details["iconDesign"], design);
     assert_eq!(details["preset"], Value::Null);
@@ -511,7 +511,7 @@ fn keeping_a_drawn_icon_keeps_its_design() {
 
     let details = f.ok("app_details", json!({ "id": id }));
     assert_eq!(details["iconDesign"], design);
-    assert_eq!(data_url_bytes(&details["app"]["icon"]), png(256));
+    assert_eq!(data_url_bytes(&details["app"]["icon"]), png(512));
 }
 
 #[test]
@@ -520,10 +520,10 @@ fn a_new_icon_replaces_the_one_listed_before() {
     let id = f.make("Mail");
     let before = f.apps()[0]["icon"].clone();
     let mut icon = images(&DEFAULT_SIZES);
-    let mut other = png(256);
+    let mut other = png(512);
     let data = other.windows(4).position(|w| w == b"IDAT").unwrap() + 4;
     other[data] = 9;
-    icon["png"][3] = STANDARD.encode(&other).into();
+    icon["png"][4] = STANDARD.encode(&other).into();
     let change = with(draft("t", "Mail"), "icon", icon);
 
     let changed = f.ok("change_app", json!({ "id": id, "draft": change }));

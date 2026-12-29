@@ -20,9 +20,9 @@ use crate::{
 const WEIGHT_LIMIT: usize = 8 << 20;
 
 const FILE_LIMIT: u64 = 16 << 20;
-// The 256 px entries first, then whatever comes closest to them.
+// The 512 px entries first, which stay sharp on a Retina screen, then whatever comes closest.
 const WANTED: [&[u8; 4]; 10] = [
-    b"ic13", b"ic08", b"ic14", b"ic09", b"ic07", b"ic10", b"ic12", b"ic11", b"icp5", b"icp4",
+    b"ic14", b"ic09", b"ic10", b"ic13", b"ic08", b"ic07", b"ic12", b"ic11", b"icp5", b"icp4",
 ];
 
 type Stamp = (SystemTime, u64);
