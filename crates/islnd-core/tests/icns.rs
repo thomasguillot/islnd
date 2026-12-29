@@ -207,3 +207,36 @@ fn images_that_cant_go_in_an_icon_are_refused() {
     }
     assert!(pack_icns(&[image(16)], IconSet::Default).is_err());
 }
+
+#[test]
+fn a_png_has_to_be_whole() {
+    let whole = png(128, 128);
+    let end = whole.len();
+    let mut after = whole.clone();
+    after.push(0);
+    let mut no_data = whole[..33].to_vec();
+    chunk(&mut no_data, b"IEND", &[]);
+    let mut overlong = whole.clone();
+    overlong[33..37].copy_from_slice(&u32::MAX.to_be_bytes());
+    for bytes in [
+        whole[..end - 12].to_vec(),
+        whole[..end - 1].to_vec(),
+        whole[..40].to_vec(),
+        after,
+        no_data,
+        overlong,
+    ] {
+        let images = [IconPng {
+            pixels: 128,
+            png: bytes,
+        }];
+        assert!(pack_icns(&images, IconSet::Classic).is_err());
+    }
+    let mut claims_more = whole;
+    claims_more[16..24].copy_from_slice(&[0, 1, 0, 0, 0, 1, 0, 0]);
+    let images = [IconPng {
+        pixels: 65536,
+        png: claims_more,
+    }];
+    assert!(pack_icns(&images, IconSet::Classic).is_err());
+}

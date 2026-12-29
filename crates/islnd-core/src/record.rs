@@ -117,7 +117,10 @@ impl AppRecord {
 
     pub(crate) fn without_unused_design(&self) -> Self {
         let mut record = self.clone();
-        if matches!(record.icon, IconSource::Preset(_)) {
+        // A null design would be read back as none.
+        if matches!(record.icon, IconSource::Preset(_))
+            || record.icon_design == Some(serde_json::Value::Null)
+        {
             record.icon_design = None;
         }
         record
@@ -136,9 +139,15 @@ impl AppRecord {
                 self.url.as_str(),
             )));
         }
-        let design_size = |design: &serde_json::Value| design.to_string().len();
-        if self.icon_design.as_ref().map_or(0, design_size) > DESIGN_LIMIT {
-            return Err(Error::DesignTooLarge);
+        if let Some(design) = &self.icon_design {
+            let text = design.to_string();
+            if text.len() > DESIGN_LIMIT {
+                return Err(Error::DesignTooLarge);
+            }
+            // Reading stops at a certain depth. The brackets stand for the record around it.
+            if serde_json::from_str::<serde_json::Value>(&format!("[{text}]")).is_err() {
+                return Err(Error::UnreadableDesign);
+            }
         }
         match &self.icon {
             IconSource::Preset(slug) if presets().iter().all(|p| p.slug != slug) => {

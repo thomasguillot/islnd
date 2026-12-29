@@ -223,14 +223,14 @@ pub(crate) fn list_file(id: &AppId, paths: &Paths) -> PathBuf {
     paths.data.join(format!("installed/{}.json", id.as_str()))
 }
 
-fn listed(id: &AppId, paths: &Paths) -> Vec<u64> {
+pub(crate) fn listed(id: &AppId, paths: &Paths) -> Vec<u64> {
     fs::read(list_file(id, paths))
         .ok()
         .and_then(|json| serde_json::from_slice(&json).ok())
         .unwrap_or_default()
 }
 
-fn list(id: &AppId, paths: &Paths, inodes: &[u64]) -> Result<(), Error> {
+pub(crate) fn list(id: &AppId, paths: &Paths, inodes: &[u64]) -> Result<(), Error> {
     let json = serde_json::to_vec(inodes).map_err(|e| Error::Format(e.to_string()))?;
     Ok(write_atomically(&list_file(id, paths), &json)?)
 }
@@ -286,17 +286,30 @@ fn discard(staging: &Path) {
     let _ = fs::remove_dir(staging);
 }
 
-fn remove_leftovers(id: &AppId, apps_dir: &Path) {
+// Bundles with this ID that an earlier change couldn't remove.
+pub(crate) fn old_versions(id: &AppId, apps_dir: &Path) -> Vec<PathBuf> {
+    staging_folders(id, apps_dir)
+        .map(|staging| staging.join(OUT))
+        .filter(|out| has_bundle_id(out, id))
+        .collect()
+}
+
+fn staging_folders(id: &AppId, apps_dir: &Path) -> impl Iterator<Item = PathBuf> {
     let prefix = staging_prefix(id);
-    let Ok(entries) = fs::read_dir(apps_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let ours = entry.file_name().to_string_lossy().starts_with(&prefix)
-            && entry.file_type().is_ok_and(|kind| kind.is_dir());
-        if ours {
-            discard(&entry.path());
-        }
+    fs::read_dir(apps_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(move |entry| {
+            entry.file_name().to_string_lossy().starts_with(&prefix)
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        })
+        .map(|entry| entry.path())
+}
+
+pub(crate) fn remove_leftovers(id: &AppId, apps_dir: &Path) {
+    for staging in staging_folders(id, apps_dir) {
+        discard(&staging);
     }
 }
 

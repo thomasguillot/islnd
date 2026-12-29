@@ -1,17 +1,21 @@
 use std::{
-    fs,
+    fs::{self, File, TryLockError},
     io::{self, ErrorKind},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
 use objc2_foundation::{NSFileManager, NSString, NSURL};
 
 use crate::{
-    AppId, Error, Paths, Running, Store,
-    bundle::{is_bundle, list_file, original},
+    AppId, Error, Paths, Running, SessionState, Store,
+    bundle::{is_bundle, list, list_file, listed, old_versions, original, remove_leftovers},
     lifecycle::{lock, previous_prefix},
     paths::home,
 };
+
+// Added to the file numbers once we have put the app in the Trash. No file has this number.
+const TRASHED: u64 = 0;
 
 pub struct SiteData {
     pub library: PathBuf,
@@ -62,6 +66,7 @@ impl Trash for SystemTrash {
     }
 }
 
+/// Removes the site's data and forgets its tabs.
 pub fn clear_data(
     id: &AppId,
     data: &SiteData,
@@ -69,33 +74,56 @@ pub fn clear_data(
     running: &dyn Running,
 ) -> Result<(), Error> {
     let _lock = lock(id, paths)?;
+    let _closed = open_lock(id, paths)?;
     closed_app(id, paths, running)?;
     let mut left = Vec::new();
     remove_all(data.folders(id), &mut left);
+    forget_tabs(id, paths, &mut left);
     report(left)
 }
 
 /// Run it again after an error: the record stays until everything else is gone.
+///
+/// Nothing is removed when the app itself can't be found, unless `remove_data_anyway` is set.
 pub fn delete(
     id: &AppId,
     data: &SiteData,
     paths: &Paths,
     running: &dyn Running,
     trash: &dyn Trash,
+    remove_data_anyway: bool,
 ) -> Result<(), Error> {
     let _lock = lock(id, paths)?;
-    if let Some((app, ino)) = closed_app(id, paths, running)? {
-        if !is_bundle(&app, ino, id) {
-            return Err(io::Error::other(format!("{} has just changed", app.display())).into());
+    let _closed = open_lock(id, paths)?;
+    match closed_app(id, paths, running)? {
+        Some((app, ino)) => {
+            if !is_bundle(&app, ino, id) {
+                return Err(io::Error::other(format!("{} has just changed", app.display())).into());
+            }
+            trash.trash(&app)?;
+            // Only spares another try the question, so failing to note it is harmless.
+            let _ = list(id, paths, &[ino, TRASHED]);
         }
-        trash.trash(&app)?;
+        None if remove_data_anyway || listed(id, paths).contains(&TRASHED) => {}
+        None => return Err(Error::AppNotFound),
+    }
+    // It may have been opened while it was on its way to the Trash.
+    if running.is_running_without_bundle(&id.bundle_id()) {
+        return Err(Error::Running);
     }
     let mut left = Vec::new();
     remove_all(data.folders(id), &mut left);
     let icons = icons(id, paths, &mut left);
     remove_all(icons, &mut left);
-    let state = paths.data.join(format!("state/{}.json", id.as_str()));
-    remove_all([state], &mut left);
+    remove_all([state_file(id, paths)], &mut left);
+    if left.is_empty() {
+        for old in old_versions(id, &paths.apps) {
+            if let Err(e) = trash.trash(&old) {
+                left.push((old, io::Error::other(e.to_string())));
+            }
+        }
+        remove_leftovers(id, &paths.apps);
+    }
     // These two are what another try needs.
     if left.is_empty() {
         remove_all([list_file(id, paths)], &mut left);
@@ -104,6 +132,39 @@ pub fn delete(
         remove_all([Store::new(paths).file(id)], &mut left);
     }
     report(left)
+}
+
+// A running app holds this lock shared.
+fn open_lock(id: &AppId, paths: &Paths) -> Result<File, Error> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(paths.data.join(format!("locks/{}.open", id.as_str())))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(Error::Running),
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
+fn state_file(id: &AppId, paths: &Paths) -> PathBuf {
+    paths.data.join(format!("state/{}.json", id.as_str()))
+}
+
+// Tab addresses are browsing data too. The window's place and the last use stay.
+fn forget_tabs(id: &AppId, paths: &Paths, left: &mut Vec<(PathBuf, io::Error)>) {
+    let file = state_file(id, paths);
+    if matches!(fs::symlink_metadata(&file), Err(e) if e.kind() == ErrorKind::NotFound) {
+        return;
+    }
+    let mut state = SessionState::load(paths, id);
+    state.tabs.clear();
+    state.active = 0;
+    // What can't be rewritten, such as a newer version's file, goes altogether.
+    if state.save(paths, id).is_err() {
+        remove_all([file], left);
+    }
 }
 
 // The installed bundle and its file number, once it is certain that the app isn't open.
@@ -161,9 +222,14 @@ fn remove_all(items: impl IntoIterator<Item = PathBuf>, left: &mut Vec<(PathBuf,
     }
 }
 
-// A link is removed as a link. remove_dir_all follows none inside a folder either.
+// A link is removed as a link. remove_dir_all follows none inside a folder either. Links above
+// the item are followed, as the user may have moved a folder such as Caches.
 fn remove_item(path: &Path) -> io::Result<()> {
     let removed = fs::symlink_metadata(path).and_then(|meta| {
+        let parent = path.parent().unwrap_or(Path::new("."));
+        if !is_only_on(path, fs::metadata(parent)?.dev())? {
+            return Err(io::Error::other("it holds another volume"));
+        }
         if meta.is_dir() {
             fs::remove_dir_all(path)
         } else {
@@ -174,6 +240,25 @@ fn remove_item(path: &Path) -> io::Result<()> {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
+}
+
+fn is_only_on(path: &Path, volume: u64) -> io::Result<bool> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(e),
+    };
+    if meta.dev() != volume {
+        return Ok(false);
+    }
+    if meta.is_dir() {
+        for entry in fs::read_dir(path)? {
+            if !is_only_on(&entry?.path(), volume)? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 fn report(left: Vec<(PathBuf, io::Error)>) -> Result<(), Error> {

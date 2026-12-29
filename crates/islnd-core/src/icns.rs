@@ -67,10 +67,27 @@ fn length(bytes: usize) -> Result<[u8; 4], Error> {
         .map_err(|_| Error::InvalidIcon("it is too large".to_owned()))
 }
 
+// The size a whole PNG gives: a header, its data and an end, with nothing cut off or added.
 fn png_size(png: &[u8]) -> Option<(u32, u32)> {
-    let header = png.strip_prefix(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR")?;
-    let number = |at| Some(u32::from_be_bytes(*header.get(at..)?.first_chunk()?));
-    // The header's other five bytes and its checksum follow the two sizes.
-    header.get(16)?;
-    Some((number(0)?, number(4)?))
+    let mut rest = png.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    let mut size = None;
+    let mut has_data = false;
+    loop {
+        let length = usize::try_from(u32::from_be_bytes(*rest.first_chunk()?)).ok()?;
+        let kind = rest.get(4..8)?;
+        let body = rest.get(8..length.checked_add(8)?)?;
+        // A checksum follows the body.
+        rest = rest.get(length.checked_add(12)?..)?;
+        match kind {
+            b"IHDR" if size.is_none() && length == 13 => {
+                let number = |at| Some(u32::from_be_bytes(*body.get(at..)?.first_chunk()?));
+                size = Some((number(0)?, number(4)?));
+            }
+            b"IHDR" => return None,
+            _ if size.is_none() => return None,
+            b"IDAT" => has_data = true,
+            b"IEND" => return size.filter(|_| has_data && length == 0 && rest.is_empty()),
+            _ => {}
+        }
+    }
 }

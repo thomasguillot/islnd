@@ -1,5 +1,5 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     fs::{self, File},
     os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
@@ -10,7 +10,7 @@ use std::{
 };
 
 use islnd_core::{
-    AppId, AppRecord, Error, IconSource, Paths, Running, SessionState, SiteData, Store,
+    AppId, AppRecord, Error, Frame, IconSource, Paths, Running, SessionState, SiteData, Store,
     SystemRunning, SystemTrash, Template, Trash, clear_data, create, delete,
 };
 use tempfile::TempDir;
@@ -175,7 +175,18 @@ impl Setup {
     }
 
     fn delete(&self, id: &AppId) -> Result<(), Error> {
-        delete(id, &self.data, &self.paths, &Fake(false), &self.trash)
+        delete(
+            id,
+            &self.data,
+            &self.paths,
+            &Fake(false),
+            &self.trash,
+            false,
+        )
+    }
+
+    fn delete_anyway(&self, id: &AppId) -> Result<(), Error> {
+        delete(id, &self.data, &self.paths, &Fake(false), &self.trash, true)
     }
 
     fn clear(&self, id: &AppId) -> Result<(), Error> {
@@ -281,7 +292,7 @@ fn a_running_app_keeps_everything() {
     let (record, app) = s.app("Mail");
 
     let cleared = clear_data(&record.id, &s.data, &s.paths, &Fake(true));
-    let deleted = delete(&record.id, &s.data, &s.paths, &Fake(true), &s.trash);
+    let deleted = delete(&record.id, &s.data, &s.paths, &Fake(true), &s.trash, true);
 
     assert!(matches!(cleared, Err(Error::Running)));
     assert!(matches!(deleted, Err(Error::Running)));
@@ -342,24 +353,254 @@ fn another_app_at_the_records_name_is_left_alone() {
     let (_, other) = s.app("Mail");
     assert_eq!(app, other);
 
-    s.delete(&record.id).unwrap();
+    assert!(matches!(s.delete(&record.id), Err(Error::AppNotFound)));
+    s.delete_anyway(&record.id).unwrap();
 
     assert!(other.is_dir());
     assert!(s.trash.taken.borrow().is_empty());
 }
 
 #[test]
-fn delete_cleans_up_after_an_app_that_is_already_gone() {
+fn nothing_is_removed_when_the_app_itself_cant_be_found() {
     let s = setup();
     let (record, app) = s.app("Mail");
-    fs::remove_dir_all(&app).unwrap();
+    fs::rename(&app, s.dir.path().join("Elsewhere.app")).unwrap();
 
-    s.delete(&record.id).unwrap();
+    let error = s.delete(&record.id).unwrap_err();
+
+    assert!(matches!(error, Error::AppNotFound), "{error}");
+    assert_eq!(s.left(&record.id).len(), 7);
+    assert!(s.kept(&record.id).iter().all(|file| file.is_file()));
+
+    s.delete_anyway(&record.id).unwrap();
 
     assert!(s.trash.taken.borrow().is_empty());
     assert_eq!(s.left(&record.id), Vec::<String>::new());
     assert!(s.kept(&record.id).iter().all(|file| !there(file)));
+}
+
+#[test]
+fn a_second_run_finishes_after_the_app_was_trashed_by_the_first() {
+    let s = setup();
+    let (record, app) = s.app("Mail");
+    let [webkit, ..] = places(record.id.as_str());
+    let locked = s.data.library.join(&webkit).join("deep");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+
+    let first = s.delete(&record.id);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(matches!(first, Err(Error::NotRemovedFiles(_))));
+    assert_eq!(*s.trash.taken.borrow(), std::slice::from_ref(&app));
+    assert_eq!(s.left(&record.id), [webkit]);
+
     s.delete(&record.id).unwrap();
+
+    assert_eq!(s.left(&record.id), Vec::<String>::new());
+    assert!(s.kept(&record.id).iter().all(|file| !there(file)));
+}
+
+// Closed until the app has gone to the Trash, and open from then on.
+#[derive(Default)]
+struct OpenAfterTrashing(Cell<u32>);
+
+impl Running for OpenAfterTrashing {
+    fn is_running(&self, _: &str, _: &Path) -> bool {
+        self.0.replace(self.0.get() + 1) > 0
+    }
+}
+
+#[test]
+fn an_app_that_opens_while_it_is_trashed_keeps_its_data() {
+    let s = setup();
+    let (record, app) = s.app("Mail");
+
+    let result = delete(
+        &record.id,
+        &s.data,
+        &s.paths,
+        &OpenAfterTrashing::default(),
+        &s.trash,
+        false,
+    );
+
+    assert!(matches!(result, Err(Error::Running)));
+    assert_eq!(*s.trash.taken.borrow(), [app]);
+    assert_eq!(s.left(&record.id).len(), 7);
+    assert!(s.kept(&record.id).iter().all(|file| file.is_file()));
+    s.delete(&record.id).unwrap();
+}
+
+#[test]
+fn an_app_that_holds_its_open_lock_counts_as_running() {
+    let s = setup();
+    let (record, app) = s.app("Mail");
+    let held = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(
+            s.paths
+                .data
+                .join(format!("locks/{}.open", record.id.as_str())),
+        )
+        .unwrap();
+    held.lock_shared().unwrap();
+
+    assert!(matches!(s.clear(&record.id), Err(Error::Running)));
+    assert!(matches!(s.delete(&record.id), Err(Error::Running)));
+    assert!(app.is_dir());
+    assert_eq!(s.left(&record.id).len(), 7);
+
+    held.unlock().unwrap();
+    s.delete(&record.id).unwrap();
+}
+
+#[test]
+fn clearing_forgets_the_tabs_and_keeps_the_window() {
+    let s = setup();
+    let (record, _) = s.app("Mail");
+    let state = SessionState {
+        last_opened: Some(1_800_000_000),
+        frame: Some(Frame {
+            x: 10.0,
+            y: 20.0,
+            width: 900.0,
+            height: 700.0,
+        }),
+        tabs: vec!["https://example.com/private".parse().unwrap()],
+        active: 0,
+        ..SessionState::default()
+    };
+    state.save(&s.paths, &record.id).unwrap();
+
+    s.clear(&record.id).unwrap();
+
+    let kept = SessionState::load(&s.paths, &record.id);
+    assert_eq!(kept.tabs, []);
+    assert_eq!(kept.last_opened, state.last_opened);
+    assert_eq!(kept.frame, state.frame);
+    let [_, file, ..] = s.kept(&record.id);
+    assert!(!fs::read_to_string(&file).unwrap().contains("private"));
+
+    fs::write(
+        &file,
+        r#"{"schema": 99, "tabs": ["https://example.com/private"]}"#,
+    )
+    .unwrap();
+    s.clear(&record.id).unwrap();
+    assert!(!there(&file));
+    s.clear(&record.id).unwrap();
+    assert!(!there(&file));
+}
+
+struct Detach(PathBuf);
+
+impl Drop for Detach {
+    fn drop(&mut self) {
+        let _ = Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-force"])
+            .arg(&self.0)
+            .output();
+    }
+}
+
+// A small disk image, mounted inside the test's own folder.
+fn mount(at: &Path, image: &Path) -> Detach {
+    let run = |command: &mut Command| {
+        let done = command.output().unwrap();
+        let error = String::from_utf8_lossy(&done.stderr);
+        assert!(done.status.success(), "{error}");
+    };
+    run(Command::new("/usr/bin/hdiutil")
+        .args([
+            "create",
+            "-size",
+            "2m",
+            "-fs",
+            "HFS+",
+            "-volname",
+            "islnd-test",
+        ])
+        .arg(image));
+    fs::create_dir_all(at).unwrap();
+    run(Command::new("/usr/bin/hdiutil")
+        .args(["attach", "-nobrowse", "-mountpoint"])
+        .arg(at)
+        .arg(image));
+    Detach(at.to_owned())
+}
+
+#[test]
+fn nothing_on_another_volume_is_removed() {
+    let s = setup();
+    let id = AppId::random();
+    s.fill(&id);
+    let [webkit, _, _, caches, ..] = places(id.as_str());
+    // One volume deep inside a folder, and one in the place of a folder.
+    let inside = s.data.library.join(&webkit).join("deep/volume");
+    let _inside = mount(&inside, &s.dir.path().join("inside.dmg"));
+    let instead = s.data.library.join(&caches);
+    fs::remove_dir_all(&instead).unwrap();
+    let _instead = mount(&instead, &s.dir.path().join("instead.dmg"));
+    write(&inside.join("theirs"), b"keep");
+    write(&instead.join("theirs"), b"keep");
+
+    let error = s.clear(&id).unwrap_err().to_string();
+
+    for path in [&inside, &instead] {
+        assert_eq!(fs::read(path.join("theirs")).unwrap(), b"keep");
+    }
+    for place in [&webkit, &caches] {
+        let folder = s.data.library.join(place);
+        assert!(error.contains(folder.to_str().unwrap()), "{error}");
+    }
+    assert_eq!(s.left(&id), [webkit, caches]);
+}
+
+#[test]
+fn a_linked_parent_folder_is_followed() {
+    let s = setup();
+    let id = AppId::random();
+    s.fill(&id);
+    let real = s.dir.path().join("elsewhere");
+    fs::rename(s.data.library.join("Caches"), &real).unwrap();
+    symlink(&real, s.data.library.join("Caches")).unwrap();
+
+    s.clear(&id).unwrap();
+
+    assert_eq!(s.left(&id), Vec::<String>::new());
+    assert!(real.is_dir());
+}
+
+#[test]
+fn delete_tidies_what_an_interrupted_change_left_beside_the_apps() {
+    let s = setup();
+    let (record, app) = s.app("Mail");
+    let staging = |id: &str, name: &str| s.paths.apps.join(format!(".islnd-{id}-{name}"));
+    let id = record.id.as_str();
+    let build = staging(id, "build");
+    write(&build.join("build.app/Contents/file"), b"x");
+    let out = staging(id, "out");
+    fs::create_dir_all(&out).unwrap();
+    let status = Command::new("/bin/cp")
+        .arg("-R")
+        .arg(&app)
+        .arg(out.join("out.app"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let strange = staging(id, "strange");
+    write(&strange.join("out.app/mine"), b"keep");
+    let theirs = staging("abcd2345", "build");
+    write(&theirs.join("build.app/Contents/file"), b"x");
+
+    s.delete(&record.id).unwrap();
+
+    assert_eq!(*s.trash.taken.borrow(), [app, out.join("out.app")]);
+    assert!(!there(&build) && !there(&out));
+    assert!(strange.join("out.app/mine").is_file());
+    assert!(theirs.join("build.app").is_dir());
 }
 
 #[test]
@@ -441,7 +682,7 @@ fn delete_and_clear_wait_for_the_records_lock() {
                     taken: RefCell::default(),
                 };
                 let result = if deleting {
-                    delete(&record.id, s_data, s_paths, &Fake(false), &trash)
+                    delete(&record.id, s_data, s_paths, &Fake(false), &trash, false)
                 } else {
                     clear_data(&record.id, s_data, s_paths, &Fake(false))
                 };
@@ -463,7 +704,15 @@ fn an_app_that_is_gone_and_not_open_is_not_taken_for_running() {
     let (record, app) = s.app("Mail");
     fs::remove_dir_all(&app).unwrap();
 
-    delete(&record.id, &s.data, &s.paths, &SystemRunning, &s.trash).unwrap();
+    delete(
+        &record.id,
+        &s.data,
+        &s.paths,
+        &SystemRunning,
+        &s.trash,
+        true,
+    )
+    .unwrap();
 }
 
 // Fails before anything reaches the Trash, as there is nothing to move.
@@ -487,15 +736,23 @@ fn an_app_left_open_after_its_bundle_moved_counts_as_running() {
     let signed = Command::new("/usr/bin/codesign")
         .args(["--force", "--sign", "-"])
         .arg(&program)
-        .status()
+        .output()
         .unwrap();
-    assert!(signed.success());
+    let error = String::from_utf8_lossy(&signed.stderr);
+    assert!(signed.status.success(), "{error}");
     let mut child = Command::new(&program).arg("60").spawn().unwrap();
     thread::sleep(Duration::from_millis(500));
 
     let open = SystemRunning.is_running_without_bundle(&record.id.bundle_id());
     let other = SystemRunning.is_running_without_bundle(&AppId::random().bundle_id());
-    let deleted = delete(&record.id, &s.data, &s.paths, &SystemRunning, &s.trash);
+    let deleted = delete(
+        &record.id,
+        &s.data,
+        &s.paths,
+        &SystemRunning,
+        &s.trash,
+        true,
+    );
     child.kill().unwrap();
     child.wait().unwrap();
 

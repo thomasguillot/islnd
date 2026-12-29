@@ -32,6 +32,10 @@ pub enum Error {
     InvalidAddress(String),
     #[error("This isn't a valid app ID.")]
     InvalidId,
+    #[error("The app itself couldn't be found, so nothing was removed.")]
+    AppNotFound,
+    #[error("The icon design can't be saved, as it couldn't be read again.")]
+    UnreadableDesign,
     #[error("The icon design is too large to save.")]
     DesignTooLarge,
     #[error("This image can't be used in an icon: {0}.")]

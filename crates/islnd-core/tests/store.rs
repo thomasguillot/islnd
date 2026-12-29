@@ -256,3 +256,24 @@ fn a_preset_icon_has_no_design() {
     store.save(&saved).unwrap();
     assert_eq!(store.load(&saved.id).unwrap().icon_design, None);
 }
+
+#[test]
+fn a_design_that_could_not_be_read_back_is_refused() {
+    let (_dir, store) = setup();
+    let mut saved = record("Mail");
+    saved.icon = IconSource::Custom;
+    let nested =
+        |depth| (0..depth).fold(serde_json::json!(1), |inner, _| serde_json::json!([inner]));
+    saved.icon_design = Some(nested(100));
+    store.save(&saved).unwrap();
+    assert_eq!(store.load(&saved.id).unwrap(), saved);
+
+    let mut deep = saved.clone();
+    deep.icon_design = Some(nested(127));
+    assert!(matches!(store.save(&deep), Err(Error::UnreadableDesign)));
+    assert_eq!(store.load(&saved.id).unwrap(), saved);
+
+    saved.icon_design = Some(serde_json::Value::Null);
+    store.save(&saved).unwrap();
+    assert_eq!(store.load(&saved.id).unwrap().icon_design, None);
+}
