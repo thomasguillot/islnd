@@ -11,7 +11,7 @@ use tauri::{
 
 use crate::{
     delegate::Attached, dialogs::Turn, field, fullscreen, input, leaving::Stage, links, opening,
-    permission, questions, row::push_row, session,
+    permission, questions, row::push_row, session, window,
 };
 
 // Tabs count up from 1.
@@ -219,6 +219,19 @@ pub fn open_ids() -> Vec<u32> {
 
 pub fn is_popup(id: u32) -> bool {
     read_site(id, |site| site.popup.is_some()) == Some(true)
+}
+
+/// The window a page belongs to, also while it is in none.
+pub fn home_window(view: &WKWebView) -> Option<Retained<NSWindow>> {
+    let popup = read(|sites| {
+        let mut open = sites.open.iter();
+        let site = open.find(|site| *site.attached.webview == *view)?;
+        Some(site.popup.clone())
+    })?;
+    match popup {
+        Some(popup) => unsafe { Retained::retain(popup.ns_window().ok()?.cast()) },
+        None => window::native(),
+    }
 }
 
 /// The pop-up in this window.

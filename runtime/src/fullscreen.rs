@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained};
+use objc2::{MainThreadMarker, MainThreadOnly, Message, rc::Retained};
 use objc2_app_kit::{
     NSBackingStoreType, NSBox, NSBoxType, NSColor, NSFont, NSPanel, NSStandardKeyBindingResponding,
     NSTextField, NSTitlePosition, NSWindow, NSWindowAnimationBehavior, NSWindowOrderingMode,
@@ -11,9 +11,10 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::{WKFullscreenState, WKWebView};
 
-use crate::{address, later::later, links, site, window};
+use crate::{address, later::later, leaving::HANGS_AFTER, links, private, site, window};
 
 const SHOWN_FOR: f64 = 3.0;
+const BACK_BY: f64 = 0.5;
 const FROM_TOP: f64 = 64.0;
 const PADDING: (f64, f64) = (24.0, 14.0);
 /// How much of the screen's width the notice may take.
@@ -34,17 +35,16 @@ pub fn check(id: u32) {
     let Some(view) = site::view(id) else {
         return forget(id);
     };
-    let state = unsafe { view.fullscreenState() };
     let host = host(&view);
     let known = FILLED.with_borrow(|all| {
         let filled = all.iter().find(|filled| filled.site == id);
         filled.map(|filled| filled.host.clone())
     });
     match known {
-        None if state == WKFullscreenState::InFullscreen => enter(id, &view, host),
-        Some(_) if state == WKFullscreenState::NotInFullscreen => {
+        None if fills(&view) => enter(id, &view, host),
+        Some(_) if unsafe { view.fullscreenState() } == WKFullscreenState::NotInFullscreen => {
             forget(id);
-            window::arrange();
+            later(BACK_BY, move || bring_back(&view));
         }
         Some(before) if before != host => leave(&view),
         _ => {}
@@ -72,13 +72,36 @@ fn filling() -> Vec<u32> {
     FILLED.with_borrow(|all| all.iter().map(|filled| filled.site).collect())
 }
 
-/// The way Escape itself takes, which also works when the page hangs. The web view's own call for
-/// this, `closeAllMediaPresentations`, never puts the page back into its window.
+/// Asks the page to leave, as Escape does in the web engine. One that hangs is ended, as nothing
+/// else gives the screen back, and it loads again.
 fn leave(view: &WKWebView) {
-    let fills = unsafe { view.fullscreenState() } == WKFullscreenState::InFullscreen;
-    if let Some(window) = view.window().filter(|_| fills) {
-        unsafe { window.cancelOperation(None) };
+    let Some(window) = view.window().filter(|_| fills(view)) else {
+        return;
+    };
+    unsafe { window.cancelOperation(None) };
+    let view = view.retain();
+    later(HANGS_AFTER.as_secs_f64(), move || {
+        if fills(&view) {
+            eprintln!("a page hangs and keeps the screen, so it is ended");
+            private::end_process(&view);
+        }
+    });
+}
+
+// After a crash the web engine leaves the page without a window.
+fn bring_back(view: &WKWebView) {
+    if unsafe { view.superview() }.is_none()
+        && let Some(content) = site::home_window(view).and_then(|window| window.contentView())
+    {
+        view.setFrame(content.bounds());
+        content.addSubview(view);
     }
+    window::arrange();
+}
+
+fn fills(view: &WKWebView) -> bool {
+    let state = unsafe { view.fullscreenState() };
+    state == WKFullscreenState::InFullscreen
 }
 
 fn enter(id: u32, view: &WKWebView, host: Option<String>) {
