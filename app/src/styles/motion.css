@@ -1,0 +1,54 @@
+@media (prefers-reduced-motion: no-preference) {
+  .button {
+    transition: background-color 0.15s, opacity 0.15s;
+  }
+
+  .dots {
+    transition: background-color 0.15s, color 0.15s;
+  }
+
+  .tile {
+    transition: filter 0.15s;
+  }
+
+  .tile > *,
+  .tile::before,
+  .tile::after {
+    transition: opacity 0.15s;
+  }
+
+  .menu {
+    animation: appear 0.1s ease-out;
+  }
+
+  .sheet {
+    animation: rise 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .open-failure {
+    animation: appear 0.15s ease-out;
+  }
+
+  .ball.is-rolling {
+    animation: roll 1.9s cubic-bezier(0.5, 0.02, 0.72, 0.72) forwards;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes roll {
+  to {
+    transform: translateX(calc(38cqw + 160px));
+  }
+}

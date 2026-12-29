@@ -15,14 +15,14 @@
   --knob: #fff;
 
   --font: Geist, -apple-system, sans-serif;
-  --text: 14px;
-  --text-leading: 20px;
-  --small: 13px;
-  --small-leading: 18px;
-  --lead: 16px;
-  --lead-leading: 24px;
-  --title: 28px;
-  --title-leading: 36px;
+  --text: 0.875rem;
+  --text-leading: 1.25rem;
+  --small: 0.8125rem;
+  --small-leading: 1.125rem;
+  --lead: 1rem;
+  --lead-leading: 1.5rem;
+  --title: 1.75rem;
+  --title-leading: 2.25rem;
   --title-tracking: -0.02em;
   --weight-medium: 500;
   --weight-strong: 600;

@@ -1,11 +1,146 @@
+import type { Preset } from "@islnd/ui";
+import { useCallback, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import type { App as SiteApp } from "./bindings";
+import { AppGrid } from "./grid/AppGrid";
+import { AppMenu, type MenuPlace } from "./grid/AppMenu";
+import { Ball } from "./grid/Ball";
+import { FirstLaunch } from "./grid/FirstLaunch";
+import { LoadFailure } from "./grid/LoadFailure";
+import { useFocusReturn } from "./hooks/useFocusReturn";
+import { useLibrary } from "./hooks/useLibrary";
+import { useOpening } from "./hooks/useOpening";
+import { canRepair, hasSettings, problemOf } from "./problems";
+import { AppSheet } from "./sheets/AppSheet";
+import { DeleteSheet } from "./sheets/DeleteSheet";
+import { ProblemSheet } from "./sheets/ProblemSheet";
+
+/** What covers the grid. Only one thing does at a time. */
+type Cover =
+  | { kind: "menu"; id: string; place: MenuPlace }
+  | { kind: "new"; preset: Preset | null }
+  | { kind: "settings" | "problem" | "delete"; id: string };
+
+function keepPageMenuAway(event: MouseEvent) {
+  if (!(event.target as Element).closest("input, textarea")) event.preventDefault();
+}
 
 export function App() {
   const { t } = useTranslation();
+  const { library, failure, refresh } = useLibrary();
+  const { openings, open, forget } = useOpening(refresh);
+  const [cover, setCover] = useState<Cover | null>(null);
+  const rememberFocus = useFocusReturn(cover !== null);
+  const close = useCallback(() => setCover(null), []);
+
+  const show = (from: HTMLElement, next: Cover) => {
+    rememberFocus(from);
+    setCover(next);
+  };
+  const showNew = (from: HTMLElement, preset?: Preset) => show(from, { kind: "new", preset: preset ?? null });
+
+  function press(app: SiteApp, from: HTMLElement) {
+    if (problemOf(app)) show(from, { kind: "problem", id: app.id });
+    else void open(app.id);
+  }
+
+  const apps = library?.apps ?? [];
+  const nameOf = (app: SiteApp) => app.name ?? t("grid.unnamed");
+  const waiting = apps.filter((app) => app.waitingForUpdate).length;
+  const slow = apps.filter((app) => openings[app.id]?.step === "slow");
+  const covered = cover && "id" in cover ? apps.find((app) => app.id === cover.id) : undefined;
+  const problem = covered ? problemOf(covered) : null;
+  const iconSet = library?.iconSet ?? "default";
+
+  if (cover && cover.kind !== "new" && (!covered || (cover.kind === "problem" && !problem))) setCover(null);
+
+  function menuFor(app: SiteApp) {
+    const { id } = app;
+    const entry = (kind: "settings" | "problem" | "delete", label: string) => ({
+      label,
+      run: () => setCover({ kind, id }),
+    });
+    return [
+      ...(problem
+        ? canRepair(problem) ? [entry("problem", t("menu.repair"))] : []
+        : [{ label: t("menu.open"), run: () => (close(), void open(id)) }]),
+      ...(hasSettings(app) ? [entry("settings", t("menu.settings"))] : []),
+      entry("delete", t("menu.delete")),
+    ];
+  }
+
   return (
-    <>
-      <header className="title-bar" data-tauri-drag-region />
-      <main aria-label={t("app.name")} />
-    </>
+    <div className="window" onContextMenu={keepPageMenuAway}>
+      <header className="title-bar" data-tauri-drag-region>
+        <span>{t("app.name")}</span>
+      </header>
+      <main className="view">
+        {library && (
+          <div className="page">
+            {apps.length > 0 ? (
+              <AppGrid
+                library={library}
+                openings={openings}
+                menuFor={cover?.kind === "menu" ? cover.id : null}
+                onPress={press}
+                onMenu={(app, from, place) => show(from, { kind: "menu", id: app.id, place })}
+                onDismiss={(app) => forget(app.id)}
+                onNew={showNew}
+              />
+            ) : (
+              <FirstLaunch onNew={showNew} />
+            )}
+            {waiting > 0 && <p className="waiting">{t("updates.waiting", { count: waiting })}</p>}
+            <Ball apps={apps.length} />
+          </div>
+        )}
+        {!library && failure && <LoadFailure failure={failure} onRetry={refresh} />}
+      </main>
+      <p className="for-screen-readers" role="status">
+        {slow.map((app) => t("grid.openingApp", { name: nameOf(app) })).join(" ")}
+      </p>
+
+      {cover?.kind === "menu" && covered && (
+        <AppMenu
+          label={t("grid.options", { name: nameOf(covered) })}
+          place={cover.place}
+          entries={menuFor(covered)}
+          onClose={close}
+        />
+      )}
+      {cover?.kind === "new" && (
+        <AppSheet
+          app={null}
+          preset={cover.preset}
+          iconSet={iconSet}
+          refresh={refresh}
+          onDelete={close}
+          onClose={close}
+        />
+      )}
+      {cover?.kind === "settings" && covered && (
+        <AppSheet
+          app={covered}
+          preset={null}
+          iconSet={iconSet}
+          refresh={refresh}
+          onDelete={() => setCover({ kind: "delete", id: covered.id })}
+          onClose={close}
+        />
+      )}
+      {cover?.kind === "problem" && covered && problem && (
+        <ProblemSheet
+          app={covered}
+          problem={problem}
+          iconSet={iconSet}
+          refresh={refresh}
+          onDelete={() => setCover({ kind: "delete", id: covered.id })}
+          onClose={close}
+        />
+      )}
+      {cover?.kind === "delete" && covered && (
+        <DeleteSheet app={covered} iconSet={iconSet} refresh={refresh} onClose={close} />
+      )}
+    </div>
   );
 }

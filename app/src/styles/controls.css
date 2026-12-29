@@ -1,0 +1,84 @@
+.button {
+  min-height: 2.25rem;
+  padding: 0.25rem 1rem;
+  border-radius: var(--radius-control);
+  background: var(--soft);
+  font-weight: var(--weight-medium);
+  text-align: center;
+}
+
+.button:hover,
+.button:active {
+  background: var(--hover);
+}
+
+.button.is-small {
+  min-height: 1.75rem;
+  padding: 0.125rem 0.625rem;
+  font-size: var(--small);
+  line-height: var(--small-leading);
+}
+
+.button.is-main {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button.is-main:hover {
+  opacity: 0.88;
+}
+
+.button.is-delete {
+  color: var(--bad);
+}
+
+.button.is-plain {
+  padding-inline: 0.5rem;
+  background: none;
+}
+
+.button.is-plain:hover {
+  background: var(--soft);
+}
+
+.button[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.failure {
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+
+.failure details {
+  margin-top: 0.25rem;
+  color: var(--sub);
+  font-size: var(--small);
+  line-height: var(--small-leading);
+}
+
+.failure summary {
+  width: max-content;
+  border-radius: 4px;
+}
+
+.failure details p {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.load-failure {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  max-width: 28rem;
+  margin: 3.75rem auto;
+  padding-inline: 1.5rem;
+}

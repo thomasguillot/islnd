@@ -12,3 +12,11 @@ test("every error code has a message in both languages", () => {
     expect(Object.keys(common.errors).sort()).toEqual([...errorCodes].sort());
   }
 });
+
+test("both languages have the same words, except for spelling", () => {
+  const paths = (value: object, at = ""): string[] =>
+    Object.entries(value).flatMap(([key, inner]) =>
+      typeof inner === "string" ? [`${at}${key}`] : paths(inner as object, `${at}${key}.`),
+    );
+  expect(paths(translations["en-GB"].common)).toEqual(paths(translations.en.common));
+});
