@@ -1,0 +1,14 @@
+{
+  "identifier": "toolbar",
+  "description": "What the top row may do. Sites get nothing.",
+  "webviews": ["toolbar"],
+  "permissions": [
+    "allow-back",
+    "allow-forward",
+    "allow-reload",
+    "allow-home",
+    "allow-open-in-browser",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}
