@@ -8,17 +8,19 @@ type Options = {
   id: string;
   /** Whether the app is open as far as the page knows. It may turn out to be when the change is refused. */
   isOpen: boolean;
+  /** Set where a press may still be meant for what was there before: the step, when it matters. */
+  step?: string;
   change: () => Promise<void>;
 };
 
 /** Runs one change to an app at a time, and quits the app first when it is open. */
-export function useWork({ id, isOpen, change }: Options) {
+export function useWork({ id, isOpen, step, change }: Options) {
   const [isBusy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const running = useRef(false);
   const isSlow = useSlow(isBusy);
   const mustQuit = isOpen || failure?.code === "app_open" || failure?.code === "still_open";
-  const isMeant = useSteadyPress(mustQuit);
+  const isMeant = useSteadyPress(`${step} ${mustQuit}`, step !== undefined);
 
   async function run() {
     if (running.current) return;

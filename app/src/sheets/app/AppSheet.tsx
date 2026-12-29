@@ -36,6 +36,7 @@ export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onC
   const work = useWork({
     id: app?.id ?? "",
     isOpen: Boolean(app?.open) && draft.changesLooks,
+    step: app ? undefined : page === "address" ? "address" : "form",
     change: async () => {
       const wanted = await draft.toSend();
       draft.site.stop();

@@ -5,6 +5,7 @@ import en from "../locales/en/common.json";
 import { anApp } from "../test/apps";
 import { hang } from "../test/hang";
 import { backend, library, renderPage, resetBackend } from "../test/page";
+import { passTime } from "../test/time";
 import { aPicture } from "../test/pictures";
 
 beforeEach(() => resetBackend(anApp("Gmail")));
@@ -23,6 +24,7 @@ async function start() {
 async function startWith(text: string) {
   const { user, address } = await start();
   await user.type(address, `${text}{Enter}`);
+  passTime(600);
   return { user };
 }
 
@@ -194,6 +196,7 @@ describe("making the app", () => {
     const { user } = renderPage();
     await user.click(await screen.findByRole("button", { name: "Gmail" }));
     expect(document.activeElement).toBe(field("Name"));
+    passTime(600);
     await user.keyboard("{Enter}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(sent()).toMatchObject({ name: "Gmail", icon: { preset: "gmail" }, iconDesign: null });
@@ -227,6 +230,40 @@ describe("making the app", () => {
     expect(make.textContent).toBe("Making…");
     expect(field("Name").value).not.toContain("more");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  test("doesn't happen with a second Return meant for the address", async () => {
+    const { user, address } = await start();
+    await user.type(address, "example.com{Enter}{Enter}");
+    expect(field("Name")).toBeTruthy();
+    expect(backend.makeApp).not.toHaveBeenCalled();
+    passTime(600);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(backend.makeApp).toHaveBeenCalledOnce());
+  });
+
+  test("doesn't happen with a second Return meant for a suggestion on the first page", async () => {
+    library.apps = [];
+    const { user } = renderPage();
+    (await screen.findByRole("button", { name: "Gmail" })).focus();
+    await user.keyboard("{Enter}{Enter}");
+    expect(field("Name")).toBeTruthy();
+    expect(backend.makeApp).not.toHaveBeenCalled();
+  });
+
+  test("doesn't happen with a Return that is held", async () => {
+    await startWith("example.com");
+    expect(fireEvent.keyDown(field("Name"), { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(field("Name"), { key: "Enter" })).toBe(true);
+  });
+
+  test("a cleared name is the host, as the field suggests", async () => {
+    const { user } = await startWith("example.com");
+    await waitFor(() => expect(field("Name").value).toBe("example.com"));
+    await user.clear(field("Name"));
+    expect(field("Name").placeholder).toBe("example.com");
+    await user.click(button("Make app"));
+    await waitFor(() => expect(sent().name).toBe("example.com"));
   });
 
   test("the host is the name when there is none yet", async () => {
@@ -267,6 +304,22 @@ describe("making the app", () => {
       expect(sheet().queryByRole("alert")).toBeNull();
     }
   });
+});
+
+test("another icon clears what went wrong, and focus comes back to Change icon", async () => {
+  backend.makeApp.mockRejectedValueOnce({ code: "name_taken", detail: null });
+  const { user } = await startWith("example.com");
+  await user.click(button("Make app"));
+  await sheet().findByRole("alert");
+  await user.click(button("Change icon"));
+  await user.click(await sheet().findByRole("button", { name: "Back" }));
+  expect(document.activeElement).toBe(button("Change icon"));
+  expect(sheet().getByRole("alert")).toBeTruthy();
+  await user.click(button("Change icon"));
+  await user.click(await sheet().findByRole("radio", { name: "Symbol" }));
+  await user.click(button("Back"));
+  expect(sheet().queryByRole("alert")).toBeNull();
+  expect(document.activeElement).toBe(button("Change icon"));
 });
 
 describe("leaving", () => {

@@ -37,7 +37,10 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
     form.current!.querySelector<HTMLElement>("[data-autofocus]")!.focus();
   }, []);
 
+  const shownFailure = useRef(failure);
   useLayoutEffect(() => {
+    if (failure === shownFailure.current) return;
+    shownFailure.current = failure;
     if (failure) form.current!.querySelector<HTMLElement>("[aria-invalid]")?.focus();
   }, [failure]);
 
