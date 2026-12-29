@@ -71,11 +71,23 @@ pub enum ImageKind {
 }
 
 /// Returns what it found within 5 seconds, or sooner once `stop` is set.
-pub fn look_up(url: &Url, user_agent: &str, stop: &AtomicBool) -> SiteInfo {
-    look_up_with(url, user_agent, stop, SystemNet)
+/// `prepare` gives an icon as it should be kept, or None to go on to the next one.
+pub fn look_up(
+    url: &Url,
+    user_agent: &str,
+    stop: &AtomicBool,
+    prepare: impl Fn(SiteIcon) -> Option<SiteIcon> + Send + Sync + 'static,
+) -> SiteInfo {
+    look_up_with(url, user_agent, stop, SystemNet, prepare)
 }
 
-fn look_up_with(url: &Url, user_agent: &str, stop: &AtomicBool, net: impl Net + Sync) -> SiteInfo {
+fn look_up_with(
+    url: &Url,
+    user_agent: &str,
+    stop: &AtomicBool,
+    net: impl Net + Sync,
+    prepare: impl Fn(SiteIcon) -> Option<SiteIcon> + Send + Sync + 'static,
+) -> SiteInfo {
     let found = Arc::new(Mutex::new(SiteInfo {
         name: page::host_name(url),
         icon: None,
@@ -95,6 +107,7 @@ fn look_up_with(url: &Url, user_agent: &str, stop: &AtomicBool, net: impl Net + 
         deadline,
         cancelled: cancelled.clone(),
         found: found.clone(),
+        prepare,
     };
     let url = url.clone();
     // Looking up a name can't be interrupted, so the work has its own thread.
@@ -165,7 +178,7 @@ enum TooLong {
     Refuse,
 }
 
-struct Search<N> {
+struct Search<N, P> {
     net: Arc<N>,
     user_agent: String,
     // Every agent in use, so that they can all be shut down.
@@ -174,6 +187,7 @@ struct Search<N> {
     deadline: Instant,
     cancelled: Arc<AtomicBool>,
     found: Arc<Mutex<SiteInfo>>,
+    prepare: P,
 }
 
 struct Fetched {
@@ -191,7 +205,7 @@ struct Picked {
     tried: Vec<Url>,
 }
 
-impl<N: Net + Sync> Search<N> {
+impl<N: Net + Sync, P: Fn(SiteIcon) -> Option<SiteIcon> + Sync> Search<N, P> {
     fn run(&self, url: &Url) {
         let mut private_ok = self.asked_local;
         let fetched = self.fetch(url, &mut private_ok, HTML_LIMIT, TooLong::Cut, PAGE_TIME);
@@ -303,7 +317,9 @@ impl<N: Net + Sync> Search<N> {
             (ImageKind::Svg, _) => (2, 0),
             (_, pixels) => (1, pixels.unwrap_or(0)),
         };
-        if score > picked.score {
+        if score > picked.score
+            && let Some(icon) = (self.prepare)(icon)
+        {
             picked.score = score;
             locked(&self.found).icon = Some(icon);
         }

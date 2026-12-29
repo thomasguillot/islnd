@@ -11,7 +11,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use islnd_app::{COMMANDS, Maker, Setup, System, builder, context};
+use islnd_app::{COMMANDS, ErrorCode, Failure, Maker, Setup, System, builder, context};
 use islnd_core::{AppId, Error, Paths, Running, SiteData, Trash, lock_app};
 use islnd_site::{ImageKind, SiteIcon, SiteInfo};
 use serde_json::{Value, json};
@@ -92,12 +92,28 @@ impl System for Fake {
         }
         SiteInfo {
             name: Some("Example".into()),
-            icon: Some(SiteIcon {
-                bytes: b"<svg/>".to_vec(),
-                kind: ImageKind::Svg,
-                pixels: None,
+            icon: Some(if url.host_str() == Some("svg.example.com") {
+                SiteIcon {
+                    bytes: b"<svg/>".to_vec(),
+                    kind: ImageKind::Svg,
+                    pixels: None,
+                }
+            } else {
+                SiteIcon {
+                    bytes: vec![0],
+                    kind: ImageKind::Png,
+                    pixels: None,
+                }
             }),
         }
+    }
+
+    // An SVG with nothing inside can't be drawn.
+    fn draw_svg(&self, svg: Vec<u8>) -> Result<Vec<u8>, Failure> {
+        if svg.ends_with(b"<svg/>") {
+            return Err(ErrorCode::PictureUnsupported.into());
+        }
+        Ok(png(824))
     }
 
     fn choose_picture(&self) -> Option<PathBuf> {
@@ -960,12 +976,15 @@ fn a_site_is_looked_up() {
         json!({
             "url": "https://example.com/",
             "name": "Example",
-            "icon": { "dataUrl": "data:image/svg+xml;base64,PHN2Zy8+", "kind": "svg" },
+            "icon": { "dataUrl": "data:image/png;base64,AA==", "kind": "png" },
         })
     );
+    // Drawing is done by then, so an SVG that is still here is never passed on.
+    let site = f.ok("look_up_site", json!({ "url": "svg.example.com" }));
+    assert_eq!(site["icon"], Value::Null);
     let bad = json!({ "url": "not an address" });
     assert_eq!(f.code("look_up_site", bad), "address_invalid");
-    assert_eq!(f.mac.look_ups.load(Ordering::SeqCst), 1);
+    assert_eq!(f.mac.look_ups.load(Ordering::SeqCst), 2);
 }
 
 #[test]
@@ -1012,11 +1031,10 @@ fn a_chosen_picture_comes_back_without_its_path() {
     };
 
     assert_eq!(f.ok("choose_picture", json!({})), Value::Null);
-    let kinds: [(&[u8], &str); 4] = [
+    let kinds: [(&[u8], &str); 3] = [
         (&png(32), "image/png"),
         (&[0xFF, 0xD8, 0xFF, 0xE0], "image/jpeg"),
         (b"RIFF\0\0\0\0WEBPVP8 ", "image/webp"),
-        (b"<?xml version=\"1.0\"?>\n<svg/>", "image/svg+xml"),
     ];
     for (bytes, kind) in kinds {
         // The name is wrong on purpose: the contents decide.
@@ -1028,7 +1046,15 @@ fn a_chosen_picture_comes_back_without_its_path() {
         );
         assert_eq!(data_url_bytes(&url), bytes);
     }
-    for bytes in [b"GIF89a".as_slice(), b"<html></html>"] {
+    let drawn = choose("a.png", b"<?xml version=\"1.0\"?>\n<svg></svg>").unwrap();
+    assert!(
+        drawn
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,")
+    );
+    assert_eq!(data_url_bytes(&drawn), png(824));
+    for bytes in [b"GIF89a".as_slice(), b"<html></html>", b"<svg/>"] {
         assert_eq!(
             choose("a.png", bytes).unwrap_err()["code"],
             "picture_unsupported"

@@ -9,6 +9,7 @@ mod mac;
 mod maker;
 mod only_one;
 mod picture;
+mod svg;
 mod updates;
 
 use std::{
@@ -27,8 +28,9 @@ use tauri::{
 
 pub use command_names::COMMANDS;
 pub use dto::Refreshed;
-pub use error::ErrorCode;
+pub use error::{ErrorCode, Failure};
 pub use maker::{Maker, Setup, System};
+pub use svg::draw_svg;
 
 const QUIT_WAIT: Duration = Duration::from_secs(10);
 // How long quitting Islnd waits for a change to an app to end.
@@ -102,6 +104,7 @@ fn places() -> Places {
 }
 
 pub fn run() {
+    svg::run_if_asked();
     let places = places();
     let _lock = match only_one::claim(&places.paths.data) {
         Claim::Ours(lock) => Some(lock),

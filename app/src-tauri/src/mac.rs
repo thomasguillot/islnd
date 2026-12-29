@@ -1,4 +1,5 @@
 use std::{
+    env,
     ffi::c_void,
     fs,
     path::{Path, PathBuf},
@@ -14,7 +15,7 @@ use block2::RcBlock;
 use islnd_core::{
     Error, Running, SystemRunning, SystemTrash, Trash, safari_user_agent, safari_version,
 };
-use islnd_site::SiteInfo;
+use islnd_site::{ImageKind, SiteIcon, SiteInfo};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSModalResponse, NSModalResponseOK, NSOpenPanel,
@@ -26,7 +27,7 @@ use objc2_uniform_type_identifiers::UTTypeImage;
 use tauri::{AppHandle, Manager};
 use url::Url;
 
-use crate::maker::System;
+use crate::{error::Failure, maker::System, svg};
 
 pub struct Mac {
     pub app: AppHandle,
@@ -79,7 +80,14 @@ impl System for Mac {
 
     fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
         let agent = safari_user_agent(safari_version().as_deref());
-        islnd_site::look_up(url, &agent, stop)
+        islnd_site::look_up(url, &agent, stop, |icon| match icon.kind {
+            ImageKind::Svg => Some(SiteIcon {
+                bytes: draw(icon.bytes).ok()?,
+                kind: ImageKind::Png,
+                pixels: None,
+            }),
+            _ => Some(icon),
+        })
     }
 
     fn choose_picture(&self) -> Option<PathBuf> {
@@ -95,6 +103,14 @@ impl System for Mac {
             .ok()?;
         choice.recv().ok().flatten()
     }
+
+    fn draw_svg(&self, svg: Vec<u8>) -> Result<Vec<u8>, Failure> {
+        draw(svg)
+    }
+}
+
+fn draw(svg: Vec<u8>) -> Result<Vec<u8>, Failure> {
+    svg::draw_svg(&env::current_exe()?, svg)
 }
 
 fn running(bundle_id: &str) -> Vec<objc2::rc::Retained<NSRunningApplication>> {

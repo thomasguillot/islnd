@@ -16,7 +16,7 @@ const AGENT: &str = "Mozilla/5.0 (Macintosh) Version/1.0 Safari/605.1.15";
 const MB: usize = 1 << 20;
 
 fn find(server: &Server) -> SiteInfo {
-    look_up(&server.url("/"), AGENT, &AtomicBool::new(false))
+    look_up(&server.url("/"), AGENT, &AtomicBool::new(false), Some)
 }
 
 fn png(side: u32) -> Vec<u8> {
@@ -190,6 +190,27 @@ fn every_kind_is_told_from_its_bytes() {
 }
 
 #[test]
+fn an_icon_that_cannot_be_prepared_makes_way_for_the_next_one() {
+    let head = r#"<link rel="icon" href="/a.svg"><link rel="icon" href="/b.svg">"#;
+    let server = Server::new(move |path| match path {
+        "/" => html(head),
+        path => Reply::Ok(format!("<svg>{path}</svg>").into_bytes()),
+    });
+    let prepare = |icon: SiteIcon| {
+        let usable = icon.bytes != b"<svg>/a.svg</svg>";
+        usable.then(|| SiteIcon {
+            bytes: b"drawn".to_vec(),
+            kind: ImageKind::Png,
+            pixels: None,
+        })
+    };
+    let info = look_up(&server.url("/"), AGENT, &AtomicBool::new(false), prepare);
+    let icon = info.icon.unwrap();
+    assert_eq!((icon.bytes, icon.kind), (b"drawn".to_vec(), ImageKind::Png));
+    assert_eq!(server.paths(), ["/", "/a.svg", "/b.svg"]);
+}
+
+#[test]
 fn an_icon_can_be_written_into_the_page() {
     let head = r#"<link rel="icon" type="image/svg+xml"
         href="data:image/svg+xml,%3Csvg%20xmlns='a'%3E%3C/svg%3E">"#;
@@ -342,7 +363,7 @@ fn stopping_returns_at_once_and_hangs_up() {
         setter.store(true, Ordering::Relaxed);
     });
     let started = Instant::now();
-    let info = look_up(&server.url("/"), AGENT, &stop);
+    let info = look_up(&server.url("/"), AGENT, &stop, Some);
     let took = started.elapsed();
     assert_eq!(info.name.as_deref(), Some("Kept"));
     assert!(took < Duration::from_millis(800), "{took:?}");
@@ -356,7 +377,7 @@ fn stopping_returns_at_once_and_hangs_up() {
 #[test]
 fn nothing_is_asked_once_stopped() {
     let server = Server::new(|_| html("<title>Unseen</title>"));
-    let info = look_up(&server.url("/"), AGENT, &AtomicBool::new(true));
+    let info = look_up(&server.url("/"), AGENT, &AtomicBool::new(true), Some);
     assert_eq!(info.name.as_deref(), Some("127.0.0.1"));
     assert_eq!(info.icon, None);
     thread::sleep(Duration::from_millis(100));

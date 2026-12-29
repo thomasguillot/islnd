@@ -43,6 +43,8 @@ pub trait System: Running + Trash + Send + Sync {
     fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo;
     /// None when the person picked nothing.
     fn choose_picture(&self) -> Option<PathBuf>;
+    /// Gives a PNG.
+    fn draw_svg(&self, svg: Vec<u8>) -> Result<Vec<u8>, Failure>;
 }
 
 pub struct Setup {
@@ -410,7 +412,7 @@ impl Maker {
         };
         self.system
             .choose_picture()
-            .map(|path| picture::read(&path))
+            .map(|path| picture::read(&path, |svg| self.system.draw_svg(svg)))
             .transpose()
     }
 }
