@@ -87,6 +87,7 @@
   color: var(--sub);
   font-size: var(--small);
   line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
   white-space: nowrap;
 }
 
@@ -135,6 +136,7 @@
   box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.24);
   font-size: var(--small);
   line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
 }
 
 @container (min-width: 52.4376rem) {
@@ -169,4 +171,5 @@
   color: var(--sub);
   font-size: var(--small);
   line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
 }

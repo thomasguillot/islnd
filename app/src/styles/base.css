@@ -14,6 +14,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   font: var(--text) / var(--text-leading) var(--font);
+  font-variation-settings: var(--unrounded);
   -webkit-font-smoothing: antialiased;
   -webkit-user-select: none;
   user-select: none;
@@ -34,10 +35,12 @@ ul {
   list-style: none;
 }
 
-h1 {
+h1,
+h2 {
   font-size: var(--title);
   line-height: var(--title-leading);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-title);
+  font-variation-settings: var(--rounded);
   letter-spacing: var(--title-tracking);
   text-wrap: balance;
 }
@@ -78,6 +81,7 @@ h1 {
   color: var(--sub);
   font-size: var(--small);
   line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
   font-weight: var(--weight-medium);
 }
 

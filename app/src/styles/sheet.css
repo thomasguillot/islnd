@@ -36,10 +36,8 @@
   min-width: 0;
   font-size: 1.25rem;
   line-height: 1.625rem;
-  font-weight: var(--weight-medium);
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
-  text-wrap: balance;
 }
 
 .sheet .failure {

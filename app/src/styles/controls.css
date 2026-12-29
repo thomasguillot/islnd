@@ -17,6 +17,7 @@
   padding: 0.125rem 0.625rem;
   font-size: var(--small);
   line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
 }
 
 .button.is-main {
@@ -62,6 +63,7 @@
   color: var(--sub);
   font-size: var(--small);
   line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
 }
 
 .failure summary {

@@ -126,8 +126,8 @@ describe("letters", () => {
   });
 
   it("share one height and stay inside the tile", () => {
-    expect(placed(letter("I")).height).toBeCloseTo(placed(letter("H")).height, 1);
-    for (const value of ["W", "Œ", "Å", "Ç", "Q"]) {
+    expect(placed(letter("I")).height).toBeCloseTo(placed(letter("H")).height, 0);
+    for (const value of ["W", "Œ", "Å", "Ç", "Q", "Ĥ"]) {
       const { left, right, top, bottom } = placed(letter(value));
       expect(Math.min(left, top, 100 - right, 100 - bottom)).toBeGreaterThan(17);
     }

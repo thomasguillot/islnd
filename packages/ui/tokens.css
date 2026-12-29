@@ -15,11 +15,14 @@
   --on-accent: #ffffff;
   --knob: #ffffff;
 
-  --font: Geist, -apple-system, sans-serif;
+  --font: "Google Sans Flex", -apple-system, sans-serif;
+  --rounded: "ROND" 100;
+  --unrounded: "ROND" 0;
   --text: 0.875rem;
   --text-leading: 1.25rem;
   --small: 0.8125rem;
   --small-leading: 1.125rem;
+  --small-tracking: 0.01em;
   --lead: 1rem;
   --lead-leading: 1.5rem;
   --title: 1.75rem;
@@ -27,6 +30,7 @@
   --title-tracking: -0.02em;
   --weight-medium: 500;
   --weight-strong: 600;
+  --weight-title: 560;
 
   --space-2: 2px;
   --space-4: 4px;

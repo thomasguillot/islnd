@@ -15,10 +15,10 @@
     "build:data": "node scripts/build-phosphor.mjs && node scripts/build-letters.mjs"
   },
   "devDependencies": {
+    "@fontsource-variable/google-sans-flex": "6.0.1",
     "@phosphor-icons/core": "2.1.1",
     "@types/node": "22.19.3",
-    "geist": "1.10.0",
-    "opentype.js": "2.0.2",
+    "fontkit": "3.1.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
