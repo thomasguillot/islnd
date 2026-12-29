@@ -85,3 +85,6 @@
 @media (max-width: 374px) {
   .intro .facts { letter-spacing: -.01em }
 }
+@media (max-width: 359.98px) {
+  .hero { --sea-top: 572px }
+}
