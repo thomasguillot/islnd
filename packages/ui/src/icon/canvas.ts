@@ -25,9 +25,11 @@ export async function drawBitmap(picture: Picture, longest: number) {
   const image = await loadImage(picture.dataUrl);
   // The decoder's size has a photo's EXIF rotation applied, which the size in its header does not.
   const size = { width: image.naturalWidth, height: image.naturalHeight };
-  const scale = Math.min(1, longest / Math.max(size.width, size.height));
-  const width = Math.max(1, Math.round(size.width * scale));
-  const height = Math.max(1, Math.round(size.height * scale));
+  const side = Math.max(size.width, size.height);
+  // Rounded up, so that a long picture never gets longer than readPicture accepts.
+  const fit = (length: number) => (side > longest ? Math.ceil((length * longest) / side) : length);
+  const width = fit(size.width);
+  const height = fit(size.height);
   const { canvas, context } = newCanvas(width, height);
   context.imageSmoothingQuality = "high";
   context.drawImage(image, 0, 0, width, height);

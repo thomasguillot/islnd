@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { inspectPicture } from "./inspect";
 import { PictureError } from "./picture-error";
 import { png, toBytes } from "./pictures.fixture";
+import { readPicture } from "./picture";
+import { preparePicture } from "./prepare";
 import { renderIcon } from "./render";
 
 type Canvas = { width: number; height: number; draws: { source: string; box: number[] }[] };
@@ -10,6 +11,8 @@ let refuse: (source: string) => boolean;
 let turned: boolean;
 let canvases: Canvas[];
 let pixel: (x: number, y: number) => [number, number, number, number];
+let noisy: boolean;
+let decoded: number;
 let breakCanvas: "" | "context" | "draw" | "blob" | "read";
 
 class FakeImage {
@@ -17,6 +20,7 @@ class FakeImage {
   naturalWidth = 0;
   naturalHeight = 0;
   async decode() {
+    decoded += 1;
     if (refuse(this.src)) throw new DOMException("broken", "EncodingError");
     if (!this.src.startsWith("data:image/png")) return;
     const header = Buffer.from(toBytes(this.src));
@@ -33,9 +37,9 @@ class FakeCanvas implements Canvas {
   getContext() {
     if (breakCanvas === "context") return null;
     return {
-      drawImage: (image: FakeImage, ...box: number[]) => {
+      drawImage: (image: FakeImage | FakeCanvas, ...box: number[]) => {
         if (breakCanvas === "draw") throw new DOMException("no", "InvalidStateError");
-        this.draws.push({ source: decodeURIComponent(image.src), box });
+        this.draws.push({ source: image instanceof FakeCanvas ? "canvas" : decodeURIComponent(image.src), box });
       },
       getImageData: (_x: number, _y: number, width: number, height: number) => {
         if (breakCanvas === "read") throw new DOMException("no", "SecurityError");
@@ -48,7 +52,8 @@ class FakeCanvas implements Canvas {
   }
 
   toDataURL() {
-    return png(this.width, this.height);
+    const incompressible = this.height * (this.width * 4 + 1) + 4096;
+    return png(this.width, this.height, noisy ? incompressible : undefined);
   }
 
   toBlob(done: (blob: Blob | null) => void) {
@@ -59,6 +64,8 @@ class FakeCanvas implements Canvas {
 beforeEach(() => {
   refuse = () => false;
   turned = false;
+  noisy = false;
+  decoded = 0;
   breakCanvas = "";
   canvases = [];
   pixel = () => [90, 90, 200, 255];
@@ -143,43 +150,96 @@ describe("renderIcon", () => {
   });
 });
 
-describe("inspectPicture", () => {
+describe("preparePicture", () => {
   const corner = (x: number, y: number) => Math.min(x, 1 - x) + Math.min(y, 1 - y);
   const disc = (color: [number, number, number]) => (x: number, y: number) =>
     [...color, Math.hypot(x - 0.5, y - 0.5) > 0.4 ? 0 : 255] as [number, number, number, number];
+  const look = async (dataUrl: string) => {
+    const { fit, tile } = await preparePicture(dataUrl);
+    return { fit, tile };
+  };
+  const sizeOf = async (dataUrl: string) => {
+    const { width, height } = readPicture((await preparePicture(dataUrl)).dataUrl);
+    return [width, height];
+  };
+
+  it("keeps at most 824 px of the longest side and never enlarges", async () => {
+    expect(await sizeOf(png(2000, 1500))).toEqual([824, 618]);
+    expect(await sizeOf(png(1500, 2000))).toEqual([618, 824]);
+    expect(await sizeOf(png(100, 50))).toEqual([100, 50]);
+  });
+
+  it("decodes the original once and hands back a new PNG", async () => {
+    const original = png(2000, 2000);
+    const { dataUrl } = await preparePicture(original);
+    expect(decoded).toBe(1);
+    expect(dataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(dataUrl).not.toBe(original);
+  });
+
+  it("goes by the shape a rotated photo has once it is upright", async () => {
+    turned = true;
+    expect(await sizeOf(png(900, 300))).toEqual([275, 824]);
+    expect(await look(png(900, 300))).toEqual({ fit: "inset", tile: "white" });
+  });
+
+  it("gives a picture that is accepted again, however noisy it is", async () => {
+    noisy = true;
+    const { dataUrl } = await preparePicture(png(4096, 4096));
+    expect(dataUrl.length).toBeGreaterThan(3_600_000);
+    expect(readPicture(dataUrl)).toMatchObject({ width: 824, height: 824 });
+  });
+
+  it("gives a picture that is accepted again, however long it is", async () => {
+    for (const [width, height] of [[2000, 100], [100, 2000], [4096, 205], [1999, 100], [20, 1]] as const) {
+      const [across = 0, down = 0] = await sizeOf(png(width, height));
+      expect(Math.max(across / down, down / across)).toBeLessThanOrEqual(20);
+    }
+  });
 
   it("fills the tile with a solid square, even one with rounded corners", async () => {
-    expect(await inspectPicture(png(64, 64))).toEqual({ fit: "fill", tile: "white" });
+    expect(await look(png(64, 64))).toEqual({ fit: "fill", tile: "white" });
     pixel = (x, y) => [90, 90, 200, corner(x, y) < 0.08 ? 0 : 255];
-    expect(await inspectPicture(png(64, 64))).toEqual({ fit: "fill", tile: "white" });
+    expect(await look(png(64, 64))).toEqual({ fit: "fill", tile: "white" });
   });
 
   it("insets a logo with a clear background and anything not square", async () => {
     pixel = disc([90, 90, 200]);
-    expect(await inspectPicture(png(64, 64))).toEqual({ fit: "inset", tile: "white" });
+    expect(await look(png(64, 64))).toEqual({ fit: "inset", tile: "white" });
     pixel = () => [255, 255, 255, 255];
-    expect(await inspectPicture(png(64, 32))).toEqual({ fit: "inset", tile: "white" });
+    expect(await look(png(64, 32))).toEqual({ fit: "inset", tile: "white" });
   });
 
   it("asks for a graphite tile behind a clear picture that is mostly very light", async () => {
     for (const color of [[255, 255, 255], [236, 240, 228], [255, 240, 150]] as [number, number, number][]) {
       pixel = disc(color);
-      expect(await inspectPicture(png(64, 64))).toEqual({ fit: "inset", tile: "graphite" });
+      expect(await look(png(64, 64))).toEqual({ fit: "inset", tile: "graphite" });
     }
     for (const color of [[255, 178, 36], [120, 200, 120], [0, 0, 0]] as [number, number, number][]) {
       pixel = disc(color);
-      expect((await inspectPicture(png(64, 64))).tile).toBe("white");
+      expect((await look(png(64, 64))).tile).toBe("white");
     }
     pixel = (x, y) => (x < 0.3 ? [20, 20, 20, 255] : disc([255, 255, 255])(x, y));
-    expect((await inspectPicture(png(64, 64))).tile).toBe("white");
+    expect((await look(png(64, 64))).tile).toBe("white");
     pixel = () => [255, 255, 255, 0];
-    expect(await inspectPicture(png(64, 64))).toEqual({ fit: "inset", tile: "white" });
+    expect(await look(png(64, 64))).toEqual({ fit: "inset", tile: "white" });
   });
 
-  it("raises the same typed error for a broken picture or canvas", async () => {
+  it("raises the same typed error for a broken picture or canvas, with what caused it", async () => {
     breakCanvas = "read";
-    await expect(inspectPicture(png(64, 64))).rejects.toMatchObject({ code: "unreadable" });
+    await expect(preparePicture(png(64, 64))).rejects.toMatchObject({
+      code: "unreadable",
+      cause: { name: "SecurityError" },
+    });
     refuse = () => true;
-    await expect(inspectPicture(png(64, 64))).rejects.toMatchObject({ code: "unreadable" });
+    await expect(preparePicture(png(64, 64))).rejects.toMatchObject({
+      code: "unreadable",
+      cause: { name: "EncodingError" },
+    });
+  });
+
+  it("refuses a picture that is too large before decoding it", async () => {
+    await expect(preparePicture(png(10, 10, 4_000_000))).rejects.toMatchObject({ code: "too-large" });
+    expect(decoded).toBe(0);
   });
 });
