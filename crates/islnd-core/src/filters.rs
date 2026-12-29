@@ -45,9 +45,9 @@ impl Filters {
     }
 
     pub fn save(&self, current: &Current) -> Result<(), Error> {
-        if !are_list_names(&current.lists) {
+        if current.lists.is_empty() || !are_list_names(&current.lists) {
             return Err(Error::Format(
-                "a list has a name that can't be used".to_owned(),
+                "there is no list, or one has a name that can't be used".to_owned(),
             ));
         }
         let json = serde_json::to_vec_pretty(current).map_err(|e| Error::Format(e.to_string()))?;

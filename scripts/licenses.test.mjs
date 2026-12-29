@@ -53,7 +53,7 @@ test("what ships in the apps is gathered, and nothing that is only used to build
   for (const name of ["react", "react-dom", "scheduler", "i18next", "react-i18next", "@tauri-apps/api", "@phosphor-icons/react"]) {
     assert.ok(names.includes(name), name);
   }
-  for (const name of ["tauri", "wry", "plist", "quick-xml", "objc2"]) assert.ok(names.includes(name), name);
+  for (const name of ["tauri", "wry", "plist", "quick-xml", "objc2", "adblock"]) assert.ok(names.includes(name), name);
   for (const name of ["typescript", "vite", "vitest", "@types/react", "tauri-build", "serde_derive", "tauri-codegen", "ico"]) {
     assert.ok(!names.includes(name), name);
   }

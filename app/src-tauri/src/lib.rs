@@ -4,6 +4,7 @@ mod commands;
 mod drawing;
 mod dto;
 mod error;
+mod filters;
 mod icons;
 mod look_ups;
 mod mac;
@@ -31,6 +32,7 @@ pub use command_names::COMMANDS;
 pub use drawing::draw_picture;
 pub use dto::Refreshed;
 pub use error::{ErrorCode, Failure};
+pub use filters::{Outcome, Problem, update, update_within, wakes};
 pub use maker::{Maker, Setup, System};
 
 const QUIT_WAIT: Duration = Duration::from_secs(10);
@@ -108,6 +110,7 @@ fn places() -> Places {
 pub fn run() {
     drawing::run_if_asked();
     let places = places();
+    filters::run_if_asked(&places.paths);
     let _lock = match only_one::claim(&places.paths.data) {
         Claim::Ours(lock) => Some(lock),
         Claim::Theirs(process) => {
@@ -151,6 +154,7 @@ fn start(app: &mut App, places: Places) -> tauri::Result<()> {
         Some(template) => template,
         None => app.path().resource_dir()?.join("template"),
     };
+    filters::keep_fresh(app.handle().clone(), places.paths.clone());
     let setup = Setup {
         paths: places.paths,
         data: places.data,

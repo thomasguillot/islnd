@@ -1,0 +1,540 @@
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    env, fs,
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+    os::unix::fs::MetadataExt,
+    path::Path,
+    process::{Command, ExitStatus},
+    rc::Rc,
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use islnd_app::{Outcome, Problem, update, update_within};
+use islnd_core::{AppRecord, Current, Filters, IconSource, Paths, Store};
+use islnd_filters::{Limits, Problem as ListProblem, Source};
+use islnd_rules::look_up;
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSRunLoop};
+use tempfile::TempDir;
+use url::Url;
+
+const NOW: u64 = 1_800_000_000;
+const DAY: u64 = 24 * 60 * 60;
+const OLD: u64 = 202_601_010_000;
+const NEWER: u64 = 202_602_010_000;
+
+#[derive(Default)]
+struct Served {
+    lists: HashMap<String, String>,
+    asked: Vec<String>,
+    delay: Duration,
+}
+
+struct Server {
+    base: String,
+    served: Arc<Mutex<Served>>,
+}
+
+impl Server {
+    fn new() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let served: Arc<Mutex<Served>> = Arc::default();
+        let shared = served.clone();
+        thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let lines = BufReader::new(&stream).lines().map_while(Result::ok);
+                let head: Vec<String> = lines.take_while(|line| !line.is_empty()).collect();
+                let path = head[0].split(' ').nth(1).unwrap().to_owned();
+                let (body, delay) = {
+                    let mut served = shared.lock().unwrap();
+                    served.asked.push(path.clone());
+                    (served.lists.get(&path).cloned(), served.delay)
+                };
+                thread::sleep(delay);
+                let answer = match body {
+                    Some(body) => format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    ),
+                    None => "HTTP/1.1 404 No\r\nContent-Length: 0\r\n\r\n".to_owned(),
+                };
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        Self { base, served }
+    }
+
+    fn with_lists() -> Self {
+        let server = Self::new();
+        server.publish("easylist", OLD, "||ads.test^\n##.banner");
+        server.publish("easyprivacy", OLD, "||tracker.test^");
+        server
+    }
+
+    fn publish(&self, name: &str, version: u64, rules: &str) {
+        let title = if name == "easylist" {
+            "EasyList"
+        } else {
+            "EasyPrivacy"
+        };
+        let padding = "! padding\n".repeat(20_000);
+        let list = format!(
+            "[Adblock Plus 2.0]\n! Version: {version}\n! Title: {title}\n{rules}\n{padding}"
+        );
+        let mut served = self.served.lock().unwrap();
+        served.lists.insert(format!("/{name}.txt"), list);
+    }
+
+    fn sources(&self) -> Vec<Source> {
+        [("easylist", "EasyList"), ("easyprivacy", "EasyPrivacy")]
+            .map(|(name, title)| Source {
+                name,
+                title,
+                url: Url::parse(&format!("{}/{name}.txt", self.base)).unwrap(),
+            })
+            .to_vec()
+    }
+
+    fn asked(&self) -> usize {
+        self.served.lock().unwrap().asked.len()
+    }
+}
+
+// A compiled file's name and what changes when it is written again.
+type Written = (String, u64, i64, i64);
+
+struct Data {
+    dir: TempDir,
+    filters: Filters,
+}
+
+impl Data {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let filters = Filters::new(&paths(dir.path()));
+        Self { dir, filters }
+    }
+
+    fn files(&self, folder: &str) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.filters.folder.join(folder)) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn compiled(&self) -> Vec<Written> {
+        let folder = self.filters.compiled();
+        let written = |name: String| {
+            let file = fs::metadata(folder.join(&name)).unwrap();
+            (name, file.ino(), file.mtime(), file.mtime_nsec())
+        };
+        self.files("compiled").into_iter().map(written).collect()
+    }
+
+    fn holds_only(&self, ids: &[String]) -> bool {
+        let files = self.files("compiled");
+        files.len() == ids.len() && ids.iter().all(|id| files.iter().any(|f| f.ends_with(id)))
+    }
+
+    fn refresh(&self, server: &Server, now: u64) -> Outcome {
+        self.refresh_from(&server.sources(), now)
+    }
+
+    fn refresh_from(&self, sources: &[Source], now: u64) -> Outcome {
+        wait(|then| update(&self.filters, sources, now, then))
+    }
+
+    fn opens(&self, id: &str) -> bool {
+        wait(|then| {
+            look_up(&self.filters.compiled(), id, move |list| {
+                then(list.is_some())
+            })
+        })
+    }
+
+    fn lists(&self) -> Vec<String> {
+        self.filters.current().unwrap().lists
+    }
+}
+
+fn paths(data: &Path) -> Paths {
+    Paths {
+        data: data.to_owned(),
+        apps: data.join("Applications"),
+    }
+}
+
+fn ids(easylist: u64, easyprivacy: u64) -> Vec<String> {
+    vec![
+        format!("easylist-{easylist}-1-0"),
+        format!("easyprivacy-{easyprivacy}-1-0"),
+    ]
+}
+
+fn turn() {
+    let until = NSDate::dateWithTimeIntervalSinceNow(0.01);
+    NSRunLoop::currentRunLoop().runMode_beforeDate(unsafe { NSDefaultRunLoopMode }, &until);
+}
+
+fn wait<T: 'static>(start: impl FnOnce(Box<dyn FnOnce(T)>)) -> T {
+    let slot = Rc::new(RefCell::new(None));
+    let filled = slot.clone();
+    start(Box::new(move |value| *filled.borrow_mut() = Some(value)));
+    let started = Instant::now();
+    loop {
+        if let Some(value) = slot.borrow_mut().take() {
+            return value;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "no answer");
+        turn();
+    }
+}
+
+fn a_first_run_compiles_every_part() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    assert_eq!(data.refresh(&server, NOW), Outcome::Updated);
+    let current = data.filters.current().unwrap();
+    assert_eq!((current.checked, &current.lists), (NOW, &ids(OLD, OLD)));
+    assert!(current.lists.iter().all(|id| data.opens(id)));
+    assert!(
+        data.holds_only(&current.lists),
+        "{:?}",
+        data.files("compiled")
+    );
+    assert_eq!(data.files("new"), [""; 0]);
+    assert_eq!(data.filters.tried(), Some(NOW));
+    assert!(data.filters.lock().unwrap().is_some());
+}
+
+fn the_same_versions_only_note_the_check() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let before = data.compiled();
+    assert_eq!(data.refresh(&server, NOW + 8 * DAY), Outcome::Current);
+    assert_eq!(server.asked(), 4);
+    let current = data.filters.current().unwrap();
+    assert_eq!(
+        (current.checked, current.lists),
+        (NOW + 8 * DAY, ids(OLD, OLD))
+    );
+    assert_eq!(data.compiled(), before);
+}
+
+fn a_damaged_file_is_compiled_again() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let file = data.filters.compiled().join(&data.files("compiled")[0]);
+    fs::write(file, "no rules").unwrap();
+    assert_eq!(data.refresh(&server, NOW + 8 * DAY), Outcome::Updated);
+    assert!(data.lists().iter().all(|id| data.opens(id)));
+}
+
+fn new_versions_replace_the_old_ones() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let unchanged = data.compiled()[1].clone();
+    server.publish("easylist", NEWER, "||ads.test^\n@@||ads.test/needed.js");
+    assert_eq!(data.refresh(&server, NOW + 8 * DAY), Outcome::Updated);
+    assert_eq!(data.lists(), ids(NEWER, OLD));
+    assert!(data.lists().iter().all(|id| data.opens(id)));
+    assert!(
+        data.holds_only(&ids(NEWER, OLD)),
+        "{:?}",
+        data.files("compiled")
+    );
+    // It holds the other list's exceptions, so it is new under its old name.
+    assert_ne!(data.compiled()[1], unchanged);
+}
+
+fn kept(data: &Data) -> (Option<Current>, Vec<Written>) {
+    (data.filters.current(), data.compiled())
+}
+
+fn a_list_that_fails_changes_nothing() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let before = kept(&data);
+    server.publish("easylist", NEWER, "||ads.test^");
+    server
+        .served
+        .lock()
+        .unwrap()
+        .lists
+        .remove("/easyprivacy.txt");
+    let later = NOW + 8 * DAY;
+    assert_eq!(
+        data.refresh(&server, later),
+        Outcome::Failed(Problem::List(ListProblem::Status(404)))
+    );
+    assert_eq!(kept(&data), before);
+    assert_eq!(data.filters.tried(), Some(later));
+    assert!(data.filters.lock().unwrap().is_some());
+}
+
+fn an_older_list_is_refused() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    server.publish("easylist", NEWER, "||ads.test^");
+    data.refresh(&server, NOW);
+    server.publish("easylist", OLD, "||ads.test^");
+    assert_eq!(
+        data.refresh(&server, NOW + 8 * DAY),
+        Outcome::Failed(Problem::List(ListProblem::Older))
+    );
+}
+
+fn a_part_that_does_not_compile_changes_nothing() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let before = kept(&data);
+    server.publish("easylist", NEWER, "||ads.test^");
+    server.publish("easyprivacy", NEWER, "||tracker.test^");
+    let name = data.files("compiled")[1].replace(&OLD.to_string(), &NEWER.to_string());
+    let outcome = wait(|then| {
+        update(&data.filters, &server.sources(), NOW + 8 * DAY, then);
+        // WebKit can't put its file where a folder with something in it is.
+        let in_the_way = data.filters.folder.join("new").join(name);
+        fs::create_dir_all(in_the_way.join("full")).unwrap();
+    });
+    assert!(
+        matches!(outcome, Outcome::Failed(Problem::NotCompiled(_))),
+        "{outcome:?}"
+    );
+    assert_eq!(kept(&data), before);
+    assert_eq!(data.files("new"), [""; 0]);
+    assert_eq!(data.filters.tried(), Some(NOW + 8 * DAY));
+}
+
+fn a_download_over_the_limit_fails() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    let limits = Limits {
+        time: Duration::from_secs(10),
+        bytes: 1000,
+    };
+    let outcome = wait(|then| {
+        update_within(&data.filters, &server.sources(), &limits, NOW, then);
+    });
+    assert_eq!(
+        outcome,
+        Outcome::Failed(Problem::List(ListProblem::TooLarge))
+    );
+    assert_eq!(data.filters.current(), None);
+}
+
+fn nothing_to_download_saves_nothing() {
+    let data = Data::new();
+    assert!(matches!(data.refresh_from(&[], NOW), Outcome::Failed(_)));
+    assert_eq!(data.filters.current(), None);
+}
+
+fn only_one_refreshes_at_a_time() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    let second = Rc::new(RefCell::new(None));
+    let first = wait(|then| {
+        update(&data.filters, &server.sources(), NOW, then);
+        let told = second.clone();
+        update(&data.filters, &server.sources(), NOW, move |outcome| {
+            *told.borrow_mut() = Some(outcome);
+        });
+    });
+    assert_eq!(second.take(), Some(Outcome::Busy));
+    assert_eq!(first, Outcome::Updated);
+    assert_eq!(server.asked(), 2);
+}
+
+fn one_that_is_no_longer_due_does_nothing() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    assert_eq!(data.refresh(&server, NOW + 60), Outcome::Current);
+    assert_eq!(server.asked(), 2);
+    assert_eq!(data.filters.tried(), Some(NOW));
+    assert_eq!(data.filters.current().unwrap().checked, NOW);
+}
+
+fn a_run_that_was_killed_is_cleared_up() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    server.publish("easylist", NEWER, "||ads.test^");
+    // As it is after compiling and moving one file, before current.json.
+    let file = data.files("compiled")[0].clone();
+    let moved = file.replace(&OLD.to_string(), &NEWER.to_string());
+    let compiled = data.filters.compiled();
+    fs::copy(compiled.join(&file), compiled.join(&moved)).unwrap();
+    fs::create_dir_all(data.filters.folder.join("new")).unwrap();
+    fs::write(data.filters.folder.join("new").join(&moved), "half").unwrap();
+    assert_eq!(data.refresh(&server, NOW + 8 * DAY), Outcome::Updated);
+    assert_eq!(data.lists(), ids(NEWER, OLD));
+    assert!(data.lists().iter().all(|id| data.opens(id)));
+    assert!(
+        data.holds_only(&ids(NEWER, OLD)),
+        "{:?}",
+        data.files("compiled")
+    );
+    assert_eq!(data.files("new"), [""; 0]);
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn an_app(data: &Data) {
+    let url = Url::parse("https://example.com/").unwrap();
+    let record = AppRecord::new("Blocks", url, IconSource::Preset("gmail".to_owned())).unwrap();
+    Store::new(&paths(data.dir.path())).save(&record).unwrap();
+}
+
+// The built program, with test folders. `meanwhile` is asked while it runs.
+fn program(data: &Data, server: &Server, meanwhile: impl Fn(i32)) -> ExitStatus {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_islnd"))
+        .arg("--update-filters")
+        .env("ISLND_DATA", data.dir.path())
+        .env("ISLND_FILTERS", &server.base)
+        .env_remove("ISLND_APPS")
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if started.elapsed() > Duration::from_secs(30) {
+            child.kill().unwrap();
+            panic!("islnd --update-filters didn't end");
+        }
+        meanwhile(child.id() as i32);
+        turn();
+    }
+}
+
+fn the_program_refreshes_without_a_window() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    an_app(&data);
+    server.served.lock().unwrap().delay = Duration::from_millis(500);
+    // A window needs an app that macOS knows, and only such an app is in the Dock.
+    let shown = |process| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(process);
+        let policy = app.map(|app| app.activationPolicy());
+        assert!(
+            policy.is_none_or(|p| p == NSApplicationActivationPolicy::Prohibited),
+            "{policy:?}"
+        );
+    };
+    // islnd being open doesn't keep it from refreshing.
+    let open = fs::File::create(data.dir.path().join("islnd.lock")).unwrap();
+    open.lock().unwrap();
+    let before = now();
+    assert_eq!(program(&data, &server, shown).code(), Some(0));
+    let current = data.filters.current().unwrap();
+    assert!(current.checked >= before);
+    assert_eq!(current.lists, ids(OLD, OLD));
+    assert!(current.lists.iter().all(|id| data.opens(id)));
+    assert_eq!(server.asked(), 2);
+
+    assert_eq!(program(&data, &server, |_| {}).code(), Some(0));
+    assert_eq!(server.asked(), 2);
+}
+
+fn the_program_leaves_at_once_when_no_app_blocks() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    assert_eq!(program(&data, &server, |_| {}).code(), Some(0));
+    assert_eq!(server.asked(), 0);
+    assert_eq!(data.filters.tried(), None);
+}
+
+fn the_program_leaves_it_to_whoever_is_at_it() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    an_app(&data);
+    let _turn = data.filters.lock().unwrap().unwrap();
+    assert_eq!(program(&data, &server, |_| {}).code(), Some(0));
+    assert_eq!(server.asked(), 0);
+}
+
+fn the_program_says_when_it_failed() {
+    let (server, data) = (Server::new(), Data::new());
+    an_app(&data);
+    assert_eq!(program(&data, &server, |_| {}).code(), Some(1));
+    assert_eq!(server.asked(), 1);
+    assert_eq!(data.filters.current(), None);
+}
+
+// WebKit answers on the main thread, which the usual test runner doesn't give a test.
+fn main() {
+    let tests: [(&str, fn()); 16] = [
+        (
+            "a first run compiles every part",
+            a_first_run_compiles_every_part,
+        ),
+        (
+            "the same versions only note the check",
+            the_same_versions_only_note_the_check,
+        ),
+        (
+            "a damaged file is compiled again",
+            a_damaged_file_is_compiled_again,
+        ),
+        (
+            "new versions replace the old ones",
+            new_versions_replace_the_old_ones,
+        ),
+        (
+            "a list that fails changes nothing",
+            a_list_that_fails_changes_nothing,
+        ),
+        ("an older list is refused", an_older_list_is_refused),
+        (
+            "a part that does not compile changes nothing",
+            a_part_that_does_not_compile_changes_nothing,
+        ),
+        (
+            "a download over the limit fails",
+            a_download_over_the_limit_fails,
+        ),
+        (
+            "nothing to download saves nothing",
+            nothing_to_download_saves_nothing,
+        ),
+        ("only one refreshes at a time", only_one_refreshes_at_a_time),
+        (
+            "one that is no longer due does nothing",
+            one_that_is_no_longer_due_does_nothing,
+        ),
+        (
+            "a run that was killed is cleared up",
+            a_run_that_was_killed_is_cleared_up,
+        ),
+        (
+            "the program refreshes without a window",
+            the_program_refreshes_without_a_window,
+        ),
+        (
+            "the program leaves at once when no app blocks",
+            the_program_leaves_at_once_when_no_app_blocks,
+        ),
+        (
+            "the program leaves it to whoever is at it",
+            the_program_leaves_it_to_whoever_is_at_it,
+        ),
+        (
+            "the program says when it failed",
+            the_program_says_when_it_failed,
+        ),
+    ];
+    let wanted = env::args().nth(1).filter(|arg| !arg.starts_with('-'));
+    for (name, test) in tests {
+        if wanted.as_ref().is_none_or(|wanted| name.contains(wanted)) {
+            test();
+            println!("test {name} ... ok");
+        }
+    }
+}

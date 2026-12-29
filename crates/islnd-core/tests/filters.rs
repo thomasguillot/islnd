@@ -95,7 +95,10 @@ fn an_empty_list_of_lists_is_tried_again_after_an_hour() {
         lists: Vec::new(),
         ..checked(NOW)
     };
-    filters.save(&empty).unwrap();
+    assert!(matches!(filters.save(&empty), Err(Error::Format(_))));
+    fs::create_dir_all(&filters.folder).unwrap();
+    let json = serde_json::to_vec(&empty).unwrap();
+    fs::write(filters.folder.join("current.json"), json).unwrap();
     assert!(filters.is_due(NOW));
     filters.note_try(NOW).unwrap();
     assert!(!filters.is_due(NOW + 59 * MINUTE));
