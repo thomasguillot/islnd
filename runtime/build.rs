@@ -7,7 +7,13 @@ fn main() {
     let dist = Path::new("dist");
     let tokens = Path::new("../packages/ui/tokens.css");
     fs::create_dir_all(dist).unwrap();
-    for name in ["index.html", "style.css", "toolbar.js"] {
+    for name in [
+        "index.html",
+        "style.css",
+        "field.css",
+        "toolbar.js",
+        "field.js",
+    ] {
         fs::copy(Path::new("ui").join(name), dist.join(name)).unwrap();
     }
     fs::copy(tokens, dist.join("tokens.css")).unwrap();

@@ -7,6 +7,8 @@ use std::{
     time::Duration,
 };
 
+use super::signing_in;
+
 pub static UP: AtomicBool = AtomicBool::new(true);
 static PORT: AtomicUsize = AtomicUsize::new(0);
 
@@ -53,6 +55,9 @@ fn answer(mut stream: std::net::TcpStream) -> std::io::Result<()> {
     }
     let address = request.split(' ').nth(1).unwrap_or_default();
     let (path, query) = address.split_once('?').unwrap_or((address, ""));
+    if let Some(answer) = signing_in::answer(path, query, &headers) {
+        return stream.write_all(answer.as_bytes());
+    }
     let page = match path {
         "/" => include_str!("../../tests/fixtures/home.html"),
         "/two" => include_str!("../../tests/fixtures/two.html"),
@@ -62,6 +67,8 @@ fn answer(mut stream: std::net::TcpStream) -> std::io::Result<()> {
         "/popup" => include_str!("../../tests/fixtures/popup.html"),
         "/attack" => include_str!("../../tests/fixtures/attack.html"),
         "/pest" => include_str!("../../tests/fixtures/pest.html"),
+        "/shop" => include_str!("../../tests/fixtures/shop.html"),
+        "/words" => include_str!("../../tests/fixtures/words.html"),
         "/unsaved" => include_str!("../../tests/fixtures/unsaved.html"),
         "/file" => return file(stream, query),
         "/slow" => {

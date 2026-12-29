@@ -10,7 +10,7 @@ use objc2::{MainThreadMarker, msg_send, rc::Retained, sel};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow};
 use objc2_web_kit::WKWebView;
 
-use crate::{questions, site};
+use crate::{field, questions, site};
 
 // As long as browsers let a page act on a click.
 const FRESH: Duration = Duration::from_secs(5);
@@ -103,6 +103,11 @@ pub fn forget(site: u32) {
     PRESSES.with_borrow_mut(|presses| presses.0.remove(&site));
 }
 
+/// A shortcut that a menu took wasn't meant for the page.
+pub fn forget_all() {
+    PRESSES.with_borrow_mut(|presses| presses.0.clear());
+}
+
 /// Watches input natively, because a page can fake its own events but not these.
 pub fn watch() {
     let handler = RcBlock::new(|event: NonNull<NSEvent>| {
@@ -143,6 +148,7 @@ fn seen(event: &NSEvent, mtm: MainThreadMarker) -> bool {
             && !event.isARepeat()
         {
             press(site, (command && RETURN.contains(&code)).then_some(place));
+            field::pressed_elsewhere();
         }
         return false;
     }
@@ -159,6 +165,7 @@ fn seen(event: &NSEvent, mtm: MainThreadMarker) -> bool {
     if let Some((site, _)) = site::owner(&view) {
         let middle = event.r#type() == NSEventType::OtherMouseDown;
         press(site, (command || middle).then_some(place));
+        field::pressed_elsewhere();
     } else if let Some((_, webview)) = focused {
         keep_focus(&window, &webview);
     }

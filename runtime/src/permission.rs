@@ -13,11 +13,20 @@ type Waiting = Vec<Box<dyn FnOnce(bool)>>;
 
 enum Verdict {
     Asking(Waiting),
-    Given(bool),
+    Given { yes: bool, to: u32 },
 }
 
 thread_local! {
     static VERDICTS: RefCell<HashMap<String, Verdict>> = RefCell::default();
+}
+
+/// Lets a page that was refused ask again.
+pub fn start_over(site: u32) {
+    VERDICTS.with_borrow_mut(|all| {
+        all.retain(
+            |_, verdict| !matches!(verdict, Verdict::Given { yes: false, to } if *to == site),
+        );
+    });
 }
 
 /// Lets a page have one download for each click or key press. For more it needs a yes, which is
@@ -29,7 +38,7 @@ pub fn ask(site: u32, host: Option<String>, decide: impl FnOnce(bool) + 'static)
     let key = host.clone().unwrap_or_else(|| format!("#{site}"));
     let mut decide: Option<Box<dyn FnOnce(bool)>> = Some(Box::new(decide));
     let given = VERDICTS.with_borrow_mut(|all| match all.get_mut(&key) {
-        Some(Verdict::Given(yes)) => Some(*yes),
+        Some(Verdict::Given { yes, .. }) => Some(*yes),
         Some(Verdict::Asking(waiting)) if waiting.len() >= LIMIT => Some(false),
         Some(Verdict::Asking(waiting)) => {
             waiting.extend(decide.take());
@@ -61,7 +70,7 @@ pub fn ask(site: u32, host: Option<String>, decide: impl FnOnce(bool) + 'static)
         let asked = VERDICTS.with_borrow_mut(|all| {
             let asked = all.remove(&key);
             if answer.button.is_some() {
-                all.insert(key, Verdict::Given(yes));
+                all.insert(key, Verdict::Given { yes, to: site });
             }
             asked
         });
@@ -71,4 +80,24 @@ pub fn ask(site: u32, host: Option<String>, decide: impl FnOnce(bool) + 'static)
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reload_forgets_a_no_but_keeps_a_yes() {
+        let given = |yes, to| Verdict::Given { yes, to };
+        VERDICTS.with_borrow_mut(|all| {
+            all.insert("no.com".into(), given(false, 1));
+            all.insert("yes.com".into(), given(true, 1));
+            all.insert("elsewhere.com".into(), given(false, 2));
+        });
+        start_over(1);
+        VERDICTS.with_borrow(|all| {
+            assert!(!all.contains_key("no.com"));
+            assert!(all.contains_key("yes.com") && all.contains_key("elsewhere.com"));
+        });
+    }
 }

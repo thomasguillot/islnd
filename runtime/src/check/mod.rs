@@ -7,7 +7,10 @@ mod downloads;
 mod driver;
 mod page;
 mod popups;
+mod restart;
 mod server;
+mod shortcuts;
+mod signing_in;
 mod tabs;
 
 use std::{env, fs, io::Write, path::PathBuf, sync::Mutex, thread};
@@ -27,7 +30,7 @@ fn log_file() -> Option<PathBuf> {
     env::var_os("ISLND_CHECK").map(PathBuf::from)
 }
 
-fn on() -> bool {
+pub fn on() -> bool {
     log_file().is_some()
 }
 
@@ -81,12 +84,18 @@ pub fn adapt_window(app: &mut App, config: WindowConfig) -> WindowConfig {
         return config;
     }
     app.set_activation_policy(ActivationPolicy::Accessory);
+    let config = WindowConfig {
+        focus: false,
+        ..config
+    };
+    if config.x.is_some() {
+        return config;
+    }
     WindowConfig {
         width: 640.0,
         height: 440.0,
         x: Some(20.0),
         y: Some(60.0),
-        focus: false,
         ..config
     }
 }
@@ -105,8 +114,10 @@ pub fn start(app: &App) {
     let driver = Driver::new(app.handle());
     thread::spawn(move || {
         let run = std::panic::AssertUnwindSafe(|| {
-            driver.wait("the first page", || driver.title().starts_with("Home"));
             let wanted = env::var("ISLND_CHECK_ONLY").unwrap_or("page".into());
+            driver.wait("the first page", || {
+                wanted.starts_with("restored") || driver.title().starts_with("Home")
+            });
             for part in wanted.split(',') {
                 log(&format!("== {part}"));
                 match part {
@@ -117,7 +128,12 @@ pub fn start(app: &App) {
                     "plain_http" => driver.plain_http(),
                     "windows" => driver.windows(),
                     "popups" => driver.small_windows(),
-                    "goodbye" => driver.goodbye(),
+                    "shortcuts" => driver.shortcuts(),
+                    "signing_in" => driver.signing_in(),
+                    "settings" => driver.settings(),
+                    "hiding" => driver.hiding(),
+                    "quitting" => driver.quitting(),
+                    "restored" => driver.restored(),
                     "dialogs" => driver.dialogs(),
                     "downloads" => driver.downloads(),
                     _ => panic!("no check called {part}"),

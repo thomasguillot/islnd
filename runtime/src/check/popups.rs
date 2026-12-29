@@ -16,24 +16,6 @@ impl Driver {
         self.without_opener();
     }
 
-    /// Closes the main window with a pop-up open and a download on its way. The app must then quit by itself.
-    pub fn goodbye(&self) {
-        self.open("/tabs");
-        self.click(&self.site, "sized");
-        self.wait("a pop-up is open", || self.popups().len() == 1);
-        self.click(&self.site, "save");
-        self.wait("a download is on its way", || {
-            js(
-                &self.toolbar,
-                "document.getElementById('download-status').textContent",
-            )
-            .starts_with("Downloading")
-        });
-        self.main(|window| window.performClose(None));
-        sleep(Duration::from_secs(3));
-        check("the app quits with its main window", false, "still here");
-    }
-
     fn without_opener(&self) {
         let opener = self.open_tab();
         opener.open("/tabs");

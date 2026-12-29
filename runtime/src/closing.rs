@@ -1,52 +1,103 @@
+use std::time::Instant;
+
 use islnd_core::Closed;
-use objc2::{msg_send, runtime::NSObjectProtocol, sel};
 use objc2_app_kit::NSView;
 
 use crate::{
-    input, questions,
+    input,
+    later::later,
+    leaving::{Goal, Next, Stage},
+    private, questions, quit, session,
     site::{change, change_site, read, read_site, show_active, top_row, view},
+    unsaved,
 };
 
-/// Closes a tab or pop-up, unless its page wants to ask first.
+// The page usually closes first.
+const CLOSED_BY: f64 = 1.0;
+
+/// Closes a tab or pop-up, unless its page wants to ask first. The last tab stays.
 pub fn request(id: u32) {
     let last = read(|sites| {
         let tab = sites.tabs.all().iter().any(|tab| tab.id == id);
         Some(tab && sites.tabs.all().len() == 1)
     });
-    let Some(view) = view(id) else { return };
-    if last == Some(true) {
-        return;
+    if last != Some(true) && !ask(id, Goal::Close) {
+        close(id);
     }
-    change_site(id, |site| site.closing = true);
-    // Not public, but the only way to run the page's own check before it goes.
-    if view.respondsToSelector(sel!(_tryClose)) {
-        let now: bool = unsafe { msg_send![&view, _tryClose] };
-        if !now {
-            return;
+}
+
+/// Has a page say whether it can go. Says whether to wait for its answer.
+pub fn ask(id: u32, goal: Goal) -> bool {
+    let Some(view) = view(id) else { return false };
+    change_site(id, |site| site.stage = Stage::Asking(goal, Instant::now()));
+    let waits = match private::try_close(&view) {
+        Some(now) => !now,
+        None => {
+            unsaved::ask(id, &view);
+            true
         }
+    };
+    if !waits {
+        change_site(id, |site| site.stage = Stage::Stayed(Instant::now()));
     }
-    close(id);
+    waits
 }
 
-pub fn is_closing(id: u32) -> bool {
-    read_site(id, |site| site.closing) == Some(true)
+pub fn is_asked(id: u32) -> bool {
+    read_site(id, |site| site.stage.goal().is_some()) == Some(true)
 }
 
-pub fn keep_open(id: u32) {
-    change_site(id, |site| site.closing = false);
+/// What the person chose when a page asked.
+pub fn answered(id: u32, leave: bool) {
+    let goal = change_site(id, |site| {
+        let goal = site.stage.goal();
+        site.stage.answer(leave, Instant::now());
+        goal
+    });
+    match goal.flatten() {
+        Some(_) if leave => later(CLOSED_BY, move || {
+            let next = change_site(id, |site| site.stage.waited(Instant::now()));
+            follow(id, next);
+        }),
+        Some(Goal::Quit) => quit::cancel(),
+        _ => {}
+    }
+}
+
+/// The web engine says that a page closed.
+pub fn closed(id: u32) {
+    let has_question = questions::waiting(id);
+    let now = Instant::now();
+    if !has_question && read_site(id, |site| site.stage.is_overdue(now)) == Some(true) {
+        eprintln!("a page didn't answer, so it closes without being asked");
+    }
+    let next = change_site(id, |site| site.stage.closed(has_question, now));
+    follow(id, next);
+}
+
+fn follow(id: u32, next: Option<Next>) {
+    match next {
+        Some(Next::Go(Goal::Close)) => close(id),
+        Some(Next::Go(Goal::Quit)) => quit::agreed(id),
+        _ => {}
+    }
 }
 
 /// Closes a tab or pop-up now. The last tab stays.
 pub fn close(id: u32) {
     let Some(site) = change(|sites| {
-        let index = sites.open.iter().position(|site| site.id == id)?;
-        if sites.open[index].popup.is_none() && sites.tabs.close(id) == Closed::LastOne {
-            sites.open[index].closing = false;
+        let index = sites.open.iter().position(|site| site.id == id);
+        let popup = index.is_some_and(|index| sites.open[index].popup.is_some());
+        if !popup && sites.tabs.close(id) == Closed::LastOne {
             return None;
         }
-        Some(sites.open.remove(index))
+        Some(index.map(|index| sites.open.remove(index)))
     }) else {
         return;
+    };
+    // A tab that was never shown has no page yet.
+    let Some(site) = site else {
+        return show_active(false);
     };
     let on_top_row = top_row().is_some_and(|row| {
         let responder = row.window().and_then(|window| window.firstResponder());
@@ -66,6 +117,8 @@ pub fn close(id: u32) {
     if let Err(e) = closed {
         eprintln!("can't close: {e}");
     }
+    quit::agreed(id);
+    session::note();
 }
 
 /// Closes a window that only opened to start a download.

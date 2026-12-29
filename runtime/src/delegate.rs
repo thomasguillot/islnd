@@ -28,7 +28,7 @@ use crate::{
     dialogs::{self, Patience, Turn},
     downloads, failure,
     later::later,
-    links, new_window, permission, questions, row,
+    links, new_window, permission, private, questions, row,
     shell::{LinkAction, can_download, classify},
 };
 
@@ -67,6 +67,7 @@ define_class!(
     impl SiteDelegate {
         #[unsafe(method(respondsToSelector:))]
         fn responds(&self, selector: Sel) -> bool {
+            private::asked_for(selector);
             let own: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
             own || self.wry(selector).is_some()
         }
@@ -218,7 +219,7 @@ define_class!(
             let before = self.ivars().crashed_at.replace(Some(Instant::now()));
             if before.is_none_or(|at| at.elapsed() >= CRASHED_AGAIN) {
                 unsafe { webview.reload() };
-            } else if let Some(url) = unsafe { webview.URL() } {
+            } else if let Some(url) = links::page(webview).as_ref().and_then(links::native) {
                 failure::show_instead(webview, &url, failure::stopped_page);
             }
         }
@@ -249,10 +250,7 @@ define_class!(
         #[unsafe(method(webViewDidClose:))]
         fn closed(&self, _webview: &WKWebView) {
             let id = self.ivars().id;
-            // The web engine gives a slow page up, even while its question is on screen.
-            if !(closing::is_closing(id) && questions::waiting(id)) {
-                later(0.0, move || closing::close(id));
-            }
+            later(0.0, move || closing::closed(id));
         }
 
         #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]

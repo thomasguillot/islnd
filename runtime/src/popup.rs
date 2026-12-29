@@ -1,6 +1,6 @@
 use objc2::{MainThreadMarker, rc::Retained};
-use objc2_app_kit::{NSScreen, NSWindow, NSWindowStyleMask};
-use objc2_foundation::{NSRect, NSSize};
+use objc2_app_kit::{NSWindow, NSWindowStyleMask};
+use objc2_foundation::NSSize;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 use tauri::{AppHandle, Url, Window, WindowEvent, window::WindowBuilder};
 
@@ -9,7 +9,8 @@ use crate::{
     geometry::{self, Rect},
     later::later,
     opening::{self, Source},
-    site::{change, read},
+    screens,
+    site::change,
 };
 
 const LIMIT: usize = 5;
@@ -75,7 +76,6 @@ fn make_window(app: &AppHandle, id: u32, frame: Rect) -> tauri::Result<Window> {
     Ok(window)
 }
 
-// Counted from the top left of the first screen, as pages do. AppKit counts from its bottom.
 fn place(
     parent: &NSWindow,
     size: (Option<f64>, Option<f64>),
@@ -83,31 +83,11 @@ fn place(
 ) -> Option<Rect> {
     const TITLE_BAR: f64 = 28.0;
     let mtm = MainThreadMarker::from(parent);
-    let first = NSScreen::screens(mtm).firstObject()?;
-    let height = first.frame().size.height;
-    let screen = parent.screen().unwrap_or(first).visibleFrame();
-    let flip = |frame: NSRect| Rect {
-        x: frame.origin.x,
-        y: height - frame.origin.y - frame.size.height,
-        width: frame.size.width,
-        height: frame.size.height,
+    let mut screen = match parent.screen() {
+        Some(screen) => screens::from_top(screen.visibleFrame(), mtm),
+        None => *screens::usable(mtm).first()?,
     };
-    let mut screen = flip(screen);
     screen.height -= TITLE_BAR;
-    Some(geometry::popup_frame(
-        size,
-        position,
-        flip(parent.frame()),
-        screen,
-    ))
-}
-
-pub fn close_all() {
-    let popups = read(|sites| {
-        let popups = sites.open.iter().filter(|site| site.popup.is_some());
-        Some(popups.map(|site| site.id).collect::<Vec<_>>())
-    });
-    for id in popups.unwrap_or_default() {
-        closing::close(id);
-    }
+    let parent = screens::from_top(parent.frame(), mtm);
+    Some(geometry::popup_frame(size, position, parent, screen))
 }

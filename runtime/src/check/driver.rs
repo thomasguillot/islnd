@@ -19,6 +19,7 @@ use objc2_app_kit::{
     NSApplication, NSButton, NSEvent, NSEventModifierFlags, NSEventType, NSOpenPanel, NSTextField,
     NSView, NSWindow,
 };
+use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags};
 use objc2_foundation::{NSArray, NSPoint, NSProcessInfo, NSString, NSURL};
 use objc2_web_kit::WKWebView;
 use tauri::{AppHandle, Manager, Webview, Window};
@@ -48,7 +49,9 @@ impl Driver {
             app: app.clone(),
             window: app.get_window("main").unwrap(),
             toolbar: app.get_webview("toolbar").unwrap(),
-            site: app.get_webview("site-1").unwrap(),
+            site: app
+                .get_webview(&format!("site-{}", site::active_id().unwrap()))
+                .unwrap(),
             top: TOOLBAR_HEIGHT,
         }
     }
@@ -314,18 +317,40 @@ impl Driver {
     }
 
     pub fn key(&self, text: &str, code: u16, command: bool) {
+        let flags = if command {
+            NSEventModifierFlags::Command
+        } else {
+            NSEventModifierFlags::empty()
+        };
         // A menu item or a sheet that just changed takes a moment to accept keys.
         sleep(Duration::from_millis(500));
+        self.send_key(text, code, flags);
+    }
+
+    /// A shortcut with Shift or Control, as the keyboard itself would make it. An event made by
+    /// hand matches no such menu item.
+    pub fn shortcut(&self, code: u16, flags: NSEventModifierFlags) {
+        sleep(Duration::from_millis(500));
+        self.main(move |_| {
+            let event = CGEvent::new_keyboard_event(None, code, true).unwrap();
+            CGEvent::set_flags(Some(&event), CGEventFlags(flags.0 as u64));
+            let event = NSEvent::eventWithCGEvent(&event).unwrap();
+            let app = NSApplication::sharedApplication(main_thread());
+            app.mainMenu().unwrap().performKeyEquivalent(&event);
+        });
+        sleep(Duration::from_millis(80));
+    }
+
+    pub fn quick_key(&self, text: &str) {
+        self.send_key(text, 0, NSEventModifierFlags::empty());
+    }
+
+    fn send_key(&self, text: &str, code: u16, flags: NSEventModifierFlags) {
         let text = text.to_owned();
         self.main(move |window| {
             let sheet = window.attachedSheet();
             let window = sheet.as_deref().unwrap_or(window);
             let text = NSString::from_str(&text);
-            let flags = if command {
-                NSEventModifierFlags::Command
-            } else {
-                NSEventModifierFlags::empty()
-            };
             for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
                 let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
                     kind,
@@ -433,7 +458,6 @@ impl Driver {
     /// A click with the middle button, which only CGEvent can set. Nothing is posted: the event
     /// goes straight to this app.
     pub fn middle_click(&self, id: &str) {
-        use objc2_core_graphics::{CGEvent, CGEventField};
         let (x, y) = spot(&self.site, &format!("document.getElementById('{id}')"));
         let top = self.top;
         for kind in [NSEventType::OtherMouseDown, NSEventType::OtherMouseUp] {

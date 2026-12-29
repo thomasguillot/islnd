@@ -2,6 +2,8 @@ pub const TOOLBAR_HEIGHT: f64 = 44.0;
 const STRIP_HEIGHT: f64 = 28.0;
 const POPUP: (f64, f64) = (520.0, 640.0);
 const POPUP_MIN: (f64, f64) = (320.0, 240.0);
+/// The smallest main window.
+pub const WINDOW_MIN: (f64, f64) = (640.0, 320.0);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
@@ -45,31 +47,61 @@ pub fn popup_frame(
     parent: Rect,
     screen: Rect,
 ) -> Rect {
+    let known = |value: Option<f64>| value.filter(|value| value.is_finite());
     let fit = |wanted: Option<f64>, usual: f64, least: f64, most: f64| {
-        let wanted = wanted.filter(|value| value.is_finite() && *value > 0.0);
+        let wanted = known(wanted).filter(|value| *value > 0.0);
         wanted.unwrap_or(usual).max(least).min(most)
     };
     let width = fit(size.0, POPUP.0, POPUP_MIN.0, screen.width);
     let height = fit(size.1, POPUP.1, POPUP_MIN.1, screen.height);
-    let place = |wanted: Option<f64>, center: f64, start: f64, room: f64| {
-        let wanted = wanted.filter(|value| value.is_finite()).unwrap_or(center);
-        wanted.min(start + room).max(start)
-    };
+    let center = (
+        parent.x + (parent.width - width) / 2.0,
+        parent.y + (parent.height - height) / 2.0,
+    );
     Rect {
-        x: place(
-            position.0,
-            parent.x + (parent.width - width) / 2.0,
-            screen.x,
-            screen.width - width,
-        ),
-        y: place(
-            position.1,
-            parent.y + (parent.height - height) / 2.0,
-            screen.y,
-            screen.height - height,
-        ),
+        x: known(position.0).unwrap_or(center.0),
+        y: known(position.1).unwrap_or(center.1),
         width,
         height,
+    }
+    .inside(screen)
+}
+
+/// Where the main window comes back: on the screen that shows most of it, whole and not too
+/// small. The first screen stands in for one that is gone.
+pub fn restored_frame(saved: Rect, screens: &[Rect]) -> Option<Rect> {
+    let first = *screens.first()?;
+    let screen = screens.iter().fold(first, |best, screen| {
+        if saved.overlap(*screen) > saved.overlap(best) {
+            *screen
+        } else {
+            best
+        }
+    });
+    let sized = Rect {
+        width: saved.width.max(WINDOW_MIN.0).min(screen.width),
+        height: saved.height.max(WINDOW_MIN.1).min(screen.height),
+        ..saved
+    };
+    Some(sized.inside(screen))
+}
+
+impl Rect {
+    fn inside(self, screen: Self) -> Self {
+        let place = |at: f64, start: f64, room: f64| at.min(start + room).max(start);
+        Self {
+            x: place(self.x, screen.x, screen.width - self.width),
+            y: place(self.y, screen.y, screen.height - self.height),
+            ..self
+        }
+    }
+
+    fn overlap(self, other: Self) -> f64 {
+        let shared = |a: f64, a_size: f64, b: f64, b_size: f64| {
+            ((a + a_size).min(b + b_size) - a.max(b)).max(0.0)
+        };
+        shared(self.x, self.width, other.x, other.width)
+            * shared(self.y, self.height, other.y, other.height)
     }
 }
 
@@ -133,5 +165,46 @@ mod tests {
             assert!(frame.x + frame.width <= SCREEN.x + SCREEN.width, "{wild}");
             assert!(frame.y + frame.height <= SCREEN.y + SCREEN.height, "{wild}");
         }
+    }
+
+    const SECOND: Rect = Rect {
+        x: 1440.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1080.0,
+    };
+
+    fn at(x: f64, y: f64, width: f64, height: f64) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_window_returns_to_where_it_was() {
+        for frame in [
+            at(100.0, 80.0, 900.0, 600.0),
+            at(1500.0, 5.0, 1800.0, 1000.0),
+        ] {
+            assert_eq!(restored_frame(frame, &[SCREEN, SECOND]), Some(frame));
+        }
+    }
+
+    #[test]
+    fn a_window_from_a_lost_screen_moves_to_the_first() {
+        let frame = at(1500.0, 100.0, 1800.0, 1000.0);
+        assert_eq!(restored_frame(frame, &[SCREEN]), Some(SCREEN));
+        let small = restored_frame(at(-3000.0, 9000.0, 800.0, 500.0), &[SCREEN]);
+        assert_eq!(small, Some(at(0.0, 380.0, 800.0, 500.0)));
+    }
+
+    #[test]
+    fn a_window_is_never_restored_too_small() {
+        let frame = restored_frame(at(10.0, 40.0, 200.0, 200.0), &[SCREEN]).unwrap();
+        assert_eq!((frame.width, frame.height), WINDOW_MIN);
+        assert_eq!(restored_frame(frame, &[]), None);
     }
 }

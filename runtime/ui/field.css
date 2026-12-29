@@ -1,0 +1,54 @@
+#field {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 640px;
+}
+
+#entry {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-12);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+#entry::placeholder {
+  color: var(--sub);
+  opacity: 1;
+}
+
+#entry:focus {
+  border-color: transparent;
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+#note {
+  flex: none;
+  padding: 0 var(--space-8);
+  color: var(--sub);
+  font-size: var(--small);
+  white-space: nowrap;
+}
+
+#note:empty {
+  padding: 0;
+}
+
+#entry[aria-invalid="true"] + #note {
+  color: var(--bad);
+}
+
+.typing :is(#title, #tabs, [data-command="new_tab"]) {
+  display: none;
+}

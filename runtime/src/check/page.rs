@@ -308,7 +308,7 @@ impl Driver {
         }
     }
 
-    fn geometry(&self, name: &str, top: f64) {
+    pub fn geometry(&self, name: &str, top: f64) {
         let frames = [&self.toolbar, &self.site].map(|view| {
             let (send, receive) = channel();
             view.with_webview(move |platform| {

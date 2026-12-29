@@ -1,5 +1,5 @@
 /// Every command the top row may call, for build.rs, the permissions and the checks.
-pub const COMMANDS: [&str; 9] = [
+pub const COMMANDS: [&str; 12] = [
     "back",
     "forward",
     "reload",
@@ -9,4 +9,7 @@ pub const COMMANDS: [&str; 9] = [
     "close_tab",
     "show_download",
     "open_in_browser",
+    "open_address",
+    "find",
+    "close_field",
 ];

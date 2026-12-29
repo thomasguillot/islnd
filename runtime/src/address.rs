@@ -1,3 +1,4 @@
+use islnd_core::parse_address;
 use serde::Serialize;
 use tauri::Url;
 
@@ -24,6 +25,19 @@ pub fn shown(url: Option<&Url>, home: &Url) -> Option<Shown> {
         host: readable_host(host),
         secure,
     })
+}
+
+/// The address someone typed, by the same rules as an app's own, but plain http may go anywhere.
+pub fn typed(text: &str) -> Option<Url> {
+    let text = text.trim();
+    let plain = text
+        .get(..7)
+        .filter(|start| start.eq_ignore_ascii_case("http://"));
+    if plain.is_none() {
+        return parse_address(text).ok();
+    }
+    parse_address(&format!("https://{}", &text[7..])).ok()?;
+    Url::parse(text).ok()
 }
 
 /// Names a small window. A page has no say in it.
@@ -220,6 +234,48 @@ mod tests {
             let ascii = url.host_str().unwrap();
             assert!(ascii.contains("xn--"), "{lookalike}");
             assert_eq!(readable_host(ascii), ascii);
+        }
+    }
+
+    #[test]
+    fn a_typed_address_may_leave_out_the_scheme_or_be_plain_http() {
+        for (text, url) in [
+            ("ramp.com", "https://ramp.com/"),
+            (" https://ramp.com/a?b=c d ", "https://ramp.com/a?b=c%20d"),
+            ("HTTP://Example.com:443/a", "http://example.com:443/a"),
+            ("http://192.168.1.10/", "http://192.168.1.10/"),
+            ("localhost:3000", "https://localhost:3000/"),
+            ("http://shop.test", "http://shop.test/"),
+        ] {
+            assert_eq!(
+                typed(text).map(String::from).as_deref(),
+                Some(url),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn anything_else_typed_is_refused() {
+        for text in [
+            "",
+            "http://",
+            "quarterly report",
+            "what is islnd?",
+            "example",
+            "http://example",
+            "1234",
+            "http://1234",
+            "file:///etc/hosts",
+            "javascript:alert(1)",
+            "tauri://localhost",
+            "about:blank",
+            "mailto:a@example.com",
+            "https://me:secret@example.com",
+            "http://me@example.com",
+            "\u{e9}\u{e9}\u{e9}\u{e9}",
+        ] {
+            assert_eq!(typed(text), None, "{text}");
         }
     }
 

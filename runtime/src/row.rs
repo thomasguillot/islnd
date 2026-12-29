@@ -2,13 +2,12 @@
 
 use objc2_foundation::NSString;
 use serde::Serialize;
-use tauri::Url;
 
 use crate::{
     address::{self, Shown},
     downloads::{self, Line},
-    links,
-    site::{Site, Sites, change, read_site},
+    links, session,
+    site::{self, Site, Sites, change, read_site},
 };
 
 const TITLE_LIMIT: usize = 200;
@@ -17,6 +16,7 @@ const TITLE_LIMIT: usize = 200;
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub tabs: Vec<Tab>,
+    pub can_open_tabs: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub loading: bool,
@@ -32,13 +32,21 @@ pub struct Tab {
     pub active: bool,
 }
 
-pub fn render_script(row: &Row) -> String {
-    let json = serde_json::to_string(row)
-        .expect("a row is always valid JSON")
+/// Calls a function of the top row.
+pub fn run(function: &str, value: &impl Serialize) {
+    if let Some(row) = site::top_row() {
+        let script = NSString::from_str(&call(function, value));
+        unsafe { row.evaluateJavaScript_completionHandler(&script, None) };
+    }
+}
+
+fn call(function: &str, value: &impl Serialize) -> String {
+    let json = serde_json::to_string(value)
+        .expect("what the row gets is always valid JSON")
         .replace('<', "\\u003c")
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
-    format!("render({json})")
+    format!("{function}({json})")
 }
 
 pub fn tab_title(page: &str, host: Option<&str>, app: &str) -> String {
@@ -67,11 +75,11 @@ pub fn changed(id: u32) {
 pub fn push_row() {
     let row = change(|sites| {
         sites.note_pages();
-        Some((sites.top_row.clone()?, sites.row()?))
+        sites.row()
     });
-    if let Some((top_row, row)) = row {
-        let script = NSString::from_str(&render_script(&row));
-        unsafe { top_row.evaluateJavaScript_completionHandler(&script, None) };
+    if let Some(row) = row {
+        run("render", &row);
+        session::note();
     }
 }
 
@@ -79,14 +87,14 @@ impl Sites {
     fn note_pages(&mut self) {
         for site in self.open.iter().filter(|site| site.popup.is_none()) {
             let webview = &site.attached.webview;
-            let url = links::page(webview);
+            // Until its page arrives, a tab keeps the name it has.
+            let Some(url) = links::page(webview) else {
+                continue;
+            };
             let title = unsafe { webview.title() }.map(|title| title.to_string());
-            let host = url.as_ref().and_then(Url::host_str);
-            let title = tab_title(&title.unwrap_or_default(), host, &self.name);
+            let title = tab_title(&title.unwrap_or_default(), url.host_str(), &self.name);
             self.tabs.set_title(site.id, title);
-            if let Some(url) = url {
-                self.tabs.set_url(site.id, url);
-            }
+            self.tabs.set_url(site.id, url);
         }
     }
 
@@ -110,6 +118,7 @@ impl Sites {
         });
         Some(Row {
             tabs: tabs.collect(),
+            can_open_tabs: self.tabs_on,
             can_go_back: unsafe { webview.canGoBack() },
             can_go_forward: unsafe { webview.canGoForward() },
             loading: unsafe { webview.isLoading() },
@@ -132,6 +141,7 @@ mod tests {
                 title: "</script>\"); evil(\"\u{2028}\\".into(),
                 active: true,
             }],
+            can_open_tabs: true,
             can_go_back: true,
             can_go_forward: false,
             loading: false,
@@ -142,7 +152,7 @@ mod tests {
             }),
             download: None,
         };
-        let script = render_script(&row);
+        let script = call("render", &row);
         assert!(!script.contains(['<', '\u{2028}']));
         let json = script
             .strip_prefix("render(")

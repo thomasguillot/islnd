@@ -6,16 +6,12 @@ use objc2_foundation::NSString;
 use objc2_web_kit::WKFrameInfo;
 
 use crate::{
-    closing,
-    later::later,
-    links,
+    closing, links,
     questions::{self, Question},
-    site,
+    site, window,
 };
 
 const PATIENCE: u32 = 3;
-// The page usually closes first.
-const CLOSED_BY: f64 = 1.0;
 
 /// How often a page asked without the person doing anything in it.
 #[derive(Default)]
@@ -123,25 +119,26 @@ pub fn prompt(
 }
 
 pub fn leave(site: u32, frame: &WKFrameInfo, done: &DynBlock<dyn Fn(Bool)>) {
-    if closing::is_closing(site) {
-        site::show(site);
+    let done = done.copy();
+    leave_page(site, asker(Some(frame)), move |leave| {
+        done.call((Bool::new(leave),));
+    });
+}
+
+pub fn leave_page(site: u32, asker: String, done: impl FnOnce(bool) + 'static) {
+    if closing::is_asked(site) {
+        window::bring_forward(site);
     }
     let question = Question {
         title: "Leave this page?".to_owned(),
-        text: format!("{} may not have saved your changes.", asker(Some(frame))),
+        text: format!("{asker} may not have saved your changes."),
         buttons: ["Stay", "Leave"],
         ..Question::default()
     };
-    let done = done.copy();
     questions::ask(site, question, move |answer| {
         let leave = answer.button != Some(0);
-        if !leave {
-            closing::keep_open(site);
-        }
-        done.call((Bool::new(leave),));
-        if closing::is_closing(site) {
-            later(CLOSED_BY, move || closing::close(site));
-        }
+        done(leave);
+        closing::answered(site, leave);
     });
 }
 

@@ -8,10 +8,14 @@ use tauri::{
 
 use crate::{
     delegate::Attached,
-    geometry::{self, Rect},
+    field,
+    geometry::Rect,
+    leaving::Stage,
     row::push_row,
+    session,
     shell::safari_user_agent,
     site::{Site, change, common, native, read, show, view},
+    window, zoom,
 };
 
 /// What a new web view starts with. One made for a page keeps its link to that page, and the
@@ -21,9 +25,25 @@ pub enum Source<'a> {
     Page(&'a Url, Retained<WKWebViewConfiguration>),
 }
 
+/// A new tab for the person, with a field to go elsewhere.
 pub fn open_home() {
-    if let Some(home) = read(|sites| Some(sites.home.clone())) {
-        open_tab(Source::Address(&home), false);
+    let home = read(|sites| sites.tabs_on.then(|| sites.home.clone()));
+    if home.is_some_and(|home| open_tab(Source::Address(&home), false).is_some()) {
+        field::offer_address();
+    }
+}
+
+/// Makes the web view of a restored tab.
+pub fn load(id: u32) {
+    let found = read(|sites| {
+        let tab = sites.tabs.all().iter().find(|tab| tab.id == id)?;
+        Some((sites.app.get_window("main")?, tab.url.clone()))
+    });
+    let (Some((window, url)), Some(area)) = (found, window::tab_area()) else {
+        return;
+    };
+    if let Err(e) = build(&window, id, None, Source::Address(&url), area) {
+        eprintln!("can't load a tab: {e}");
     }
 }
 
@@ -31,7 +51,7 @@ pub fn open_tab(source: Source, background: bool) -> Option<(u32, Retained<WKWeb
     let (Source::Address(url) | Source::Page(url, _)) = &source;
     let url = (*url).clone();
     let window = read(|sites| sites.app.get_window("main"))?;
-    let area = tab_area(&window).ok()?;
+    let area = window::tab_area()?;
     let before = read(|sites| Some(sites.tabs.active().id))?;
     let id = change(|sites| Some(sites.tabs.open(url, !background)))?;
     match build(&window, id, None, source, area) {
@@ -39,6 +59,7 @@ pub fn open_tab(source: Source, background: bool) -> Option<(u32, Retained<WKWeb
             if background {
                 webview.setHidden(true);
                 push_row();
+                session::note();
             } else {
                 show(id);
             }
@@ -53,14 +74,6 @@ pub fn open_tab(source: Source, background: bool) -> Option<(u32, Retained<WKWeb
             None
         }
     }
-}
-
-pub fn tab_area(window: &Window) -> tauri::Result<Rect> {
-    let size = window
-        .inner_size()?
-        .to_logical::<f64>(window.scale_factor()?);
-    let toolbar = read(|sites| Some(sites.toolbar)).unwrap_or(true);
-    Ok(geometry::layout(size.width, size.height, toolbar).site)
 }
 
 pub fn build(
@@ -81,7 +94,7 @@ pub fn build(
         .on_permission_request(|_, _| PermissionResponse::Default)
         // Tauri's own handler would keep dropped files from the page.
         .disable_drag_drop_handler()
-        .focused(id == 1);
+        .focused(false);
     if let Some(configuration) = configuration {
         builder = builder.with_webview_configuration(configuration);
     }
@@ -99,13 +112,14 @@ pub fn build(
         );
         let preferences = unsafe { webview.configuration().preferences() };
         unsafe { preferences.setJavaScriptCanOpenWindowsAutomatically(false) };
+        unsafe { webview.setPageZoom(zoom::now()) };
         let mtm = MainThreadMarker::from(&*webview);
         let attached = Attached::new(webview, id, empty, mtm);
         change(|sites| {
             sites.open.push(Site {
                 id,
                 popup,
-                closing: false,
+                stage: Stage::Open,
                 attached,
                 webview: child,
             });

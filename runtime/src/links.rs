@@ -1,13 +1,14 @@
-use objc2::{msg_send, rc::Retained, runtime::NSObjectProtocol, sel};
+use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::NSURL;
-use objc2_web_kit::{WKFrameInfo, WKNavigationAction, WKWebView};
+use objc2_foundation::{NSString, NSURL, NSURLRequest};
+use objc2_web_kit::{WKContentWorld, WKFrameInfo, WKNavigationAction, WKWebView};
 use tauri::Url;
 
 use crate::{
     address::readable_host,
     dialogs::asker,
     input::{self, Use},
+    private,
     questions::{self, Question},
     shell::{LinkAction, classify},
 };
@@ -19,13 +20,45 @@ pub fn parse(url: &NSURL) -> Option<Url> {
 /// The address of the page on screen. WKWebView's own `URL` already names the next page while it
 /// loads, so a page could borrow the name of a site that never answers.
 pub fn page(webview: &WKWebView) -> Option<Url> {
-    let url: Option<Retained<NSURL>> = if webview.respondsToSelector(sel!(_committedURL)) {
-        unsafe { msg_send![webview, _committedURL] }
-    } else {
+    let url = private::committed_url(webview).unwrap_or_else(|| {
         let item = unsafe { webview.backForwardList().currentItem() };
         item.map(|item| unsafe { item.URL() })
-    };
+    });
     parse(&*url?)
+}
+
+/// Loads an address as if the person had typed it.
+pub fn load(webview: &WKWebView, url: &Url) {
+    if let Some(url) = native(url) {
+        unsafe { webview.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+    }
+}
+
+pub fn native(url: &Url) -> Option<Retained<NSURL>> {
+    NSURL::URLWithString(&NSString::from_str(url.as_str()))
+}
+
+pub fn is_on_web(webview: &WKWebView) -> bool {
+    page(webview).is_some_and(|url| classify(&url) == LinkAction::Web)
+}
+
+pub fn open_in_browser(webview: &WKWebView) {
+    let page = page(webview).filter(|url| classify(url) == LinkAction::Web);
+    if let Some(url) = page.as_ref().and_then(native) {
+        open(&url);
+    }
+}
+
+/// Runs a script of ours that the page can't see or change. Without a frame, in the page itself.
+pub fn run_in_frame(webview: &WKWebView, frame: Option<&WKFrameInfo>, script: &str) {
+    let script = NSString::from_str(script);
+    let mtm = MainThreadMarker::from(webview);
+    unsafe {
+        let world = WKContentWorld::worldWithName(&NSString::from_str("islnd"), mtm);
+        webview.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &script, frame, &world, None,
+        );
+    }
 }
 
 pub fn is_web(url: &NSURL) -> bool {

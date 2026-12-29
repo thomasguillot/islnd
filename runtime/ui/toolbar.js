@@ -95,7 +95,7 @@ const renderTabs = (list) => {
   for (const tab of allTabs()) tab.tabIndex = tab === (focused ?? chosen) ? 0 : -1;
   if (hadFocus && !focused) {
     if (many) focusTab(chosen);
-    else button("new_tab").focus();
+    else button("home").focus();
   } else if (previous !== String(active.id) || count !== list.length) {
     showChosen();
   }
@@ -141,6 +141,7 @@ window.render = (state) => {
   tabs.ariaBusy = String(state.loading);
   byId("line").hidden = !state.loading;
   byId("line").style.setProperty("--progress", state.progress);
+  button("new_tab").hidden = !state.canOpenTabs;
   renderTabs(state.tabs);
   renderSite(state.site);
   latestDownload = state.download;

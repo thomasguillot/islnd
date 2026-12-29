@@ -1,8 +1,7 @@
-use objc2::{MainThreadMarker, Message, rc::Retained};
+use objc2::{Message, rc::Retained};
 use objc2_foundation::{NSNumber, NSString};
 use objc2_web_kit::{
-    WKContentWorld, WKNavigationAction, WKNavigationType, WKWebView, WKWebViewConfiguration,
-    WKWindowFeatures,
+    WKNavigationAction, WKNavigationType, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 use tauri::Url;
 
@@ -12,6 +11,7 @@ use crate::{
     opening::{self, Source},
     popup,
     shell::{NewWindow, new_window},
+    site,
 };
 
 /// Gives a page the window it asked for, if a click or key press allows one.
@@ -26,7 +26,7 @@ pub fn open(
     let number = |number: Option<Retained<NSNumber>>| number.map(|number| number.doubleValue());
     let size = unsafe { (number(features.width()), number(features.height())) };
     let position = unsafe { (number(features.x()), number(features.y())) };
-    let kind = new_window(&url, size.0.is_some() || size.1.is_some());
+    let mut kind = new_window(&url, size.0.is_some() || size.1.is_some());
     if let NewWindow::External(url) = &kind {
         links::ask(id, action, url.scheme());
     }
@@ -34,6 +34,14 @@ pub fn open(
         return None;
     }
     let background = input::take(id, Use::Window)?;
+    if kind == NewWindow::Tab && !site::tab_count().0 {
+        if !sends_data(action) {
+            follow_here(webview, action, &url);
+            return None;
+        }
+        // A form's data can't be sent again from here, but a window of its own gets it.
+        kind = NewWindow::Popup;
+    }
     let configuration = configuration.retain();
     let (new, view) = if kind == NewWindow::Popup {
         popup::open(webview, &url, configuration, size, position)?
@@ -49,31 +57,51 @@ pub fn open(
 pub fn open_as_tab(id: u32, webview: &WKWebView, action: &WKNavigationAction, url: &Url) -> bool {
     let followed = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
     let stays = unsafe { action.targetFrame() }.is_some();
-    if !followed || !stays || !input::wants_tab(id) {
+    if !followed || !stays || !site::tab_count().0 || !input::wants_tab(id) {
         return false;
     }
-    let request = unsafe { action.request() };
-    let referrer = request.valueForHTTPHeaderField(&NSString::from_str("Referer"));
-    let features = if referrer.is_some() {
+    let features = if has_referrer(action) {
         "noopener"
     } else {
         "noreferrer"
     };
-    let address = serde_json::to_string(url.as_str()).expect("text is always valid JSON");
-    let script = NSString::from_str(&format!(
-        "window.open({address}, \"_blank\", \"{features}\")"
-    ));
-    let mtm = MainThreadMarker::from(webview);
-    unsafe {
-        let world = WKContentWorld::worldWithName(&NSString::from_str("islnd"), mtm);
-        webview.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-            &script,
-            action.sourceFrame().as_deref(),
-            &world,
-            None,
-        );
-    }
+    let address = quoted(url);
+    let script = format!("window.open({address}, \"_blank\", \"{features}\")");
+    let frame = unsafe { action.sourceFrame() };
+    links::run_in_frame(webview, frame.as_deref(), &script);
     true
+}
+
+/// Loads a link meant for a new tab in the same web view, for an app without tabs. The frame it
+/// came from follows it, so the request looks as it would have, and Back returns.
+fn follow_here(webview: &WKWebView, action: &WKNavigationAction, url: &Url) {
+    let rel = if has_referrer(action) {
+        ""
+    } else {
+        "noreferrer"
+    };
+    let address = quoted(url);
+    let script = format!(
+        "Object.assign(document.createElement(\"a\"),\
+         {{href:{address},target:\"_top\",rel:\"{rel}\"}}).click()"
+    );
+    let frame = unsafe { action.sourceFrame() };
+    links::run_in_frame(webview, frame.as_deref(), &script);
+}
+
+fn has_referrer(action: &WKNavigationAction) -> bool {
+    let request = unsafe { action.request() };
+    let referrer = request.valueForHTTPHeaderField(&NSString::from_str("Referer"));
+    referrer.is_some()
+}
+
+fn sends_data(action: &WKNavigationAction) -> bool {
+    let method = unsafe { action.request() }.HTTPMethod();
+    method.is_some_and(|method| method.to_string() != "GET")
+}
+
+fn quoted(url: &Url) -> String {
+    serde_json::to_string(url.as_str()).expect("text is always valid JSON")
 }
 
 // window.open() without an address asks for an empty page.
