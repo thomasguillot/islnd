@@ -212,11 +212,45 @@ fn an_address_or_switch_change_only_saves_even_while_running() {
     let before = snapshot(&s.paths.apps);
     record.url = "https://docs.google.com/".parse().unwrap();
     record.toolbar = false;
+    record.tabs = false;
     record.notifications = true;
     record.unread_count = true;
     assert_eq!(s.update(&record, &Fake(true)).unwrap(), app);
     assert_eq!(s.stored(&record), record);
     assert_eq!(snapshot(&s.paths.apps), before);
+}
+
+#[test]
+fn each_app_keeps_its_own_choice_of_tabs() {
+    let mut s = setup();
+    let mut mail = record("Work Gmail");
+    mail.tabs = false;
+    let docs = record("Docs");
+    let mail_app = s.create(&mail).unwrap();
+    s.create(&docs).unwrap();
+    let both = |s: &Setup| (s.stored(&mail).tabs, s.stored(&docs).tabs);
+    assert_eq!(both(&s), (false, true));
+
+    // Turning them on and off again only saves, even while the apps are open.
+    let before = snapshot(&s.paths.apps);
+    for tabs in [true, false] {
+        let mut changed = mail.clone();
+        changed.tabs = tabs;
+        s.update(&changed, &Fake(true)).unwrap();
+        assert_eq!(both(&s), (tabs, true));
+    }
+    assert_eq!(snapshot(&s.paths.apps), before);
+
+    let mut renamed = mail.clone();
+    renamed.name = "Mail".into();
+    assert_ne!(s.update(&renamed, &Fake(false)).unwrap(), mail_app);
+    assert_eq!(both(&s), (false, true));
+
+    s.template.version = "2.0.0".into();
+    for record in [&mail, &docs] {
+        assert_eq!(s.refresh(record, &Fake(false)).unwrap(), Refreshed::Updated);
+    }
+    assert_eq!(both(&s), (false, true));
 }
 
 #[test]

@@ -9,10 +9,12 @@ pub const BUNDLE_PREFIX: &str = "com.thomasguillot.islnd.site.";
 
 const ID_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 const ID_LENGTH: usize = 8;
-const NAME_LIMIT: usize = 64;
+/// In characters.
+pub const NAME_LIMIT: usize = 64;
 // A file name holds 255 bytes, and the app's also needs ".app".
-const NAME_BYTE_LIMIT: usize = 240;
+pub const NAME_BYTE_LIMIT: usize = 240;
 const SCHEMA: u32 = 1;
+const DESIGN_LIMIT: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -82,8 +84,13 @@ pub struct AppRecord {
     pub name: String,
     pub url: Url,
     pub icon: IconSource,
+    /// How a custom icon was made, so that it can be edited again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_design: Option<serde_json::Value>,
     #[serde(default = "shown")]
     pub toolbar: bool,
+    #[serde(default = "shown")]
+    pub tabs: bool,
     #[serde(default)]
     pub notifications: bool,
     #[serde(default)]
@@ -102,12 +109,25 @@ impl AppRecord {
             name: parse_name(name)?,
             url,
             icon,
+            icon_design: None,
             toolbar: shown(),
+            tabs: shown(),
             notifications: false,
             unread_count: false,
         };
         record.validate()?;
         Ok(record)
+    }
+
+    pub(crate) fn without_unused_design(&self) -> Self {
+        let mut record = self.clone();
+        // A null design would be read back as none.
+        if matches!(record.icon, IconSource::Preset(_))
+            || record.icon_design == Some(serde_json::Value::Null)
+        {
+            record.icon_design = None;
+        }
+        record
     }
 
     pub(crate) fn validate(&self) -> Result<(), Error> {
@@ -122,6 +142,16 @@ impl AppRecord {
             return Err(Error::InvalidAddress(without_credentials(
                 self.url.as_str(),
             )));
+        }
+        if let Some(design) = &self.icon_design {
+            let text = design.to_string();
+            if text.len() > DESIGN_LIMIT {
+                return Err(Error::DesignTooLarge);
+            }
+            // Reading stops at a certain depth. The brackets stand for the record around it.
+            if serde_json::from_str::<serde_json::Value>(&format!("[{text}]")).is_err() {
+                return Err(Error::UnreadableDesign);
+            }
         }
         match &self.icon {
             IconSource::Preset(slug) if presets().iter().all(|p| p.slug != slug) => {

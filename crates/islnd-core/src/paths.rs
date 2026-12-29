@@ -35,7 +35,7 @@ impl Paths {
     }
 }
 
-fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     env::home_dir().expect("no home folder")
 }
 

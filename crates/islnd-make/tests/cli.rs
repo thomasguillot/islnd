@@ -118,6 +118,67 @@ fn creates_from_an_address_and_an_icon_file() {
     );
 }
 
+fn saved_tabs(s: &Setup, name: &str) -> bool {
+    let records = fs::read_dir(s.root.join("data/apps")).unwrap();
+    let records = records.map(|entry| fs::read(entry.unwrap().path()).unwrap());
+    let record = records
+        .map(|json| serde_json::from_slice::<serde_json::Value>(&json).unwrap())
+        .find(|record| record["name"] == name)
+        .unwrap();
+    record["tabs"].as_bool().unwrap()
+}
+
+#[test]
+fn an_app_can_be_created_without_tabs() {
+    let s = setup();
+    fs::write(s.root.join("mine.icns"), ICON).unwrap();
+    for args in [
+        &["create", "--preset", "gmail", "--no-tabs", "--name", "Mail"][..],
+        &["create", "--preset", "gmail", "--name", "Other"],
+        &[
+            "create",
+            "--url",
+            "example.com",
+            "--name",
+            "Example",
+            "--icon",
+            "mine.icns",
+            "--no-tabs",
+        ],
+    ] {
+        let ran = s.run(args);
+        assert_eq!(ran.code, Some(0), "{}", ran.err);
+    }
+    assert!(!saved_tabs(&s, "Mail"));
+    assert!(saved_tabs(&s, "Other"));
+    assert!(!saved_tabs(&s, "Example"));
+    assert_eq!(s.run(&["refresh"]).code, Some(0));
+    assert!(!saved_tabs(&s, "Mail"));
+}
+
+#[test]
+fn no_tabs_belongs_to_create_and_is_given_once() {
+    let s = setup();
+    for args in [
+        &["list", "--no-tabs"][..],
+        &["refresh", "--no-tabs"],
+        &[
+            "create",
+            "--preset",
+            "gmail",
+            "--name",
+            "Mail",
+            "--no-tabs",
+            "--no-tabs",
+        ],
+    ] {
+        let ran = s.run(args);
+        assert_eq!(ran.code, Some(2), "{args:?}");
+        assert!(ran.err.contains("[--no-tabs]"), "{}", ran.err);
+    }
+    assert_eq!(s.records(), 0);
+}
+
 #[test]
 fn list_says_when_an_app_is_not_installed() {
     let s = setup();

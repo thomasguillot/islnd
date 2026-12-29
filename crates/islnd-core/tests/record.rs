@@ -197,6 +197,7 @@ fn new_records_have_default_switches() {
     assert_eq!(record.name, "Mail");
     assert_eq!(record.url, url);
     assert!(record.toolbar);
+    assert!(record.tabs);
     assert!(!record.notifications);
     assert!(!record.unread_count);
     assert!(AppRecord::new("a/b", url, IconSource::Preset("gmail".into())).is_err());

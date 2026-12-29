@@ -32,6 +32,7 @@ fn a_saved_record_loads_back_equal() {
     let mut saved = record("Mail");
     saved.icon = IconSource::Custom;
     saved.toolbar = false;
+    saved.tabs = false;
     saved.notifications = true;
     saved.unread_count = true;
     store.save(&saved).unwrap();
@@ -107,6 +108,7 @@ fn unknown_fields_are_ignored_and_switches_take_defaults() {
     .unwrap();
     let loaded = store.load(&AppId::parse("abcd2345").unwrap()).unwrap();
     assert!(loaded.toolbar);
+    assert!(loaded.tabs);
     assert!(!loaded.notifications);
     assert!(!loaded.unread_count);
     assert_eq!(loaded.icon, IconSource::Preset("gmail".into()));
@@ -218,4 +220,62 @@ fn every_record_is_returned_with_how_it_loaded() {
         }
     }
     assert_eq!(store.list(), [good]);
+}
+
+#[test]
+fn a_record_without_an_icon_design_still_loads() {
+    let (dir, store) = setup();
+    let saved = record("Mail");
+    store.save(&saved).unwrap();
+    let file = dir
+        .path()
+        .join(format!("data/apps/{}.json", saved.id.as_str()));
+    assert!(!fs::read_to_string(file).unwrap().contains("icon_design"));
+    assert_eq!(store.load(&saved.id).unwrap().icon_design, None);
+}
+
+#[test]
+fn a_custom_icon_keeps_its_design_up_to_4_kb() {
+    let (_dir, store) = setup();
+    let mut saved = record("Mail");
+    saved.icon = IconSource::Custom;
+    // With its quotes, this is exactly 4096 bytes.
+    saved.icon_design = Some("a".repeat(4094).into());
+    store.save(&saved).unwrap();
+    assert_eq!(store.load(&saved.id).unwrap(), saved);
+
+    let mut larger = saved.clone();
+    larger.icon_design = Some("a".repeat(4095).into());
+    assert!(matches!(store.save(&larger), Err(Error::DesignTooLarge)));
+    assert_eq!(store.load(&saved.id).unwrap(), saved);
+}
+
+#[test]
+fn a_preset_icon_has_no_design() {
+    let (_dir, store) = setup();
+    let mut saved = record("Mail");
+    saved.icon_design = Some("a".repeat(5000).into());
+    store.save(&saved).unwrap();
+    assert_eq!(store.load(&saved.id).unwrap().icon_design, None);
+}
+
+#[test]
+fn a_design_that_could_not_be_read_back_is_refused() {
+    let (_dir, store) = setup();
+    let mut saved = record("Mail");
+    saved.icon = IconSource::Custom;
+    let nested =
+        |depth| (0..depth).fold(serde_json::json!(1), |inner, _| serde_json::json!([inner]));
+    saved.icon_design = Some(nested(100));
+    store.save(&saved).unwrap();
+    assert_eq!(store.load(&saved.id).unwrap(), saved);
+
+    let mut deep = saved.clone();
+    deep.icon_design = Some(nested(127));
+    assert!(matches!(store.save(&deep), Err(Error::UnreadableDesign)));
+    assert_eq!(store.load(&saved.id).unwrap(), saved);
+
+    saved.icon_design = Some(serde_json::Value::Null);
+    store.save(&saved).unwrap();
+    assert_eq!(store.load(&saved.id).unwrap().icon_design, None);
 }

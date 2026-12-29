@@ -13,8 +13,8 @@ use islnd_core::{
 };
 
 const USAGE: &str = "Usage:
-  islnd-make create --preset <preset> --name <name>
-  islnd-make create --url <address> --name <name> --icon <file.icns>
+  islnd-make create --preset <preset> --name <name> [--no-tabs]
+  islnd-make create --url <address> --name <name> --icon <file.icns> [--no-tabs]
   islnd-make list
   islnd-make refresh";
 
@@ -22,11 +22,13 @@ enum Command {
     CreatePreset {
         preset: String,
         name: String,
+        tabs: bool,
     },
     CreateCustom {
         url: String,
         name: String,
         icon: PathBuf,
+        tabs: bool,
     },
     List,
     Refresh,
@@ -50,8 +52,13 @@ fn parse(args: impl Iterator<Item = OsString>) -> Option<Command> {
     let mut args = args.map(|arg| arg.into_string().ok());
     let command = args.next()??;
     let (mut preset, mut url, mut name, mut icon) = (None, None, None, None);
+    let mut tabs = true;
     while let Some(flag) = args.next() {
         let slot = match flag?.as_str() {
+            "--no-tabs" if command == "create" && tabs => {
+                tabs = false;
+                continue;
+            }
             "--preset" => &mut preset,
             "--url" => &mut url,
             "--name" => &mut name,
@@ -64,12 +71,13 @@ fn parse(args: impl Iterator<Item = OsString>) -> Option<Command> {
     }
     match (command.as_str(), preset, url, name, icon) {
         ("create", Some(preset), None, Some(name), None) => {
-            Some(Command::CreatePreset { preset, name })
+            Some(Command::CreatePreset { preset, name, tabs })
         }
         ("create", None, Some(url), Some(name), Some(icon)) => Some(Command::CreateCustom {
             url,
             name,
             icon: icon.into(),
+            tabs,
         }),
         ("list", None, None, None, None) => Some(Command::List),
         ("refresh", None, None, None, None) => Some(Command::Refresh),
@@ -80,17 +88,22 @@ fn parse(args: impl Iterator<Item = OsString>) -> Option<Command> {
 fn run(command: Command) -> Result<ExitCode, String> {
     let paths = paths()?;
     match command {
-        Command::CreatePreset { preset, name } => {
+        Command::CreatePreset { preset, name, tabs } => {
             let preset = presets()
                 .iter()
                 .find(|p| p.slug == preset)
                 .ok_or_else(|| format!("There's no preset called {preset}."))?;
             let icon = IconSource::Preset(preset.slug.to_owned());
-            add(&name, preset.url, icon, &paths)
+            add(&name, preset.url, icon, tabs, &paths)
         }
-        Command::CreateCustom { url, name, icon } => {
+        Command::CreateCustom {
+            url,
+            name,
+            icon,
+            tabs,
+        } => {
             let icon = path::absolute(icon).map_err(text)?;
-            add(&name, &url, IconSource::File(icon), &paths)
+            add(&name, &url, IconSource::File(icon), tabs, &paths)
         }
         Command::List => {
             let store = Store::new(&paths);
@@ -108,9 +121,16 @@ fn run(command: Command) -> Result<ExitCode, String> {
     }
 }
 
-fn add(name: &str, url: &str, icon: IconSource, paths: &Paths) -> Result<ExitCode, String> {
+fn add(
+    name: &str,
+    url: &str,
+    icon: IconSource,
+    tabs: bool,
+    paths: &Paths,
+) -> Result<ExitCode, String> {
     let url = parse_address(url).map_err(text)?;
-    let record = AppRecord::new(name, url, icon).map_err(text)?;
+    let mut record = AppRecord::new(name, url, icon).map_err(text)?;
+    record.tabs = tabs;
     let (app, _) = create(&record, &template()?, paths).map_err(text)?;
     say(&app.display().to_string());
     Ok(ExitCode::SUCCESS)

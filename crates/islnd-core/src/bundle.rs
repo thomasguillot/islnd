@@ -120,7 +120,7 @@ pub(crate) fn install_over(
 }
 
 pub fn find_installed(record: &AppRecord, paths: &Paths) -> Option<PathBuf> {
-    original(record, paths).map(|(app, _)| app)
+    original(&record.id, Some(&record.name), paths).map(|(app, _)| app)
 }
 
 pub fn installed_version(app: &Path) -> Option<String> {
@@ -170,7 +170,11 @@ pub(crate) fn icon_file(
 }
 
 pub(crate) fn app_path(record: &AppRecord, paths: &Paths) -> PathBuf {
-    paths.apps.join(format!("{}.app", record.name))
+    named(&record.name, paths)
+}
+
+fn named(name: &str, paths: &Paths) -> PathBuf {
+    paths.apps.join(format!("{name}.app"))
 }
 
 fn exists(path: &Path) -> io::Result<bool> {
@@ -179,6 +183,13 @@ fn exists(path: &Path) -> io::Result<bool> {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
     }
+}
+
+pub(crate) fn bundle_id_of(app: &Path) -> Option<String> {
+    info(app)?
+        .get("CFBundleIdentifier")?
+        .as_string()
+        .map(str::to_owned)
 }
 
 // Symlinks are not followed, so a bundle can't borrow the identity of one stored elsewhere.
@@ -201,27 +212,25 @@ fn inode(path: &Path) -> io::Result<u64> {
 }
 
 fn has_bundle_id(app: &Path, id: &AppId) -> bool {
-    info(app).is_some_and(|info| {
-        info.get("CFBundleIdentifier").and_then(Value::as_string) == Some(&id.bundle_id())
-    })
+    bundle_id_of(app) == Some(id.bundle_id())
 }
 
-fn is_bundle(app: &Path, ino: u64, id: &AppId) -> bool {
+pub(crate) fn is_bundle(app: &Path, ino: u64, id: &AppId) -> bool {
     inode(app).is_ok_and(|found| found == ino) && has_bundle_id(app, id)
 }
 
-fn list_file(id: &AppId, paths: &Paths) -> PathBuf {
+pub(crate) fn list_file(id: &AppId, paths: &Paths) -> PathBuf {
     paths.data.join(format!("installed/{}.json", id.as_str()))
 }
 
-fn listed(id: &AppId, paths: &Paths) -> Vec<u64> {
+pub(crate) fn listed(id: &AppId, paths: &Paths) -> Vec<u64> {
     fs::read(list_file(id, paths))
         .ok()
         .and_then(|json| serde_json::from_slice(&json).ok())
         .unwrap_or_default()
 }
 
-fn list(id: &AppId, paths: &Paths, inodes: &[u64]) -> Result<(), Error> {
+pub(crate) fn list(id: &AppId, paths: &Paths, inodes: &[u64]) -> Result<(), Error> {
     let json = serde_json::to_vec(inodes).map_err(|e| Error::Format(e.to_string()))?;
     Ok(write_atomically(&list_file(id, paths), &json)?)
 }
@@ -244,10 +253,10 @@ fn bundles(apps_dir: &Path, device: u64, id: &AppId) -> Vec<(PathBuf, u64)> {
 // The bundle install put in place, under whatever name it has now. The last listed wins.
 // A restore or migration changes file numbers, so a lone bundle at the record's own name
 // is adopted.
-fn original(record: &AppRecord, paths: &Paths) -> Option<(PathBuf, u64)> {
+pub(crate) fn original(id: &AppId, name: Option<&str>, paths: &Paths) -> Option<(PathBuf, u64)> {
     let device = fs::metadata(&paths.apps).ok()?.dev();
-    let mut found = bundles(&paths.apps, device, &record.id);
-    let listed = listed(&record.id, paths);
+    let mut found = bundles(&paths.apps, device, id);
+    let listed = listed(id, paths);
     let best = found
         .iter()
         .enumerate()
@@ -263,7 +272,7 @@ fn original(record: &AppRecord, paths: &Paths) -> Option<(PathBuf, u64)> {
         return None;
     }
     // Looking the name up compares it the way the disk does.
-    let named = inode(&app_path(record, paths)).ok()?;
+    let named = inode(&named(name?, paths)).ok()?;
     found.pop().filter(|(_, ino)| *ino == named)
 }
 
@@ -277,17 +286,38 @@ fn discard(staging: &Path) {
     let _ = fs::remove_dir(staging);
 }
 
-fn remove_leftovers(id: &AppId, apps_dir: &Path) {
-    let prefix = staging_prefix(id);
-    let Ok(entries) = fs::read_dir(apps_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let ours = entry.file_name().to_string_lossy().starts_with(&prefix)
-            && entry.file_type().is_ok_and(|kind| kind.is_dir());
-        if ours {
-            discard(&entry.path());
+// What an earlier change couldn't remove: the bundles with this ID, and those that can't be told.
+pub(crate) fn old_versions(id: &AppId, apps_dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut ours, mut unknown) = (Vec::new(), Vec::new());
+    for out in staging_folders(id, apps_dir).map(|staging| staging.join(OUT)) {
+        if !exists(&out).unwrap_or(true) {
+            continue;
         }
+        match bundle_id_of(&out) {
+            Some(found) if found == id.bundle_id() => ours.push(out),
+            Some(_) => {}
+            None => unknown.push(out),
+        }
+    }
+    (ours, unknown)
+}
+
+fn staging_folders(id: &AppId, apps_dir: &Path) -> impl Iterator<Item = PathBuf> {
+    let prefix = staging_prefix(id);
+    fs::read_dir(apps_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(move |entry| {
+            entry.file_name().to_string_lossy().starts_with(&prefix)
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        })
+        .map(|entry| entry.path())
+}
+
+pub(crate) fn remove_leftovers(id: &AppId, apps_dir: &Path) {
+    for staging in staging_folders(id, apps_dir) {
+        discard(&staging);
     }
 }
 
@@ -398,7 +428,7 @@ fn place(
     rename: impl Fn(&Path, &Path, Rename) -> io::Result<()>,
 ) -> Result<(), Error> {
     let id = &record.id;
-    let original = original(record, paths);
+    let original = original(id, Some(&record.name), paths);
     let taken = exists(target)?;
     if taken
         && !original

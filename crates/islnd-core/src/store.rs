@@ -20,6 +20,7 @@ impl Store {
     }
 
     pub fn save(&self, r: &AppRecord) -> Result<(), Error> {
+        let r = &r.without_unused_design();
         r.validate()?;
         if matches!(r.icon, IconSource::File(_)) {
             return Err(io::Error::new(

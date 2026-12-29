@@ -2,20 +2,27 @@ use std::{io, path::PathBuf};
 
 mod bundle;
 mod downloads;
+mod icns;
 mod lifecycle;
 mod paths;
 mod presets;
 mod record;
+mod remove;
 mod session;
 mod store;
 mod tabs;
 
 pub use bundle::{Template, find_installed, install, installed_version, macos_major};
 pub use downloads::free_name;
+pub use icns::{IconPng, IconSet, pack_icns};
 pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, update};
 pub use paths::Paths;
 pub use presets::{Preset, presets};
-pub use record::{AppId, AppRecord, BUNDLE_PREFIX, IconSource, parse_address, parse_name};
+pub use record::{
+    AppId, AppRecord, BUNDLE_PREFIX, IconSource, NAME_BYTE_LIMIT, NAME_LIMIT, parse_address,
+    parse_name,
+};
+pub use remove::{SiteData, SystemTrash, Trash, clear_data, delete};
 pub use session::{Frame, SessionState};
 pub use store::Store;
 pub use tabs::{Closed, Tab, TabList};
@@ -28,6 +35,16 @@ pub enum Error {
     InvalidAddress(String),
     #[error("This isn't a valid app ID.")]
     InvalidId,
+    #[error("The app itself couldn't be found, so nothing was removed.")]
+    AppNotFound,
+    #[error("The icon design can't be saved, as it couldn't be read again.")]
+    UnreadableDesign,
+    #[error("The icon design is too large to save.")]
+    DesignTooLarge,
+    #[error("This image can't be used in an icon: {0}.")]
+    InvalidIcon(String),
+    #[error("Some of the app's files couldn't be removed: {}", listed(.0))]
+    NotRemovedFiles(Vec<(PathBuf, io::Error)>),
     #[error(
         "There's already an app called {}. Choose another name.",
         .0.file_stem().unwrap_or_default().to_string_lossy()
@@ -71,6 +88,14 @@ pub enum Error {
     Format(String),
     #[error("{name} failed: {output}")]
     Tool { name: String, output: String },
+}
+
+fn listed(left: &[(PathBuf, io::Error)]) -> String {
+    let items: Vec<_> = left
+        .iter()
+        .map(|(path, e)| format!("{} ({e})", path.display()))
+        .collect();
+    items.join(", ")
 }
 
 fn also_left(leftover: &Option<(PathBuf, io::Error)>) -> String {
