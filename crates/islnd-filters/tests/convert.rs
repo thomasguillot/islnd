@@ -23,6 +23,12 @@ fn converted(easylist: &str, easyprivacy: &str, sign_in: &[SignIn]) -> Result<Ve
     convert(&lists, sign_in)
 }
 
+/// The names without the hash at their end.
+fn names(parts: &[Part]) -> Vec<&str> {
+    let name = |part: &'_ Part| part.id.len() - "-1a2b3c4d".len();
+    parts.iter().map(|part| &part.id[..name(part)]).collect()
+}
+
 fn rules(part: &Part) -> Vec<Value> {
     let rules: Vec<Value> = serde_json::from_str(&part.json).unwrap();
     assert_eq!(rules.len(), part.rules);
@@ -106,11 +112,45 @@ fn each_kind_of_rule_becomes_what_webkit_knows() {
 #[test]
 fn a_part_is_named_after_its_list() {
     let parts = converted(LIST, LIST, &[]).unwrap();
-    let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
+    let ids = names(&parts);
     assert_eq!(
         ids,
         ["easylist-202612292214-1-0", "easyprivacy-202612292215-1-0"]
     );
+}
+
+#[test]
+fn a_part_is_renamed_when_its_rules_change_and_only_then() {
+    let many: String = (0..100_000).map(|n| format!("||ad{n}.test^\n")).collect();
+    let privacy = "||t.test^$script,image,ping,font\n||u.test^$popup,script,media\n";
+    let ids = |easylist: &str, easyprivacy: &str| -> Vec<String> {
+        let parts = converted(easylist, easyprivacy, SIGN_IN).unwrap();
+        parts.into_iter().map(|part| part.id).collect()
+    };
+    let changed = |before: &[String], after: &[String]| -> Vec<bool> {
+        before
+            .iter()
+            .zip(after)
+            .map(|(before, after)| before != after)
+            .collect()
+    };
+    let list = format!("{many}||one.test^\n");
+    let before = ids(&list, privacy);
+    assert_eq!(before.len(), 3);
+    for id in &before {
+        let (_, hash) = id.rsplit_once('-').unwrap();
+        assert_eq!(hash.len(), 8);
+        let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        assert!(id.chars().all(allowed), "{id}");
+    }
+    assert_eq!(ids(&list, privacy), before);
+
+    let block = ids(&format!("{many}||two.test^\n"), privacy);
+    assert_eq!(changed(&before, &block), [false, true, false]);
+    let privacy = ids(&list, &format!("{privacy}||v.test^\n"));
+    assert_eq!(changed(&before, &privacy), [false, false, true]);
+    let exception = ids(&format!("{list}@@||fine.test^\n"), "||t.test^");
+    assert_eq!(changed(&before, &exception), [true, true, true]);
 }
 
 #[test]
@@ -123,7 +163,7 @@ fn many_rules_are_cut_into_parts_that_all_end_the_same() {
         &[SignIn::Host("id.test")],
     )
     .unwrap();
-    let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
+    let ids = names(&parts);
     assert_eq!(
         ids,
         [
@@ -153,9 +193,7 @@ fn many_rules_are_cut_into_parts_that_all_end_the_same() {
 #[test]
 fn a_part_never_holds_more_than_webkit_takes() {
     let many: String = (0..100_001).map(|n| format!("||ad{n}.test^\n")).collect();
-    let exceptions: String = (0..50_000)
-        .map(|n| format!("@@||ok{n}.test/a^\n"))
-        .collect();
+    let exceptions: String = (0..50_000).map(|n| format!("@@||ok{n}.test^\n")).collect();
     let parts = converted(&(many + &exceptions), "||tracker.test^", SIGN_IN).unwrap();
     assert!(parts.iter().all(|part| part.rules <= 150_000));
     let blocks = parts
@@ -317,6 +355,13 @@ fn a_rule_that_would_block_nearly_everything_is_left_out() {
         "|https://$domain=~a.test",
         "*$domain=com",
         "*$script,domain=a.*",
+        "|wss://",
+        "|ws://",
+        "wss:",
+        "|blob:",
+        "|data:",
+        "data:image",
+        "|ftp://",
     ] {
         assert_eq!(blocks(list), [] as [Value; 0], "{list}");
     }
@@ -379,9 +424,15 @@ fn odd_lines_are_left_out_without_failing() {
         "\u{feff}||ads.test^",
         "||ads.test/$x$script,domain=a.test",
         "||[::1]^",
+        "||a.test^$to=b.test",
+        "@@||a.test^$to=b.test",
+        "||a.test^$to=com",
+        // The converter panics on this one: it reads the first "domain=", in the address.
+        "||a.test/$domain=xn--\u{e9}$script,domain=a.test",
     ];
+    let nested = format!("##{}.a{}", ":not(".repeat(12_000), ")".repeat(12_000));
     let mut together = LIST.to_owned();
-    for line in odd {
+    for line in odd.into_iter().chain([nested.as_str()]) {
         rules_of(&format!("{LIST}{line}"));
         together += line;
         together += "\n";
@@ -389,6 +440,8 @@ fn odd_lines_are_left_out_without_failing() {
     for rule in rules_of(&together) {
         assert!(rule.to_string().is_ascii());
         assert!(!filter(&rule).contains(char::is_control), "{rule}");
+        let selector = rule["action"]["selector"].as_str().unwrap_or_default();
+        assert!(selector.len() <= 1000);
         for key in ["if-domain", "unless-domain"] {
             for host in rule["trigger"][key].as_array().into_iter().flatten() {
                 let host = host.as_str().unwrap().strip_prefix('*').unwrap();
@@ -401,10 +454,143 @@ fn odd_lines_are_left_out_without_failing() {
 }
 
 #[test]
+fn a_rule_the_converter_panics_on_costs_only_itself() {
+    let panics = "||a.test/$domain=xn--\u{e9}$script,domain=a.test";
+    assert_eq!(
+        rules_of(&format!("{panics}\n||ads.test^")),
+        rules_of("||ads.test^")
+    );
+}
+
+#[test]
+fn a_rule_that_lists_where_requests_go_is_left_out() {
+    for list in [
+        "||a.test^$to=b.test",
+        "||a.test^$to=~b.test",
+        "||a.test^$to=com",
+    ] {
+        assert!(blocks(list).is_empty(), "{list}");
+    }
+}
+
+#[test]
+fn a_block_that_would_answer_with_something_else_still_blocks() {
+    let rules = blocks("||a.test/x.js$redirect=noopjs,script");
+    assert_eq!(rules, blocks("||a.test/x.js$script"));
+    assert_eq!(rules.len(), 1);
+    assert!(blocks("||a.test/x.js$redirect-rule=noopjs,script").is_empty());
+    let usual = of_kind("||ads.test^", "ignore-previous-rules").len();
+    let with = of_kind(
+        "||ads.test^\n@@||ok.test^$redirect=noopjs,script",
+        "ignore-previous-rules",
+    );
+    assert_eq!(with.len(), usual);
+}
+
+#[test]
+fn a_ping_is_blocked_with_what_webkit_calls_other() {
+    let types = |list: &str| {
+        let rules = blocks(list);
+        assert_eq!(rules.len(), 1, "{list}");
+        let types: Vec<String> =
+            serde_json::from_value(rules[0]["trigger"]["resource-type"].clone()).unwrap();
+        types.into_iter().collect::<BTreeSet<_>>()
+    };
+    let set = |names: &[&str]| {
+        names
+            .iter()
+            .map(ToString::to_string)
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(types("||a.test^$ping"), set(&["other"]));
+    assert_eq!(types("||a.test^$beacon"), set(&["other"]));
+    assert_eq!(types("||a.test^$ping,script"), set(&["other", "script"]));
+    assert_eq!(types("||a.test^$ping,font"), set(&["other", "font"]));
+    assert_eq!(types("||a.test^$ping,xmlhttprequest"), set(&["raw"]));
+    assert_eq!(types("*$ping,third-party"), set(&["other"]));
+}
+
+#[test]
+fn repeated_hiding_rules_count_once() {
+    assert_eq!(hides(&"##.a\n##.b\na.test##.a\n".repeat(50)).len(), 3);
+}
+
+#[test]
+fn sites_spared_by_many_rules_are_refused_before_they_fill_the_memory() {
+    let sites: Vec<String> = (0..3_000).map(|n| format!("site{n}.test")).collect();
+    let hides: String = (0..10_000).map(|n| format!("~a{n}.test##.a\n")).collect();
+    let list = format!("{}#@#.a\n{hides}", sites.join(","));
+    let made = converted(LIST, &list, &[]).map(|parts| parts.len());
+    assert_eq!(made, Err(Problem::TooLarge));
+}
+
+#[test]
+fn many_spared_sites_are_looked_up_quickly() {
+    let sites = |name: &str| {
+        (0..100_000)
+            .map(|n| format!("{name}{n}.test"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let list = format!("{}##.a\n{}#@#.a", sites("a"), sites("b"));
+    let started = std::time::Instant::now();
+    assert_eq!(hides(&list).len(), 1);
+    assert!(started.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn a_result_that_is_too_large_is_refused() {
+    let hides = |to: usize| (0..to).map(|n| format!("##.a{n}\n")).collect::<String>();
+    let made = |to| converted(LIST, &hides(to), &[]).map(|parts| parts.len());
+    assert_eq!(made(390_000), Ok(5));
+    assert_eq!(made(400_001), Err(Problem::TooLarge));
+    let long = "a".repeat(900);
+    let long: String = (0..60_000).map(|n| format!("##.b{n}{long}\n")).collect();
+    let made = converted(LIST, &long, &[]).map(|parts| parts.len());
+    assert_eq!(made, Err(Problem::TooLarge));
+}
+
+#[test]
 fn rules_made_to_be_slow_are_left_out() {
     assert!(blocks(&format!("||a.test/{}", "x*".repeat(7))).is_empty());
-    assert!(blocks(&format!("||a.test/{}", "x".repeat(2000))).is_empty());
+    assert_eq!(blocks(&format!("||a.test/{}", "x".repeat(900))).len(), 1);
+    assert!(blocks(&format!("||a.test/{}", "x".repeat(1000))).is_empty());
+    assert!(blocks(&format!("||a.test/{}", "x^".repeat(100))).is_empty());
     assert_eq!(blocks("||a.test/a*b*c*d").len(), 1);
+    assert_eq!(hides(&format!("##.{}", "a".repeat(999))).len(), 1);
+    assert!(hides(&format!("##.{}", "a".repeat(1000))).is_empty());
+}
+
+#[test]
+fn more_rules_for_sites_than_webkit_survives_are_refused() {
+    let hides = |to: usize| {
+        (0..to)
+            .map(|n| format!("a{n}.test##.a\n"))
+            .collect::<String>()
+    };
+    let blocks = |to: usize| {
+        (0..to)
+            .map(|n| format!("||a{n}.test^$domain=b.test\n"))
+            .collect::<String>()
+    };
+    let made = |one: String, two: String| converted(&one, &two, &[]).map(|parts| parts.len());
+    assert_eq!(made(hides(59_000), blocks(1_000)), Ok(2));
+    assert_eq!(made(hides(59_000), blocks(1_001)), Err(Problem::TooLarge));
+}
+
+#[test]
+fn a_list_that_is_slow_to_read_is_refused() {
+    for line in [
+        "/app\n",
+        "||a.test/$domain=xn--\u{e9}$script,domain=a.test\n",
+    ] {
+        let made = |times| {
+            let list = line.repeat(times) + "||ads.test^";
+            converted(LIST, &list, &[]).map(|parts| parts.len())
+        };
+        assert_eq!(made(100), Ok(2), "{line}");
+        assert_eq!(made(20_000), Err(Problem::TooSlow), "{line}");
+    }
 }
 
 #[test]
@@ -412,7 +598,22 @@ fn a_list_made_to_be_slow_is_refused() {
     let wildcards =
         |rules: usize| -> String { (0..rules).map(|n| format!("/a{n}*b*c.js\n")).collect() };
     assert!(converted(LIST, &wildcards(4_900), &[]).is_ok());
-    let made = converted(LIST, &wildcards(5_001), &[]).map(|parts| parts.len());
+    let made = converted(LIST, &wildcards(9_000), &[]).map(|parts| parts.len());
+    assert_eq!(made, Err(Problem::TooSlow));
+    let separators: String = (0..60_000)
+        .map(|n| format!("/a{n}^b^c^d^e^f.js\n"))
+        .collect();
+    let made = converted(LIST, &separators, &[]).map(|parts| parts.len());
+    assert_eq!(made, Err(Problem::TooSlow));
+    let long: String = (0..60_000)
+        .map(|n| format!("/{n}{}\n", "a".repeat(200)))
+        .collect();
+    let made = converted(LIST, &long, &[]).map(|parts| parts.len());
+    assert_eq!(made, Err(Problem::TooSlow));
+    let sites: String = (0..300_000)
+        .map(|n| format!("@@||site{n}.test^$generichide\n"))
+        .collect();
+    let made = converted(LIST, &(sites + "##.a"), &[]).map(|parts| parts.len());
     assert_eq!(made, Err(Problem::TooSlow));
 }
 
