@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12.136 -12.136 124.272 124.272">
+  <defs>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#4883e9"/><stop offset="0.5" stop-color="#2f6fde"/><stop offset="1" stop-color="#1c61d7"/></linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#6fa2f9" stop-opacity="0.6"/><stop offset="0.45" stop-color="#699df5" stop-opacity="0.25"/><stop offset="1" stop-color="#528bee" stop-opacity="0"/></radialGradient>
+    <linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9f0fd" stop-opacity="0.97"/></linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+  <rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+  <path d="M28.57 25.43a4 4 0 0 1 4-4h24.57l14.29 14.28v38.86a4 4 0 0 1-4 4H32.57a4 4 0 0 1-4-4zM39.29 46.43h21.42v7.14H39.29zM39.29 60.71h21.42v7.15H39.29z" fill="url(#paper)" fill-rule="evenodd"/>
+</svg>
