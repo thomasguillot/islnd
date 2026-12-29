@@ -35,6 +35,7 @@ while [ "$out" != / ] && [ "${out%/}" != "$out" ]; do out=${out%/}; done
 
 need cargo "Install it from https://rustup.rs."
 need plutil "It comes with macOS."
+need node "Install it from https://nodejs.org."
 
 case $(basename "$out") in
   . | .. | /) fail "$out can't be replaced. Give the folder by name." ;;
@@ -100,6 +101,8 @@ cp "$runtime" "$stage/new/islnd-runtime"
 chmod 755 "$stage/new/islnd-runtime"
 cp "$root/assets/presets/"*.icns "$stage/new/presets/"
 printf '%s\n' "$version" >"$stage/new/version"
+# Every app made from the template carries these.
+node "$root/scripts/licenses.mjs" "$stage/new/THIRD-PARTY-LICENSES.txt"
 
 if [ -e "$out" ]; then
   mv "$out" "$stage/old"

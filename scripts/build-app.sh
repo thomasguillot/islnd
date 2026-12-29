@@ -96,7 +96,7 @@ trap finish EXIT
 
 app=$stage/new.app
 resources=$app/Contents/Resources
-mkdir -p "$app/Contents/MacOS" "$resources/licenses"
+mkdir -p "$app/Contents/MacOS" "$resources"
 cp "$program" "$app/Contents/MacOS/islnd"
 
 if [ -n "$for_tests" ]; then
@@ -110,7 +110,8 @@ cp "$root/assets/islnd.icns" "$root/assets/islnd-classic.icns" "$resources/"
 icon=islnd
 [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] || icon=islnd-classic
 
-node "$root/scripts/licenses.mjs" "$resources/licenses/THIRD-PARTY-LICENSES.txt"
+node "$root/scripts/licenses.mjs" --about "$resources/About.txt"
+[ -s "$resources/template/THIRD-PARTY-LICENSES.txt" ] || fail "The template has no license texts."
 
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

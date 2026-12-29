@@ -268,18 +268,12 @@ ${[...users].map(([text, by]) => `${line}\n\nUsed by ${by.join(", ")}:\n\n${text
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [out, short] = process.argv.slice(2);
+  const [first, second] = process.argv.slice(2);
+  const [out, text] = first === "--about" ? [second, about] : [first, document];
   if (!out) {
-    console.error("Usage: node licenses.mjs <out> [<short text for About>]");
+    console.error("Usage: node licenses.mjs [--about] <out>");
     process.exit(1);
   }
-  const root = fileURLToPath(new URL("..", import.meta.url));
-  for (const [file, text] of [
-    [out, document],
-    [short, about],
-  ]) {
-    if (!file) continue;
-    mkdirSync(dirname(resolve(file)), { recursive: true });
-    writeFileSync(file, text(root));
-  }
+  mkdirSync(dirname(resolve(out)), { recursive: true });
+  writeFileSync(out, text(fileURLToPath(new URL("..", import.meta.url))));
 }
