@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::{
     address::{self, Shown},
     downloads::{self, Line},
-    links, popup, session,
+    fullscreen, links, popup, session,
     site::{self, Site, Sites, change},
 };
 
@@ -65,6 +65,7 @@ pub fn tab_title(page: &str, host: Option<&str>, app: &str) -> String {
 
 /// Shows what changed in a page: in the title bar of a pop-up, or in the top row.
 pub fn changed(id: u32) {
+    fullscreen::check(id);
     if site::is_popup(id) {
         popup::name(id);
     } else {

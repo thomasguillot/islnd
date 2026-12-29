@@ -4,7 +4,7 @@ use islnd_core::Closed;
 use objc2_app_kit::NSView;
 
 use crate::{
-    input,
+    fullscreen, input,
     later::later,
     leaving::{Goal, Next, Stage},
     private, questions, quit, session,
@@ -106,6 +106,7 @@ pub fn close(id: u32) {
     });
     questions::forget(id);
     input::forget(id);
+    fullscreen::forget(id);
     drop(site.attached);
     let closed = site.webview.close();
     match site.popup {

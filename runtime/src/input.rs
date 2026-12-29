@@ -10,7 +10,7 @@ use objc2::{MainThreadMarker, msg_send, rc::Retained, sel};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow};
 use objc2_web_kit::WKWebView;
 
-use crate::{field, questions, site};
+use crate::{field, fullscreen, questions, site};
 
 // As long as browsers let a page act on a click.
 const FRESH: Duration = Duration::from_secs(5);
@@ -142,7 +142,7 @@ fn seen(event: &NSEvent, mtm: MainThreadMarker) -> bool {
     if event.r#type() == NSEventType::KeyDown {
         let code = event.keyCode();
         if code == ESCAPE {
-            return questions::escape(&window);
+            return questions::escape(&window) || fullscreen::escape(&window);
         }
         if let Some((site, _)) = focused
             && !event.isARepeat()

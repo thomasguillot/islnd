@@ -10,8 +10,8 @@ use tauri::{
 };
 
 use crate::{
-    delegate::Attached, dialogs::Turn, field, input, leaving::Stage, links, opening, permission,
-    questions, row::push_row, session,
+    delegate::Attached, dialogs::Turn, field, fullscreen, input, leaving::Stage, links, opening,
+    permission, questions, row::push_row, session,
 };
 
 // Tabs count up from 1.
@@ -114,13 +114,10 @@ pub fn saved_tabs() -> Option<(Vec<SavedTab>, usize)> {
     })
 }
 
-/// Brings a tab to the front and gives it the keyboard. A restored one loads now.
+/// Brings a tab to the front and gives it the keyboard.
 pub fn show(id: u32) {
     field::close(false);
-    let known = change(|sites| Some(sites.tabs.select(id)));
-    if known == Some(true) && view(id).is_none() {
-        opening::load(id);
-    }
+    change(|sites| Some(sites.tabs.select(id)));
     show_active(true);
     session::note();
 }
@@ -137,7 +134,11 @@ pub fn show_at(index: usize) {
         .for_each(show);
 }
 
+/// Shows the tab that is in front, and loads it if it was restored and not seen yet.
 pub fn show_active(focus: bool) {
+    if let Some(id) = active_id().filter(|id| view(*id).is_none()) {
+        opening::load(id);
+    }
     let Some((active, views)) = read(|sites| {
         let tabs = sites.open.iter().filter(|site| site.popup.is_none());
         let views: Vec<_> = tabs
@@ -147,6 +148,7 @@ pub fn show_active(focus: bool) {
     }) else {
         return;
     };
+    fullscreen::leave_behind(active);
     for (id, view) in &views {
         if view.isHidden() != (*id != active) {
             view.setHidden(*id != active);

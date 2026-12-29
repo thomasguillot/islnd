@@ -11,6 +11,7 @@ mod dialogs;
 mod downloads;
 mod failure;
 mod field;
+mod fullscreen;
 mod geometry;
 mod input;
 mod landing;

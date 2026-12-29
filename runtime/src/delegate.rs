@@ -32,13 +32,14 @@ use crate::{
     shell::{LinkAction, can_download, classify},
 };
 
-const OBSERVED: [&str; 6] = [
+const OBSERVED: [&str; 7] = [
     "title",
     "URL",
     "loading",
     "estimatedProgress",
     "canGoBack",
     "canGoForward",
+    "fullscreenState",
 ];
 const PUSH_DELAY: f64 = 0.05;
 const CRASHED_AGAIN: Duration = Duration::from_secs(60);
