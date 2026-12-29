@@ -45,11 +45,11 @@ fn main() {
     let mtm = MainThreadMarker::new().unwrap();
     NSApplication::sharedApplication(mtm)
         .setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
-    let tests: [(&str, fn()); 9] = [
+    let tests: [(&str, fn()); 10] = [
         ("a compiled list opens again", a_compiled_list_opens_again),
         (
-            "a missing or damaged file gives none",
-            a_missing_or_damaged_file_gives_none,
+            "a missing or cut file gives none",
+            a_missing_or_cut_file_gives_none,
         ),
         (
             "a rule webkit refuses leaves the others alone",
@@ -70,6 +70,10 @@ fn main() {
         ),
         ("signing in is never blocked", signing_in_is_never_blocked),
         ("odd lines don't void a list", odd_lines_dont_void_a_list),
+        (
+            "as many rules for sites as allowed compile",
+            as_many_rules_for_sites_as_allowed_compile,
+        ),
     ];
     for (name, test) in tests {
         test();
@@ -122,7 +126,7 @@ fn a_compiled_list_opens_again() {
     assert!(opened(&inside, "easylist-202612292214-1-0").is_some());
 }
 
-fn a_missing_or_damaged_file_gives_none() {
+fn a_missing_or_cut_file_gives_none() {
     let folder = tempfile::tempdir().unwrap();
     assert!(opened(folder.path(), "ads").is_none());
     assert!(opened(&folder.path().join("nothing"), "ads").is_none());
@@ -189,7 +193,13 @@ fn a_site_can_be_left_out_of_hiding() {
 
 fn a_listed_site_still_opens_itself() {
     let server = Server::new();
-    Page::open(&server, "localhost", "||localhost^");
+    for list in [
+        "||localhost^",
+        "||localhost^$popup,subdocument,~third-party",
+        "||localhost^$all",
+    ] {
+        Page::open(&server, "localhost", list);
+    }
     let opens = |list| {
         let page = Page::open(&server, "127.0.0.1", list);
         let address = format!("http://localhost:{}/", server.port);
@@ -197,6 +207,8 @@ fn a_listed_site_still_opens_itself() {
     };
     assert_eq!(opens("||localhost^"), "true");
     assert_eq!(opens("||localhost^$popup"), "false");
+    assert_eq!(opens("||localhost^$popup,script"), "false");
+    assert_eq!(opens("||localhost^$all"), "false");
 }
 
 fn signing_in_is_never_blocked() {
@@ -225,6 +237,12 @@ fn odd_lines_dont_void_a_list() {
     let page = Page::open(&server, "127.0.0.1", &format!("{odd}\n{LIST}"));
     assert_eq!(server.take_asked(), ["/", "/needed.js", "/own.js"]);
     assert_eq!(page.display(".banner"), "none");
+}
+
+fn as_many_rules_for_sites_as_allowed_compile() {
+    let folder = tempfile::tempdir().unwrap();
+    let list: String = (0..60_000).map(|n| format!("a{n}.test##.a\n")).collect();
+    assert_eq!(compiled(folder.path(), "sites", &rules(&list)), Ok(()));
 }
 
 fn rules(list: &str) -> String {

@@ -33,8 +33,8 @@ pub fn compile(
     }
 }
 
-/// Only on the main thread, which `then` runs on too. A file that is missing or damaged gives
-/// None.
+/// Only on the main thread, which `then` runs on too. A file that is missing or
+/// cut short gives None. WebKit doesn't notice other damage, and pages may then not load.
 pub fn look_up(
     folder: &Path,
     id: &str,
