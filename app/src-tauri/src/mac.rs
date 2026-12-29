@@ -16,13 +16,17 @@ use islnd_core::{
     Error, Running, SystemRunning, SystemTrash, Trash, safari_user_agent, safari_version,
 };
 use islnd_site::{ImageKind, SiteInfo};
-use objc2::MainThreadMarker;
+use objc2::{MainThreadMarker, runtime::AnyObject};
 use objc2_app_kit::{
-    NSApplicationActivationOptions, NSModalResponse, NSModalResponseOK, NSOpenPanel,
-    NSRunningApplication, NSWindow, NSWorkspace, NSWorkspaceApplicationKey,
+    NSAboutPanelOptionCredits, NSApplication, NSApplicationActivationOptions, NSColor, NSFont,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSModalResponse, NSModalResponseOK,
+    NSOpenPanel, NSRunningApplication, NSWindow, NSWorkspace, NSWorkspaceApplicationKey,
     NSWorkspaceDidTerminateApplicationNotification,
 };
-use objc2_foundation::{NSArray, NSNotification, NSString, NSURL, ns_string};
+use objc2_foundation::{
+    NSArray, NSAttributedString, NSDictionary, NSMutableDictionary, NSNotification, NSString,
+    NSURL, ns_string,
+};
 use objc2_uniform_type_identifiers::UTTypeImage;
 use tauri::{AppHandle, Manager};
 use url::Url;
@@ -177,6 +181,32 @@ pub fn remember_place(window: *mut c_void) {
     let name = ns_string!("main");
     window.setFrameUsingName(name);
     window.setFrameAutosaveName(name);
+}
+
+/// The standard panel, which takes the name, version and copyright from the bundle.
+pub fn show_about(credits: Option<&str>) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    let options = NSMutableDictionary::<NSString, AnyObject>::new();
+    if let Some(credits) = credits {
+        // Without a color of its own the text stays black in dark mode.
+        let color = NSColor::labelColor();
+        let font = NSFont::systemFontOfSize(NSFont::smallSystemFontSize());
+        // SAFETY: constants that the framework provides, each with a value of its kind.
+        unsafe {
+            let attributes = NSDictionary::from_slices::<NSString>(
+                &[NSForegroundColorAttributeName, NSFontAttributeName],
+                &[color.as_ref(), font.as_ref()],
+            );
+            let text =
+                NSAttributedString::new_with_attributes(&NSString::from_str(credits), &attributes);
+            options.insert(NSAboutPanelOptionCredits, &text);
+        }
+    }
+    // SAFETY: the only value that may be in it is the text for the credits.
+    unsafe { app.orderFrontStandardAboutPanelWithOptions(&options) };
 }
 
 /// Brings the islnd that is already running to the front.

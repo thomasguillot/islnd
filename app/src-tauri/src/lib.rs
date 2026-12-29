@@ -8,6 +8,7 @@ mod icons;
 mod look_ups;
 mod mac;
 mod maker;
+mod menu;
 mod only_one;
 mod picture;
 mod updates;
@@ -122,6 +123,8 @@ pub fn run() {
         }
     };
     let result = builder(Builder::default())
+        .menu(menu::build)
+        .on_menu_event(menu::choose)
         .setup(move |app| {
             start(app, places)?;
             Ok(())
