@@ -7,3 +7,4 @@ export type { PictureLook } from "./icon/picture-tile";
 export { preparePicture, type PreparedPicture } from "./icon/prepare";
 export { renderIcon, type RenderedIcon } from "./icon/render";
 export { tileSvg, type IconSpec } from "./icon/tile";
+export { presetPicture, presets, type Preset } from "./presets";
