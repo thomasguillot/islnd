@@ -1,10 +1,7 @@
 use std::{
     cell::RefCell,
     path::PathBuf,
-    sync::{
-        atomic::{AtomicPtr, Ordering::SeqCst},
-        mpsc::channel,
-    },
+    sync::{atomic::Ordering::SeqCst, mpsc::channel},
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -12,22 +9,15 @@ use std::{
 use objc2::{
     ClassType, MainThreadMarker, ffi, msg_send,
     rc::{Retained, Weak},
-    runtime::{AnyObject, Imp, Sel},
+    runtime::{AnyClass, AnyObject, Imp, Sel},
     sel,
 };
-use objc2_app_kit::{
-    NSApplication, NSButton, NSEvent, NSEventModifierFlags, NSEventType, NSOpenPanel, NSTextField,
-    NSView, NSWindow,
-};
-use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags};
-use objc2_foundation::{NSArray, NSPoint, NSProcessInfo, NSString, NSURL};
+use objc2_app_kit::{NSApplication, NSButton, NSTextField, NSView, NSWindow};
 use objc2_web_kit::WKWebView;
 use tauri::{AppHandle, Manager, Webview, Window};
 
 use super::{check, server};
-use crate::{geometry::TOOLBAR_HEIGHT, site};
-
-static CHOSEN: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
+use crate::{geometry::TOOLBAR_HEIGHT, site, window};
 
 thread_local! {
     static WATCHED: RefCell<Vec<Weak<WKWebView>>> = const { RefCell::new(Vec::new()) };
@@ -43,8 +33,20 @@ pub struct Driver {
     pub top: f64,
 }
 
+/// Someone else's app is in front during a check, and then no window of ours has the keyboard.
+/// The Edit menu needs one to know what it acts on.
+fn stand_in_as_key_window() {
+    unsafe extern "C-unwind" fn main(_: *const AnyObject, _: Sel) -> *mut NSWindow {
+        let window = window::native().filter(|window| window.attachedSheet().is_none());
+        window.map_or(std::ptr::null_mut(), Retained::autorelease_ptr)
+    }
+    let with = main as *const ();
+    unsafe { replace_method(NSApplication::class(), sel!(keyWindow), with) };
+}
+
 impl Driver {
     pub fn new(app: &AppHandle) -> Self {
+        stand_in_as_key_window();
         Self {
             app: app.clone(),
             window: app.get_window("main").unwrap(),
@@ -79,7 +81,8 @@ impl Driver {
         self.until(|| {
             self.tab_ids().len() == before + 1 && self.front().title().starts_with("Home")
         });
-        sleep(Duration::from_millis(300));
+        self.key("\u{1b}", 53, false);
+        self.until(|| js(&self.toolbar, "field.hidden") == "true");
         self.front()
     }
 
@@ -146,13 +149,14 @@ impl Driver {
         &self,
         act: impl FnOnce(&WKWebView) -> T + Send + 'static,
     ) -> T {
-        let (send, receive) = channel();
-        self.site
-            .with_webview(move |platform| {
-                let _ = send.send(act(&site::native(&platform)));
-            })
+        // Tauri's own way needs a window, which a page has none of on its way to full screen.
+        let id = self
+            .site
+            .label()
+            .trim_start_matches("site-")
+            .parse()
             .unwrap();
-        receive.recv_timeout(Duration::from_secs(10)).unwrap()
+        self.main(move |_| act(&site::view(id).unwrap()))
     }
 
     pub fn process(&self) -> i32 {
@@ -178,14 +182,6 @@ impl Driver {
                 press_button(&view, title);
             }
         });
-    }
-
-    /// Clicks with a modifier key or another button. The event never leaves the app.
-    pub fn click_with(&self, id: &str, kinds: [NSEventType; 2], flags: NSEventModifierFlags) {
-        let (x, y) = spot(&self.site, &format!("document.getElementById('{id}')"));
-        for kind in kinds {
-            self.mouse_with(kind, x, self.top + y, flags);
-        }
     }
 
     pub fn wait(&self, name: &str, done: impl Fn() -> bool) {
@@ -257,151 +253,18 @@ impl Driver {
             }
         })
     }
-
-    pub fn main_focus(&self, view: &Webview) {
-        view.set_focus().unwrap();
-        sleep(Duration::from_millis(150));
-    }
-
-    pub fn focus_site(&self) {
-        self.main_focus(&self.site);
-    }
-
-    pub fn press_command(&self, command: &str) {
-        self.main_focus(&self.toolbar);
-        js(
-            &self.toolbar,
-            &format!("(document.querySelector('[data-command={command}]').focus(),1)"),
-        );
-        self.key(" ", 49, false);
-    }
-
-    pub fn click_command(&self, command: &str) {
-        self.click_at(
-            &self.toolbar,
-            &format!("document.querySelector('[data-command={command}]')"),
-            0.0,
-        );
-    }
-
-    pub fn click(&self, view: &Webview, id: &str) {
-        self.click_at(
-            view,
-            &format!("document.getElementById('{id}')"),
-            if view.label() == "toolbar" {
-                0.0
-            } else {
-                self.top
-            },
-        );
-    }
-
-    pub fn click_at(&self, view: &Webview, element: &str, top: f64) {
-        let (x, y) = spot(view, element);
-        for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
-            self.mouse(kind, x, top + y);
-        }
-    }
-
-    pub fn mouse(&self, kind: NSEventType, x: f64, y: f64) {
-        self.mouse_with(kind, x, y, NSEventModifierFlags::empty());
-    }
-
-    fn mouse_with(&self, kind: NSEventType, x: f64, y: f64, flags: NSEventModifierFlags) {
-        self.main(move |window| {
-            let height = window.contentView().unwrap().bounds().size.height;
-            let event = mouse_event(window, kind, NSPoint::new(x, height - y), flags);
-            NSApplication::sharedApplication(main_thread()).sendEvent(&event);
-        });
-        sleep(Duration::from_millis(60));
-    }
-
-    pub fn key(&self, text: &str, code: u16, command: bool) {
-        let flags = if command {
-            NSEventModifierFlags::Command
-        } else {
-            NSEventModifierFlags::empty()
-        };
-        // A menu item or a sheet that just changed takes a moment to accept keys.
-        sleep(Duration::from_millis(500));
-        self.send_key(text, code, flags);
-    }
-
-    /// A shortcut with Shift or Control, as the keyboard itself would make it. An event made by
-    /// hand matches no such menu item.
-    pub fn shortcut(&self, code: u16, flags: NSEventModifierFlags) {
-        sleep(Duration::from_millis(500));
-        self.main(move |_| {
-            let event = CGEvent::new_keyboard_event(None, code, true).unwrap();
-            CGEvent::set_flags(Some(&event), CGEventFlags(flags.0 as u64));
-            let event = NSEvent::eventWithCGEvent(&event).unwrap();
-            let app = NSApplication::sharedApplication(main_thread());
-            app.mainMenu().unwrap().performKeyEquivalent(&event);
-        });
-        sleep(Duration::from_millis(80));
-    }
-
-    pub fn quick_key(&self, text: &str) {
-        self.send_key(text, 0, NSEventModifierFlags::empty());
-    }
-
-    fn send_key(&self, text: &str, code: u16, flags: NSEventModifierFlags) {
-        let text = text.to_owned();
-        self.main(move |window| {
-            let sheet = window.attachedSheet();
-            let window = sheet.as_deref().unwrap_or(window);
-            let text = NSString::from_str(&text);
-            for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
-                let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
-                    kind,
-                    NSPoint::new(0.0, 0.0),
-                    flags,
-                    NSProcessInfo::processInfo().systemUptime(),
-                    window.windowNumber(),
-                    None,
-                    &text,
-                    &text,
-                    false,
-                    code,
-                )
-                .unwrap();
-                // Through the queue, because a text field looks at the event being handled.
-                NSApplication::sharedApplication(main_thread()).postEvent_atStart(&event, false);
-            }
-        });
-        sleep(Duration::from_millis(80));
-    }
 }
 
-fn spot(view: &Webview, element: &str) -> (f64, f64) {
-    let spot = js(
-        view,
-        &format!(
-            "(()=>{{const r={element}.getBoundingClientRect();return (r.x+24<r.right?r.x+16:r.x+5)+' '+(r.y+12)}})()"
-        ),
-    );
-    let (x, y) = spot.split_once(' ').unwrap();
-    (x.parse().unwrap(), y.parse().unwrap())
-}
-
-fn mouse_event(
-    window: &NSWindow,
-    kind: NSEventType,
-    place: NSPoint,
-    flags: NSEventModifierFlags,
-) -> Retained<NSEvent> {
-    NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-        kind,
-        place,
-        flags,
-        NSProcessInfo::processInfo().systemUptime(),
-        window.windowNumber(),
-        None,
-        0,
-        1,
-        1.0,
-    )
-    .unwrap()
+/// Has every object of a class answer with a function of ours.
+///
+/// # Safety
+/// The function must take and return what the method does.
+pub unsafe fn replace_method(class: &AnyClass, selector: Sel, with: *const ()) {
+    unsafe {
+        let method = ffi::class_getInstanceMethod(class, selector);
+        let with = std::mem::transmute::<*const (), Imp>(with);
+        ffi::method_setImplementation(method.cast_mut(), with);
+    }
 }
 
 pub fn main_thread() -> MainThreadMarker {
@@ -455,71 +318,6 @@ pub fn has_button(view: &NSView, title: &str) -> bool {
 }
 
 impl Driver {
-    /// A click with the middle button, which only CGEvent can set. Nothing is posted: the event
-    /// goes straight to this app.
-    pub fn middle_click(&self, id: &str) {
-        let (x, y) = spot(&self.site, &format!("document.getElementById('{id}')"));
-        let top = self.top;
-        for kind in [NSEventType::OtherMouseDown, NSEventType::OtherMouseUp] {
-            self.main(move |window| {
-                let height = window.contentView().unwrap().bounds().size.height;
-                let event = mouse_event(
-                    window,
-                    kind,
-                    NSPoint::new(x, height - top - y),
-                    NSEventModifierFlags::empty(),
-                );
-                let event = event.CGEvent().unwrap();
-                CGEvent::set_integer_value_field(
-                    Some(&event),
-                    CGEventField::MouseEventButtonNumber,
-                    2,
-                );
-                let event = NSEvent::eventWithCGEvent(&event).unwrap();
-                NSApplication::sharedApplication(main_thread()).sendEvent(&event);
-            });
-            sleep(Duration::from_millis(60));
-        }
-    }
-
-    pub fn panel_open(&self) -> bool {
-        self.main(|_| {
-            NSApplication::sharedApplication(main_thread())
-                .modalWindow()
-                .is_some()
-        })
-    }
-
-    pub fn cancel_panel(&self) {
-        self.main(|_| NSApplication::sharedApplication(main_thread()).abortModal());
-        self.until(|| !self.panel_open());
-    }
-
-    /// From here on every open panel answers with this file, without showing.
-    pub fn answer_panels_with(&self, file: PathBuf) {
-        unsafe extern "C-unwind" fn run(_: *const AnyObject, _: Sel) -> isize {
-            1
-        }
-        unsafe extern "C-unwind" fn urls(_: *const AnyObject, _: Sel) -> *mut AnyObject {
-            CHOSEN.load(SeqCst)
-        }
-        let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
-        let chosen = NSArray::from_retained_slice(&[url]);
-        CHOSEN.store(Retained::into_raw(chosen).cast(), SeqCst);
-        self.main(|_| {
-            for (selector, replacement) in [
-                (sel!(runModal), run as *const ()),
-                (sel!(URLs), urls as *const ()),
-            ] {
-                unsafe {
-                    let method = ffi::class_getInstanceMethod(NSOpenPanel::class(), selector);
-                    let replacement = std::mem::transmute::<*const (), Imp>(replacement);
-                    ffi::method_setImplementation(method.cast_mut(), replacement);
-                }
-            }
-        });
-    }
-
     /// Waits for a picture to be taken, when someone asked for one.
     pub fn hold(&self, name: &str) {
         let Some(signal) = std::env::var_os("ISLND_CHECK_HOLD").map(PathBuf::from) else {

@@ -177,7 +177,6 @@ impl Driver {
         self.open("/two");
         for page in ["/unsaved", "/unsaved", "/words"] {
             let tab = self.open_tab();
-            self.key("\u{1b}", 53, false);
             tab.open(page);
             if page == "/unsaved" {
                 tab.click(&tab.site, "field");

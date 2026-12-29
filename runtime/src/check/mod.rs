@@ -5,12 +5,15 @@ mod clipboard;
 mod dialogs;
 mod downloads;
 mod driver;
+mod events;
+mod fullscreen;
 mod page;
 mod popups;
 mod restart;
 mod server;
 mod shortcuts;
 mod signing_in;
+mod still;
 mod tabs;
 
 use std::{env, fs, io::Write, path::PathBuf, sync::Mutex, thread};
@@ -121,11 +124,9 @@ pub fn start(app: &App) {
             for part in wanted.split(',') {
                 log(&format!("== {part}"));
                 match part {
-                    "strip" => driver.strip(),
                     "page" => driver.everything(),
                     "pictures" => driver.pictures(),
                     "certificate" => driver.certificate(),
-                    "plain_http" => driver.plain_http(),
                     "windows" => driver.windows(),
                     "popups" => driver.small_windows(),
                     "shortcuts" => driver.shortcuts(),
@@ -134,6 +135,8 @@ pub fn start(app: &App) {
                     "hiding" => driver.hiding(),
                     "quitting" => driver.quitting(),
                     "restored" => driver.restored(),
+                    "fullscreen" => driver.fullscreen(),
+                    "still" => driver.still(),
                     "dialogs" => driver.dialogs(),
                     "downloads" => driver.downloads(),
                     _ => panic!("no check called {part}"),

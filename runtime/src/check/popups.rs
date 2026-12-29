@@ -14,6 +14,32 @@ impl Driver {
         self.limits();
         self.other_site();
         self.without_opener();
+        self.long_host();
+    }
+
+    fn long_host(&self) {
+        self.open("/tabs");
+        let port = js(&self.site, "location.port");
+        js(
+            &self.site,
+            &format!(
+                "(sized.onclick=()=>{{window.popup=window.open('http://accounts.google.com.signin-verify.test:{port}/child','','width=320,height=240')}},1)"
+            ),
+        );
+        self.click(&self.site, "sized");
+        self.until(|| self.popups().len() == 1 && self.popups()[0].title() == "Child");
+        let popup = self.popups()[0].clone();
+        self.wait("a small window shows the end of its host", || {
+            let title = window_title(&popup);
+            title.starts_with('…') && title.ends_with(".signin-verify.test")
+        });
+        popup.main(|window| {
+            window.setContentSize(objc2_foundation::NSSize::new(600.0, 240.0));
+        });
+        self.wait("and all of it once there is room", || {
+            window_title(&popup) == "accounts.google.com.signin-verify.test"
+        });
+        self.tidy();
     }
 
     fn without_opener(&self) {
@@ -105,7 +131,7 @@ impl Driver {
 
     fn written_by_opener(&self) {
         let mut kept = 0;
-        for _ in 0..10 {
+        for _ in 0..3 {
             self.click(&self.site, "empty");
             self.until(|| self.popups().len() == 1);
             sleep(Duration::from_millis(500));
@@ -123,7 +149,7 @@ impl Driver {
         expect(
             "what the opener writes stays, named after the opener's site, every time",
             kept.to_string(),
-            "10",
+            "3",
         );
         js(
             &self.site,

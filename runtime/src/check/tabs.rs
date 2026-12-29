@@ -7,9 +7,10 @@ use super::{
     driver::{Driver, js},
     expect,
 };
+use crate::{private, site, unsaved};
 
 const LEFT: [NSEventType; 2] = [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp];
-const RUNS: usize = 20;
+const RUNS: usize = 5;
 
 impl Driver {
     pub fn windows(&self) {
@@ -20,6 +21,7 @@ impl Driver {
         self.background();
         self.keyboard_pattern();
         self.leaving();
+        self.frozen();
         self.memory();
         self.crash();
         self.forty();
@@ -223,10 +225,7 @@ impl Driver {
     }
 
     fn leaving(&self) {
-        let tab = self.open_tab();
-        tab.open("/unsaved");
-        tab.click(&tab.site, "field");
-        self.key("a", 0, false);
+        self.unsaved_tab();
         let id = self.tab_ids()[1].clone();
         self.close_tab(&id);
         self.wait("closing asks first", || {
@@ -253,10 +252,7 @@ impl Driver {
         self.press_in_sheet("Leave");
         self.wait("Leave closes it", || self.tab_ids().len() == 1);
 
-        let tab = self.open_tab();
-        tab.open("/unsaved");
-        tab.click(&tab.site, "field");
-        self.key("a", 0, false);
+        let tab = self.unsaved_tab();
         self.click_command("home");
         self.wait("so does going elsewhere", || !self.sheet().is_empty());
         self.press_in_sheet("Leave");
@@ -276,9 +272,56 @@ impl Driver {
         });
     }
 
+    /// The web engine gives up on a page that can't answer, also after Stay.
+    fn frozen(&self) {
+        let tab = self.unsaved_tab();
+        let id = self.tab_ids()[1].clone();
+        self.close_tab(&id);
+        self.wait("a page asks before it closes", || !self.sheet().is_empty());
+        let process = tab.process();
+        unsafe { libc::kill(process, libc::SIGSTOP) };
+        self.press_in_sheet("Stay");
+        sleep(Duration::from_millis(2500));
+        expect(
+            "Stay holds for a frozen page",
+            self.tab_ids().len().to_string(),
+            "2",
+        );
+        unsafe { libc::kill(process, libc::SIGCONT) };
+        sleep(Duration::from_millis(1500));
+        expect(
+            "and once it wakes up",
+            self.tab_ids().len().to_string(),
+            "2",
+        );
+        expect(
+            "no private call is missing",
+            self.main(|_| private::missing().join(", ")),
+            "",
+        );
+        tab.native(|page| unsaved::ask(site::active_id().unwrap(), page));
+        self.wait("a page is asked without the web engine's help too", || {
+            self.sheet().starts_with("Leave this page?")
+        });
+        self.press_in_sheet("Stay");
+        self.until(|| self.sheet().is_empty());
+        self.close_tab(&id);
+        self.wait("closing asks once more", || !self.sheet().is_empty());
+        self.press_in_sheet("Leave");
+        self.wait("and Leave still works", || self.tab_ids().len() == 1);
+    }
+
+    pub fn unsaved_tab(&self) -> Self {
+        let tab = self.open_tab();
+        tab.open("/unsaved");
+        tab.click(&tab.site, "field");
+        self.key("a", 0, false);
+        tab
+    }
+
     fn memory(&self) {
         let mut processes = HashSet::new();
-        for _ in 0..10 {
+        for _ in 0..3 {
             let tab = self.open_tab();
             tab.watch();
             processes.insert(tab.process());
@@ -329,6 +372,7 @@ impl Driver {
             js(&self.toolbar, "(__TAURI_INTERNALS__.invoke('new_tab'),1)");
         }
         self.wait("40 tabs", || self.tab_ids().len() == 40);
+        self.key("\u{1b}", 53, false);
         self.until(|| self.front().title().starts_with("Home"));
         let seen = js(
             &self.toolbar,

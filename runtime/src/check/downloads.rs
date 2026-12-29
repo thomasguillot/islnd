@@ -1,10 +1,28 @@
-use std::{env, fs, path::PathBuf, process::Command, thread::sleep, time::Duration};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicPtr, Ordering::SeqCst},
+    thread::sleep,
+    time::Duration,
+};
+
+use objc2::{
+    ClassType,
+    rc::Retained,
+    runtime::{AnyObject, Sel},
+    sel,
+};
+use objc2_app_kit::{NSApplication, NSOpenPanel};
+use objc2_foundation::{NSArray, NSString, NSURL, NSUserDefaults};
 
 use super::{
     OPENED, check,
-    driver::{Driver, js},
+    driver::{Driver, js, main_thread, replace_method},
     expect, opened,
 };
+
+static CHOSEN: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
 
 impl Driver {
     pub fn downloads(&self) {
@@ -28,19 +46,25 @@ impl Driver {
         fs::write(folder().join("same 3.txt"), "mine").unwrap();
         self.click(&self.site, "save");
         self.wait("the row says so", || self.line() == "Downloading same.txt");
+        self.wait("the file is marked while it loads", || {
+            fs::read_dir(folder()).unwrap().flatten().any(|entry| {
+                let path = entry.path();
+                let hidden = entry.file_name().to_string_lossy().starts_with(".islnd-");
+                hidden && quarantine(&path).contains("Islnd Check")
+            })
+        });
         self.click(&self.site, "save");
         self.wait("twice at once", || self.line() == "Downloading same 2.txt");
         self.hold("downloading");
-        self.wait("both are saved", || {
-            files() == ["same 2.txt", "same 3.txt", "same.txt"]
-        });
+        self.expect_files("both are saved", "same 2.txt, same 3.txt, same.txt");
         self.wait("the row says that too", || {
             self.line() == "Saved same 2.txt [Show]"
         });
         self.click(&self.site, "save");
-        self.wait("a third skips the taken name", || {
-            files() == ["same 2.txt", "same 3.txt", "same 4.txt", "same.txt"]
-        });
+        self.expect_files(
+            "a third skips the taken name",
+            "same 2.txt, same 3.txt, same 4.txt, same.txt",
+        );
         let texts = ["same.txt", "same 2.txt", "same 3.txt"]
             .map(|name| fs::read_to_string(folder().join(name)).unwrap());
         expect(
@@ -48,15 +72,11 @@ impl Driver {
             texts.join(" "),
             "abcdef abcdef mine",
         );
-        let flag = Command::new("/usr/bin/xattr")
-            .args(["-p", "com.apple.quarantine"])
-            .arg(folder().join("same.txt"))
-            .output()
-            .unwrap();
+        let flag = quarantine(&folder().join("same.txt"));
         check(
             "the file is in quarantine",
-            String::from_utf8_lossy(&flag.stdout).contains("Islnd Check"),
-            String::from_utf8_lossy(&flag.stdout),
+            flag.contains("Islnd Check"),
+            flag,
         );
         self.wait("the row names it", || {
             self.line().starts_with("Saved same 4.txt")
@@ -70,6 +90,11 @@ impl Driver {
         self.wait("Show goes to the file", || {
             opened().ends_with("/same%204.txt")
         });
+    }
+
+    fn expect_files(&self, name: &str, wanted: &str) {
+        self.until(|| files().join(", ") == wanted);
+        expect(name, files().join(", "), wanted);
     }
 
     fn hostile_name(&self) {
@@ -124,6 +149,24 @@ impl Driver {
             files() == before,
             files().join(", "),
         );
+        self.main(|_| {
+            let left = folder().join(".islnd-left.download");
+            fs::write(&left, "half").unwrap();
+            let paths = [left, folder().join("same.txt")]
+                .map(|path| NSString::from_str(&path.to_string_lossy()));
+            unsafe {
+                NSUserDefaults::standardUserDefaults().setObject_forKey(
+                    Some(&NSArray::from_retained_slice(&paths)),
+                    &NSString::from_str(crate::downloads::UNFINISHED),
+                );
+            }
+            crate::downloads::tidy();
+        });
+        check(
+            "what a crash left goes at the next start, and nothing else",
+            files() == before,
+            files().join(", "),
+        );
     }
 
     fn several(&self) {
@@ -156,6 +199,51 @@ impl Driver {
             js(&self.site, "document.getElementById('file').files[0]?.name") == "same.txt"
         });
     }
+}
+
+impl Driver {
+    fn panel_open(&self) -> bool {
+        self.main(|_| {
+            NSApplication::sharedApplication(main_thread())
+                .modalWindow()
+                .is_some()
+        })
+    }
+
+    fn cancel_panel(&self) {
+        self.main(|_| NSApplication::sharedApplication(main_thread()).abortModal());
+        self.until(|| !self.panel_open());
+    }
+
+    /// From here on every open panel answers with this file, without showing.
+    fn answer_panels_with(&self, file: PathBuf) {
+        unsafe extern "C-unwind" fn run(_: *const AnyObject, _: Sel) -> isize {
+            1
+        }
+        unsafe extern "C-unwind" fn urls(_: *const AnyObject, _: Sel) -> *mut AnyObject {
+            CHOSEN.load(SeqCst)
+        }
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+        let chosen = NSArray::from_retained_slice(&[url]);
+        CHOSEN.store(Retained::into_raw(chosen).cast(), SeqCst);
+        self.main(|_| {
+            for (selector, replacement) in [
+                (sel!(runModal), run as *const ()),
+                (sel!(URLs), urls as *const ()),
+            ] {
+                unsafe { replace_method(NSOpenPanel::class(), selector, replacement) };
+            }
+        });
+    }
+}
+
+fn quarantine(file: &Path) -> String {
+    let output = Command::new("/usr/bin/xattr")
+        .args(["-p", "com.apple.quarantine"])
+        .arg(file)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
 fn folder() -> PathBuf {

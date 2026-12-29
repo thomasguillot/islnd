@@ -10,6 +10,7 @@ impl Driver {
     pub fn dialogs(&self) {
         self.open("/tabs");
         self.answers();
+        self.long_text();
         self.too_many();
         self.other_tabs();
         self.frames();
@@ -42,6 +43,29 @@ impl Driver {
             js(&self.site, "String(answers.at(-1))") == "null"
         });
         js(&self.site, "(answers.length=0,1)");
+    }
+
+    fn long_text(&self) {
+        js(
+            &self.site,
+            "(document.getElementById('prompt').onclick=()=>answers.push(prompt('Read all of this.\\n'.repeat(300),'yes')),1)",
+        );
+        self.click(&self.site, "prompt");
+        self.wait("a long question comes up", || !self.sheet().is_empty());
+        let height = self.main(|window| {
+            window
+                .attachedSheet()
+                .map_or(0.0, |sheet| sheet.frame().size.height)
+        });
+        check("and leaves its buttons in reach", height < 500.0, height);
+        self.hold("long-question");
+        self.press_in_sheet("OK");
+        self.wait("with a field below it", || {
+            js(&self.site, "answers.at(-1)") == "yes"
+        });
+        js(&self.site, "(answers.length=0,1)");
+        self.click_command("reload");
+        sleep(Duration::from_millis(800));
     }
 
     fn too_many(&self) {

@@ -1,4 +1,4 @@
-use std::{env, sync::mpsc::channel, thread::sleep, time::Duration};
+use std::{env, thread::sleep, time::Duration};
 
 use objc2_app_kit::{NSAppearance, NSApplication, NSEventType};
 use objc2_foundation::NSString;
@@ -24,26 +24,6 @@ impl Driver {
         self.offline();
         self.keyboard();
         self.resizing();
-    }
-
-    pub fn strip(&self) {
-        let seen = js(
-            &self.toolbar,
-            "innerHeight+' '+document.querySelector('header').offsetHeight",
-        );
-        expect("a hidden top row leaves a strip", seen, "28 28");
-        let shown = "[...document.querySelectorAll('header p,button,nav,#line')].filter(e=>e.offsetWidth).map(e=>e.textContent.trim()).join()";
-        expect("with nothing in it", js(&self.toolbar, shown), "");
-        let port = js(&self.site, "location.port");
-        js(
-            &self.site,
-            &format!("(location.href='http://localhost:{port}/two',1)"),
-        );
-        self.wait("but another site is still named", || {
-            js(&self.toolbar, shown).ends_with("localhost")
-        });
-        self.hold("strip");
-        self.geometry("strip", 28.0);
     }
 
     fn loading(&self) {
@@ -172,7 +152,6 @@ impl Driver {
         self.focus_site();
         js(&self.site, "(text.focus(),text.select(),1)");
         self.key("c", 8, true);
-        sleep(Duration::from_millis(200));
         js(&self.site, "(password.focus(),1)");
         self.key("v", 9, true);
         self.wait("copy, then paste into a password field", || {
@@ -292,8 +271,7 @@ impl Driver {
             });
         }
         let trail = trail.join(" ");
-        let complete = trail.contains("forward reload home new_tab open_in_browser")
-            && trail.ends_with("site");
+        let complete = trail.contains("forward reload home new_tab open_in_browser site");
         check("Tab goes through the top row and back", complete, trail);
         self.focus_site();
     }
@@ -309,10 +287,9 @@ impl Driver {
     }
 
     pub fn geometry(&self, name: &str, top: f64) {
-        let frames = [&self.toolbar, &self.site].map(|view| {
-            let (send, receive) = channel();
-            view.with_webview(move |platform| {
-                let view = site::native(&platform);
+        let frames = self.main(|_| {
+            [site::top_row(), site::active()].map(|view| {
+                let view = view.unwrap();
                 let parent = unsafe { view.superview() }.unwrap();
                 let (outer, frame) = (parent.bounds().size, view.frame());
                 let y = if parent.isFlipped() {
@@ -324,10 +301,8 @@ impl Driver {
                     outer.width - frame.size.width,
                     outer.height - y - frame.size.height,
                 );
-                send.send((y, frame.size.height, gaps)).unwrap();
+                (y, frame.size.height, gaps)
             })
-            .unwrap();
-            receive.recv_timeout(Duration::from_secs(5)).unwrap()
         });
         let [
             (bar_y, bar_height, (bar_right, _)),
@@ -393,18 +368,5 @@ impl Driver {
         expect("not even Reload", self.failure(), message);
         self.click_command("back");
         self.wait("Back leaves it", || self.title().starts_with("Home"));
-    }
-
-    pub fn plain_http(&self) {
-        expect(
-            "a .test page loads over plain http",
-            js(
-                &self.site,
-                "location.protocol+location.hostname+isSecureContext",
-            ),
-            "http:islnd-check.testfalse",
-        );
-        let hidden = js(&self.toolbar, "document.getElementById('site').hidden");
-        expect("and is not marked", hidden, "true");
     }
 }
