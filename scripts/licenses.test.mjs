@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { document, gather, textsFor } from "./licenses.mjs";
+import { about, document, gather, rustLibrary, textsFor } from "./licenses.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -21,20 +21,32 @@ test("a package's own license files are what it is shipped with", () => {
   assert.deepEqual(texts.sort(), ["also mine", "mine"]);
 });
 
-test("a package without a license file gets the text its license names", () => {
-  const dir = folder({});
-  const [text] = textsFor({ name: "a", version: "1.0.0", license: "Zlib OR Apache-2.0 OR MIT", dir, authors: ["Ann"] }, new Map());
-  assert.match(text, /^MIT License/);
-  assert.match(text, /Copyright \(c\) Ann/);
+test("license files further down count too, and code that only sounds like one doesn't", () => {
+  const dir = folder({ LICENSE: "top", "copyright.js": "no" });
+  mkdirSync(join(dir, "tables"));
+  writeFileSync(join(dir, "tables", "LICENSE-UNICODE"), "tables");
+  writeFileSync(join(dir, "tables", "copying.rs"), "no");
+  mkdirSync(join(dir, "node_modules"));
+  writeFileSync(join(dir, "node_modules", "LICENSE"), "someone else's");
+  const texts = textsFor({ name: "a", version: "1.0.0", license: "MIT", dir }, new Map());
+  assert.deepEqual(texts.sort(), ["tables", "top"]);
 });
 
-test("a license there is no text for stops the build", () => {
-  const dir = folder({});
-  assert.throws(
-    () => textsFor({ name: "a", version: "1.0.0", license: "GPL-3.0-only", dir }, new Map()),
-    /a 1\.0\.0: no license text for GPL-3\.0-only/,
-  );
-  assert.throws(() => textsFor({ name: "a", version: "1.0.0", license: "", dir }, new Map()), /no license/);
+test("a package without a license file gets its project's notice, never a made-up one", () => {
+  const found = { name: "a", version: "1.0.0", license: "Zlib OR Apache-2.0 OR MIT", dir: folder({}) };
+  const [text] = textsFor({ ...found, repository: "https://github.com/madsmtm/objc2" }, new Map());
+  assert.match(text, /madsmtm|objc2/);
+  assert.doesNotMatch(text, /Copyright \(c\) the/);
+  assert.throws(() => textsFor(found, new Map()), /a 1\.0\.0: no license text/);
+});
+
+test("a license that is the same for everyone can be taken from another package", () => {
+  const found = { name: "a", version: "1.0.0", license: "MPL-2.0", dir: folder({}) };
+  assert.deepEqual(textsFor(found, new Map([["MPL-2.0", "mozilla"]])), ["mozilla"]);
+});
+
+test("the Rust standard library's notice comes from the toolchain, or the build stops", () => {
+  assert.throws(() => rustLibrary(folder({})), /standard library/);
 });
 
 test("what ships in the apps is gathered, and nothing that is only used to build them", () => {
@@ -59,5 +71,20 @@ test("the document names islnd, the icons and the font, and holds every text", (
   assert.match(text, /SIL OPEN FONT LICENSE Version 1\.1/);
   assert.match(text, /Copyright \(c\) 2023 Phosphor Icons/);
   for (const { name, version } of gather(root)) assert.ok(text.includes(`${name} ${version}`), name);
+  assert.match(text, /The Rust Standard Library is dual-licensed/);
+  for (const name of ["gimli", "addr2line", "rustc-demangle"]) assert.match(text, new RegExp(`${name} \\d`), name);
+  assert.match(text, /Apache License\s+Version 2\.0/);
+  assert.doesNotMatch(text, /Copyright \(c\) the /);
+  assert.doesNotMatch(text, /^  (cc|shlex) \d/m);
   assert.ok(!text.includes(root), "a path of this Mac");
+});
+
+test("About has islnd's own license and a short list", () => {
+  const text = about(root);
+  assert.match(text, /^islnd is MIT-licensed\./);
+  assert.match(text, /Copyright \(c\) 2026 Thomas Guillot/);
+  for (const part of ["Phosphor Icons", "Google Sans Flex", "Rust standard library", "Help > Licenses"]) {
+    assert.ok(text.includes(part), part);
+  }
+  assert.ok(text.length < 2500, `${text.length}`);
 });

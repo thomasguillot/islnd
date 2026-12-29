@@ -1,11 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TARGET = "aarch64-apple-darwin";
 const SHIPPED = ["islnd-app", "islnd-runtime"];
 const LICENSE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense)/i;
+const CODE = /\.(rs|[cm]?[jt]sx?|json|toml|c|h|py|sh|ya?ml|html|css|svg|png)$/i;
+// For packages that are published without the license file their project has.
+const NOTICES = {
+  "https://github.com/madsmtm/objc2": "objc2.txt",
+  "https://github.com/dropbox/rust-alloc-no-stdlib": "rust-alloc-no-stdlib.txt",
+};
+// Crates of the standard library that only its tests, its build or other systems use.
+const ELSEWHERE = /^(cc$|find-msvc-tools|shlex|dlmalloc|fortanix|hermit|moto|r-efi|rand|unwinding|vex|wasip|wit-bindgen|windows|rustc-std-workspace)/;
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 const read = (file) => readFileSync(file, "utf8").replace(/\r\n/g, "\n").trim();
@@ -31,12 +39,12 @@ function crates(root) {
   return [...reached]
     .map((id) => byId.get(id))
     .filter(({ source }) => source)
-    .map(({ name, version, license, authors, manifest_path }) => ({
+    .map(({ name, version, license, repository, manifest_path }) => ({
       kind: "Rust",
       name,
       version,
       license: license ?? "",
-      authors,
+      repository,
       dir: dirname(manifest_path),
     }));
 }
@@ -55,9 +63,8 @@ function npmPackages(root) {
     for (const name of Object.keys(json(join(dir, "package.json")).dependencies ?? {})) {
       const at = resolvePackage(dir, name);
       if (found.has(at)) continue;
-      const { version, license, author, private: own } = json(join(at, "package.json"));
-      const who = typeof author === "string" ? author : author?.name;
-      found.set(at, own ? null : { kind: "npm", name, version, license: license ?? "", authors: who ? [who] : [], dir: at });
+      const { version, license, private: own } = json(join(at, "package.json"));
+      found.set(at, own ? null : { kind: "npm", name, version, license: license ?? "", dir: at });
       walk(at);
     }
   };
@@ -70,87 +77,140 @@ export function gather(root) {
   return [...npmPackages(root).sort(by), ...crates(root).sort(by)];
 }
 
-const holder = ({ name, authors }) => authors?.map((who) => who.replace(/\s*<[^>]*>/, "")).join(", ") || `the ${name} authors`;
+const licenseFiles = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return ["node_modules", "target"].includes(entry.name) ? [] : licenseFiles(path);
+    return entry.isFile() && LICENSE_FILE.test(entry.name) && !CODE.test(entry.name) ? [path] : [];
+  });
 
-const templates = {
-  MIT: (found) => `MIT License
+const ownFiles = ({ dir }) => licenseFiles(dir).sort().map(read);
 
-Copyright (c) ${holder(found)}
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-associated documentation files (the "Software"), to deal in the Software without restriction,
-including without limitation the rights to use, copy, modify, merge, publish, distribute,
-sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial
-portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
-NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
-DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
-OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`,
-  "BSD-3-Clause": (found) => `Copyright (c) ${holder(found)}
-
-Redistribution and use in source and binary forms, with or without modification, are permitted
-provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this list of conditions
-and the following disclaimer.
-2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions
-and the following disclaimer in the documentation and/or other materials provided with the
-distribution.
-3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse
-or promote products derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR
-IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
-CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
-IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
-OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`,
-};
-
-const ownFiles = ({ dir }) =>
-  readdirSync(dir)
-    .filter((name) => LICENSE_FILE.test(name) && statSync(join(dir, name)).isFile())
-    .sort()
-    .map((name) => read(join(dir, name)));
+const offered = ({ license }) => license.split(/\s+OR\s+|\s*\/\s*/);
 
 /** `shared` holds texts that are the same for every package, such as the Mozilla license. */
 export function textsFor(found, shared) {
   const own = ownFiles(found);
   if (own.length > 0) return own;
-  const offered = found.license.split(/\s+OR\s+|\s*\/\s*/);
-  const template = ["MIT", "BSD-3-Clause"].find((id) => offered.includes(id));
-  if (template) return [templates[template](found)];
-  const same = offered.map((id) => shared.get(id)).find(Boolean);
+  const notice = NOTICES[found.repository];
+  if (notice) return [read(fileURLToPath(new URL(`notices/${notice}`, import.meta.url)))];
+  const same = offered(found)
+    .map((id) => shared.get(id))
+    .find(Boolean);
   if (same) return [same];
   throw new Error(`${found.name} ${found.version}: no license text for ${found.license || "(no license)"}`);
 }
 
+const entities = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&amp;": "&" };
+
+const plain = (html) =>
+  html
+    .replace(/<head>[^]*?<\/head>/, "")
+    .replace(/<\/(p|h\d|li|div|ul)>|<br\s*\/?>/g, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&(lt|gt|quot|#39|amp);/g, (entity) => entities[entity])
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+// What the standard library is built from, where the notice doesn't say it itself.
+function vendored(sysroot) {
+  const library = join(sysroot, "lib/rustlib/src/rust/library");
+  if (!existsSync(join(library, "vendor"))) {
+    throw new Error("The crates of the Rust standard library aren't known. Install the rust-src component.");
+  }
+  const locked = new Map();
+  for (const block of read(join(library, "Cargo.lock")).split("[[package]]").slice(1)) {
+    const name = /^name = "(.+)"$/m.exec(block)[1];
+    const version = /^version = "(.+)"$/m.exec(block)[1];
+    const listed = /^dependencies = \[([^\]]*)\]/m.exec(block)?.[1] ?? "";
+    const needs = [...listed.matchAll(/"([^" \n]+)[^"\n]*"/g)].map(([, dependency]) => dependency);
+    locked.set(name, { version, needs });
+  }
+  const reached = new Set();
+  const waiting = ["std"];
+  while (waiting.length > 0) {
+    const name = waiting.pop();
+    if (reached.has(name) || ELSEWHERE.test(name)) continue;
+    reached.add(name);
+    const found = locked.get(name);
+    if (!found) throw new Error(`Cargo.lock of the standard library has no ${name}.`);
+    waiting.push(...found.needs);
+  }
+  return [...reached].sort().flatMap((name) => {
+    const { version } = locked.get(name);
+    const dir = join(library, "vendor", `${name}-${version}`);
+    if (!existsSync(dir)) return [];
+    const manifest = read(join(dir, "Cargo.toml"));
+    const license = /^license = "(.+)"$/m.exec(manifest)?.[1] ?? "";
+    const repository = /^repository = "(.+)"$/m.exec(manifest)?.[1];
+    return [{ kind: "std", name, version, license, repository, dir }];
+  });
+}
+
+export function rustLibrary(sysroot) {
+  // rustup puts it in the first folder, Homebrew in the second.
+  const doc = ["share/doc/rust", "share/doc/rustc"]
+    .map((folder) => join(sysroot, folder))
+    .find((folder) => existsSync(join(folder, "COPYRIGHT-library.html")));
+  if (!doc) throw new Error(`The notice of the Rust standard library isn't in ${sysroot}.`);
+  const html = readFileSync(join(doc, "COPYRIGHT-library.html"), "utf8");
+  const notice = plain(html);
+  const named = [...notice.matchAll(/^License: (.+)$/gm)].flatMap(([, expression]) =>
+    expression.split(/[\s()]+|AND|OR|WITH/).filter(Boolean),
+  );
+  const licenses = [...new Set(["Apache-2.0", "MIT", ...named])].sort().map((id) => {
+    const file = join(doc, "licenses", `${id}.txt`);
+    if (!existsSync(file)) throw new Error(`The Rust standard library's ${id} text isn't in ${doc}.`);
+    return [id, read(file)];
+  });
+  const outside = html.split('id="out-of-tree-dependencies"')[1] ?? "";
+  const crates = outside.includes("License:") ? [] : vendored(sysroot);
+  return { notice, licenses, crates };
+}
+
+const toolchain = (root) => execFileSync("rustc", ["--print", "sysroot"], { cwd: root, encoding: "utf8" }).trim();
+
+const phosphorVersion = (root) => json(join(root, "packages/ui/package.json")).devDependencies["@phosphor-icons/core"];
+
+export function about(root) {
+  const packages = gather(root);
+  const count = (kind) => packages.filter((found) => found.kind === kind).length;
+  return `islnd is MIT-licensed.
+
+${read(join(root, "LICENSE"))}
+
+islnd and the apps it makes include:
+
+  Phosphor Icons (MIT)
+  Google Sans Flex (OFL-1.1)
+  the Rust standard library (MIT or Apache-2.0)
+  ${count("Rust")} Rust crates and ${count("npm")} npm packages, under their own licenses
+
+Help > Licenses opens all their notices.
+`;
+}
+
 export function document(root) {
   const packages = gather(root);
-  const mozilla = packages.flatMap(ownFiles).find((text) => /^Mozilla Public License,? [Vv]ersion 2\.0/.test(text));
+  const std = rustLibrary(toolchain(root));
+  const everything = [...packages, ...std.crates];
+  const mozilla = everything.flatMap(ownFiles).find((text) => /^Mozilla Public License,? [Vv]ersion 2\.0/.test(text));
   const shared = new Map(mozilla ? [["MPL-2.0", mozilla]] : []);
   const users = new Map();
-  for (const found of packages) {
+  for (const found of everything) {
     for (const text of textsFor(found, shared)) {
       users.set(text, [...(users.get(text) ?? []), `${found.name} ${found.version}`]);
     }
   }
   const shipped = (file) => read(join(root, file));
-  const phosphor = json(join(root, "packages/ui/package.json")).devDependencies["@phosphor-icons/core"];
+  const phosphor = phosphorVersion(root);
   const line = "-".repeat(72);
-  const list = (kind) =>
-    packages
-      .filter((found) => found.kind === kind)
-      .map(({ name, version, license }) => `  ${name} ${version} (${license})`)
-      .join("\n");
-  const sources = packages
+  const list = (found) => found.map(({ name, version, license }) => `  ${name} ${version} (${license})`).join("\n");
+  const of = (kind) => list(packages.filter((found) => found.kind === kind));
+  const sources = everything
     .filter(({ license }) => license.includes("MPL-2.0"))
     .map(({ name, version }) => `  https://crates.io/crates/${name}/${version}`)
     .join("\n");
@@ -161,14 +221,19 @@ islnd and the apps it makes include:
 
   Phosphor Icons ${phosphor} (MIT)
   Google Sans Flex (OFL-1.1)
+  the Rust standard library (MIT or Apache-2.0)
 
 npm packages:
 
-${list("npm")}
+${of("npm")}
 
 Rust crates:
 
-${list("Rust")}
+${of("Rust")}
+
+Rust crates in the standard library:
+
+${list(std.crates)}
 
 The source code of the parts under the Mozilla Public License 2.0:
 
@@ -192,17 +257,29 @@ Google Sans Flex (OFL-1.1)
 
 ${shipped("packages/ui/licenses/google-sans-flex.txt")}
 
+${line}
+
+${std.notice}
+
+${std.licenses.map(([id, text]) => `${line}\n\nThe Rust standard library, ${id}:\n\n${text}`).join("\n\n")}
+
 ${[...users].map(([text, by]) => `${line}\n\nUsed by ${by.join(", ")}:\n\n${text}`).join("\n\n")}
 `;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const out = process.argv[2];
+  const [out, short] = process.argv.slice(2);
   if (!out) {
-    console.error("Usage: node licenses.mjs <out>");
+    console.error("Usage: node licenses.mjs <out> [<short text for About>]");
     process.exit(1);
   }
   const root = fileURLToPath(new URL("..", import.meta.url));
-  mkdirSync(dirname(resolve(out)), { recursive: true });
-  writeFileSync(out, document(root));
+  for (const [file, text] of [
+    [out, document],
+    [short, about],
+  ]) {
+    if (!file) continue;
+    mkdirSync(dirname(resolve(file)), { recursive: true });
+    writeFileSync(file, text(root));
+  }
 }
