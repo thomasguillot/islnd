@@ -1517,6 +1517,7 @@ name = "islnd-core"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
+ "icu_normalizer",
  "libc",
  "objc2-app-kit",
  "objc2-foundation",

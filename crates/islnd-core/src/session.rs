@@ -40,6 +40,13 @@ pub struct SavedTab {
     pub title: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Detected {
+    pub notifications: bool,
+    pub unread_count: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Stored")]
 pub struct SessionState {
@@ -49,6 +56,12 @@ pub struct SessionState {
     pub tabs: Vec<SavedTab>,
     pub active: usize,
     pub zoom: f64,
+    pub detected: Detected,
+    /// macOS blocks this app's notifications.
+    pub mac_refuses: bool,
+    pub told_refused: bool,
+    /// The record's `blocking_asked` when blocking was turned off from the app.
+    pub blocking_refused: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -63,6 +76,14 @@ struct Stored {
     active: Value,
     #[serde(default)]
     zoom: Value,
+    #[serde(default)]
+    detected: Value,
+    #[serde(default)]
+    mac_refuses: Value,
+    #[serde(default)]
+    told_refused: Value,
+    #[serde(default)]
+    blocking_refused: Value,
 }
 
 impl From<Stored> for SessionState {
@@ -85,6 +106,13 @@ impl From<Stored> for SessionState {
             tabs,
             active,
             zoom: usable_zoom(stored.zoom.as_f64()),
+            detected: serde_json::from_value(stored.detected).unwrap_or_default(),
+            mac_refuses: stored.mac_refuses.as_bool().unwrap_or_default(),
+            told_refused: stored.told_refused.as_bool().unwrap_or_default(),
+            blocking_refused: stored
+                .blocking_refused
+                .as_u64()
+                .and_then(|asked| asked.try_into().ok()),
         }
     }
 }
@@ -98,6 +126,10 @@ impl Default for SessionState {
             tabs: Vec::new(),
             active: 0,
             zoom: 1.0,
+            detected: Detected::default(),
+            mac_refuses: false,
+            told_refused: false,
+            blocking_refused: None,
         }
     }
 }
@@ -121,6 +153,10 @@ impl SessionState {
             tabs: self.tabs.iter().map(without_credentials).collect(),
             active: self.active,
             zoom: usable_zoom(Some(self.zoom)),
+            detected: self.detected,
+            mac_refuses: self.mac_refuses,
+            told_refused: self.told_refused,
+            blocking_refused: self.blocking_refused,
         };
         let json = serde_json::to_vec_pretty(&state).map_err(|e| Error::Format(e.to_string()))?;
         write_atomically(&path, &json)?;

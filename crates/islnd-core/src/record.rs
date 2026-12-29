@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use url::{Host, Url};
 
-use crate::{Error, presets};
+use crate::{Error, SessionState, presets};
 
 pub const BUNDLE_PREFIX: &str = "com.thomasguillot.islnd.site.";
 
@@ -87,18 +88,37 @@ pub struct AppRecord {
     /// How a custom icon was made, so that it can be edited again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_design: Option<serde_json::Value>,
-    #[serde(default = "shown")]
+    #[serde(default = "on", deserialize_with = "switch_on")]
     pub toolbar: bool,
-    #[serde(default = "shown")]
+    #[serde(default = "on", deserialize_with = "switch_on")]
     pub tabs: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "switch_off")]
     pub notifications: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "switch_off")]
     pub unread_count: bool,
+    #[serde(default = "on", deserialize_with = "switch_on")]
+    pub blocking: bool,
+    /// Counts up when blocking is switched on again, which outdates an earlier refusal.
+    #[serde(default, deserialize_with = "count_from_zero")]
+    pub blocking_asked: u32,
 }
 
-fn shown() -> bool {
+fn on() -> bool {
     true
+}
+
+// A damaged switch takes its default, as refusing the record would lose the app.
+fn switch_on<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(Value::deserialize(deserializer)?.as_bool().unwrap_or(true))
+}
+
+fn switch_off<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(Value::deserialize(deserializer)?.as_bool().unwrap_or(false))
+}
+
+fn count_from_zero<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = Value::deserialize(deserializer)?.as_u64();
+    Ok(value.and_then(|n| n.try_into().ok()).unwrap_or_default())
 }
 
 impl AppRecord {
@@ -110,10 +130,12 @@ impl AppRecord {
             url,
             icon,
             icon_design: None,
-            toolbar: shown(),
-            tabs: shown(),
+            toolbar: on(),
+            tabs: on(),
             notifications: false,
             unread_count: false,
+            blocking: on(),
+            blocking_asked: 0,
         };
         record.validate()?;
         Ok(record)
@@ -160,6 +182,17 @@ impl AppRecord {
             _ => Ok(()),
         }
     }
+}
+
+pub fn blocks(record: &AppRecord, state: &SessionState) -> bool {
+    record.blocking && state.blocking_refused != Some(record.blocking_asked)
+}
+
+pub fn set_blocking(record: &mut AppRecord, state: &SessionState, on: bool) {
+    if on && !blocks(record, state) {
+        record.blocking_asked = record.blocking_asked.wrapping_add(1);
+    }
+    record.blocking = on;
 }
 
 pub fn parse_name(input: &str) -> Result<String, Error> {
