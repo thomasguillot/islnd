@@ -1,0 +1,64 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: #fff;
+  --soft: #f4f3f1;
+  --hover: #eae8e4;
+  --line: #dddad5;
+  --edge: #8b8781;
+  --ink: #1c1b19;
+  --sub: #67645e;
+  --on-ink: #fff;
+  --bad: #b3261e;
+  --accent: #f26a1b;
+  --on-accent: #1c1b19;
+  --knob: #fff;
+
+  --font: Geist, -apple-system, sans-serif;
+  --text: 14px;
+  --text-leading: 20px;
+  --small: 13px;
+  --small-leading: 18px;
+  --lead: 16px;
+  --lead-leading: 24px;
+  --title: 28px;
+  --title-leading: 36px;
+  --title-tracking: -0.02em;
+  --weight-medium: 500;
+  --weight-strong: 600;
+
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-28: 28px;
+  --space-32: 32px;
+  --space-page: 104px;
+
+  --radius-small: 6px;
+  --radius-tab: 7px;
+  --radius-control: 8px;
+  --radius-switch: 11px;
+  --radius-window: 12px;
+  --radius-pill: 22px;
+  --radius-sheet: 28px;
+  --radius-icon: 22.5%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1a19;
+    --soft: #262523;
+    --hover: #32302d;
+    --line: #3d3b37;
+    --edge: #85817a;
+    --ink: #f2f0ec;
+    --sub: #aaa69e;
+    --on-ink: #1b1a19;
+    --bad: #ff9b8f;
+  }
+}

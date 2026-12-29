@@ -1,0 +1,116 @@
+use std::fs;
+
+use apart_core::{AppId, AppRecord, Error, IconSource, Paths, Store};
+use tempfile::TempDir;
+use url::Url;
+
+fn setup() -> (TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths {
+        data: dir.path().join("data"),
+        apps: dir.path().join("Applications"),
+    };
+    let store = Store::new(&paths);
+    (dir, store)
+}
+
+fn record(name: &str) -> AppRecord {
+    let url = Url::parse("https://mail.google.com/").unwrap();
+    AppRecord::new(name, url, IconSource::Preset("gmail".into())).unwrap()
+}
+
+fn files(dir: &TempDir) -> Vec<String> {
+    fs::read_dir(dir.path().join("data/apps"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_saved_record_loads_back_equal() {
+    let (_dir, store) = setup();
+    let mut saved = record("Mail");
+    saved.icon = IconSource::File("/tmp/icon.png".into());
+    saved.toolbar = false;
+    saved.notifications = true;
+    saved.unread_count = true;
+    store.save(&saved).unwrap();
+    assert_eq!(store.load(&saved.id).unwrap(), saved);
+}
+
+#[test]
+fn saving_twice_leaves_one_file() {
+    let (dir, store) = setup();
+    let mut saved = record("Mail");
+    store.save(&saved).unwrap();
+    saved.name = "Work".into();
+    store.save(&saved).unwrap();
+    assert_eq!(files(&dir), [format!("{}.json", saved.id.as_str())]);
+    assert_eq!(store.load(&saved.id).unwrap().name, "Work");
+}
+
+#[test]
+fn list_is_empty_before_the_first_save() {
+    let (_dir, store) = setup();
+    assert!(store.list().is_empty());
+}
+
+#[test]
+fn list_is_sorted_by_name() {
+    let (_dir, store) = setup();
+    for name in ["docs", "Calendar", "Mail"] {
+        store.save(&record(name)).unwrap();
+    }
+    let names: Vec<_> = store.list().into_iter().map(|r| r.name).collect();
+    assert_eq!(names, ["Calendar", "docs", "Mail"]);
+}
+
+#[test]
+fn list_skips_a_truncated_file() {
+    let (dir, store) = setup();
+    let good = record("Mail");
+    store.save(&good).unwrap();
+    let bad = AppId::parse("abcd2345").unwrap();
+    fs::write(dir.path().join("data/apps/abcd2345.json"), "{\"schema\":1,").unwrap();
+    assert_eq!(store.list(), [good]);
+    assert!(matches!(store.load(&bad), Err(Error::Format(_))));
+}
+
+#[test]
+fn a_missing_record_is_an_io_error() {
+    let (_dir, store) = setup();
+    assert!(matches!(store.load(&AppId::random()), Err(Error::Io(_))));
+}
+
+#[test]
+fn unknown_fields_are_ignored_and_switches_take_defaults() {
+    let (dir, store) = setup();
+    fs::create_dir_all(dir.path().join("data/apps")).unwrap();
+    fs::write(
+        dir.path().join("data/apps/abcd2345.json"),
+        r#"{"schema":1,"id":"abcd2345","name":"Mail","url":"https://mail.google.com/",
+            "icon":{"preset":"gmail"},"color":"red"}"#,
+    )
+    .unwrap();
+    let loaded = store.load(&AppId::parse("abcd2345").unwrap()).unwrap();
+    assert!(loaded.toolbar);
+    assert!(!loaded.notifications);
+    assert!(!loaded.unread_count);
+    assert_eq!(loaded.icon, IconSource::Preset("gmail".into()));
+}
+
+#[test]
+fn a_record_must_match_its_file_name() {
+    let (dir, store) = setup();
+    let saved = record("Mail");
+    store.save(&saved).unwrap();
+    let apps = dir.path().join("data/apps");
+    fs::rename(
+        apps.join(format!("{}.json", saved.id.as_str())),
+        apps.join("abcd2345.json"),
+    )
+    .unwrap();
+    let other = AppId::parse("abcd2345").unwrap();
+    assert!(matches!(store.load(&other), Err(Error::Format(_))));
+    assert!(store.list().is_empty());
+}
