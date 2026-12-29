@@ -65,6 +65,8 @@ impl Driver {
 
     /// Types an address into the field.
     pub fn go_to(&self, address: &str, title: &str) {
+        // The page may be there already, and must not be taken for the new one.
+        js(&self.site, "(document.title='Old',1)");
         self.key("l", 37, true);
         js(&self.toolbar, &format!("(entry.value='{address}',1)"));
         self.key("\r", 36, false);
@@ -78,9 +80,12 @@ impl Driver {
         self.go_to(&format!("http://shop.test:{port}/shop"), "Shop");
         let state = || js(&self.site, "document.getElementById('state')?.textContent");
         self.click(&self.site, "popup");
-        self.wait(&format!("a pop-up signs in {how}"), || {
-            state() == "signed in as Robin" && self.popups().is_empty()
-        });
+        self.until(|| state() == "signed in as Robin" && self.popups().is_empty());
+        expect(
+            &format!("a pop-up signs in {how}"),
+            format!("{}, {} open", state(), self.popups().len()),
+            "signed in as Robin, 0 open",
+        );
         js(&self.site, "(location.reload(),1)");
         sleep(Duration::from_millis(500));
         self.click(&self.site, "unsized");
@@ -104,7 +109,5 @@ impl Driver {
         self.wait(&format!("a redirect signs in {how}"), || {
             state() == "signed in by redirect"
         });
-        let cookie = "(document.cookie='shop=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/',1)";
-        js(&self.site, cookie);
     }
 }
