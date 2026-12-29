@@ -25,7 +25,7 @@
 }
 
 .button.is-main:hover {
-  opacity: 0.88;
+  background: var(--accent-hover);
 }
 
 .button.is-delete {
@@ -42,7 +42,7 @@
 }
 
 .button[aria-disabled="true"] {
-  opacity: 0.5;
+  opacity: 0.55;
 }
 
 .actions {

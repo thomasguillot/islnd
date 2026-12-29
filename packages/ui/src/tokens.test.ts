@@ -1,0 +1,63 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
+import { apca, fade, toRgb, wcag } from "./contrast.fixture";
+
+const css = readFileSync(new URL("../tokens.css", import.meta.url), "utf8");
+const [light = "", dark = ""] = css.split("@media (prefers-color-scheme: dark)");
+const colorsIn = (block: string) =>
+  Object.fromEntries([...block.matchAll(/--([\w-]+): (#[\da-f]+);/g)].map(([, name, value]) => [name!, value!]));
+const themes = { light: colorsIn(light), dark: { ...colorsIn(light), ...colorsIn(dark) } };
+
+/** What it is used for, with the lowest APCA contrast (Lc) and WCAG 2 ratio it may have. */
+const uses = {
+  body: { lc: 90, ratio: 4.5 },
+  text: { lc: 75, ratio: 4.5 },
+  shape: { lc: 45, ratio: 3 },
+  disabled: { lc: 30, ratio: 1, opacity: 0.55 },
+};
+
+const pairs: [front: string, ground: string, use: keyof typeof uses][] = [
+  ["ink", "bg", "body"],
+  ["ink", "soft", "text"],
+  ["ink", "hover", "text"],
+  ["on-ink", "ink", "text"],
+  ["sub", "bg", "text"],
+  ["sub", "soft", "text"],
+  ["bad", "bg", "text"],
+  ["bad", "soft", "text"],
+  ["bad", "hover", "text"],
+  ["on-accent", "accent", "text"],
+  ["on-accent", "accent-hover", "text"],
+  ["accent", "bg", "shape"],
+  ["accent", "soft", "shape"],
+  ["edge", "bg", "shape"],
+  ["knob", "edge", "shape"],
+  ["knob", "accent", "shape"],
+  ["ink", "soft", "disabled"],
+  ["bad", "soft", "disabled"],
+  ["bad", "bg", "disabled"],
+  ["on-accent", "accent", "disabled"],
+];
+const decorative = ["line"];
+
+describe.each(Object.entries(themes))("%s", (_, colors) => {
+  test.each(pairs)("%s on %s, as %s", (front, ground, use) => {
+    const { lc, ratio, opacity = 1 } = { opacity: 1, ...uses[use] };
+    const page = toRgb(colors.bg!);
+    const [text, under] = [front, ground].map((name) => fade(toRgb(colors[name]!), page, opacity));
+    expect(apca(text!, under!)).toBeGreaterThanOrEqual(lc);
+    expect(wcag(text!, under!)).toBeGreaterThanOrEqual(ratio);
+  });
+});
+
+test("every color is either checked or only decoration", () => {
+  const checked = new Set([...pairs.flatMap(([front, ground]) => [front, ground]), ...decorative]);
+  expect([...checked].sort()).toEqual(Object.keys(themes.light).sort());
+  expect(Object.keys(themes.light)).toEqual(expect.arrayContaining(Object.keys(colorsIn(dark))));
+});
+
+test("the measure matches APCA's published values", () => {
+  expect(apca(toRgb("#888"), toRgb("#fff"))).toBeCloseTo(63.06, 1);
+  expect(apca(toRgb("#fff"), toRgb("#888"))).toBeCloseTo(68.54, 1);
+  expect(apca(toRgb("#000"), toRgb("#aaa"))).toBeCloseTo(58.15, 1);
+});

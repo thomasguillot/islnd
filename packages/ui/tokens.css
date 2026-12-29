@@ -1,18 +1,19 @@
 :root {
   color-scheme: light dark;
 
-  --bg: #fff;
+  --bg: #ffffff;
   --soft: #f4f3f1;
   --hover: #eae8e4;
   --line: #dddad5;
   --edge: #8b8781;
   --ink: #1c1b19;
-  --sub: #67645e;
-  --on-ink: #fff;
-  --bad: #b3261e;
-  --accent: #f26a1b;
-  --on-accent: #1c1b19;
-  --knob: #fff;
+  --sub: #5f5c56;
+  --on-ink: #ffffff;
+  --bad: #8f1812;
+  --accent: #186a7f;
+  --accent-hover: #14596b;
+  --on-accent: #ffffff;
+  --knob: #ffffff;
 
   --font: Geist, -apple-system, sans-serif;
   --text: 0.875rem;
@@ -55,10 +56,14 @@
     --soft: #262523;
     --hover: #32302d;
     --line: #3d3b37;
-    --edge: #85817a;
+    --edge: #a19d95;
     --ink: #f2f0ec;
-    --sub: #aaa69e;
+    --sub: #d4d0c9;
     --on-ink: #1b1a19;
-    --bad: #ff9b8f;
+    --bad: #ffc8c1;
+    --accent: #a2dbe9;
+    --accent-hover: #bbe6f0;
+    --on-accent: #06232c;
+    --knob: #1b1a19;
   }
 }
