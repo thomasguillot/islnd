@@ -3,17 +3,30 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use objc2_foundation::{NSComparisonResult, NSString};
+
+use crate::record::{is_direction_change, is_invisible};
+
 const NAME_BYTE_LIMIT: usize = 255;
 const EXTENSION_BYTE_LIMIT: usize = 200;
 
-pub fn free_name(folder: &Path, suggested: &str) -> PathBuf {
+pub fn free_name(folder: &Path, suggested: &str, taken: &[PathBuf]) -> PathBuf {
     let name = safe_name(suggested);
-    let (stem, extension) = split_extension(&name);
-    let existing: Vec<String> = fs::read_dir(folder)
+    let (stem, mut extension) = split_extension(&name);
+    if !is_visible(stem) && !is_visible(extension.trim_start_matches('.')) {
+        extension = "";
+    }
+    let listed = fs::read_dir(folder)
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().to_lowercase())
+        .map(|entry| entry.file_name());
+    let downloading = taken
+        .iter()
+        .filter_map(|path| path.file_name().map(ToOwned::to_owned));
+    let existing: Vec<_> = listed
+        .chain(downloading)
+        .map(|name| NSString::from_str(&name.to_string_lossy()))
         .collect();
     let mut number = 1;
     loop {
@@ -23,19 +36,34 @@ pub fn free_name(folder: &Path, suggested: &str) -> PathBuf {
             format!(" {number}")
         };
         let room = NAME_BYTE_LIMIT - suffix.len() - extension.len();
-        let candidate = format!("{}{suffix}{extension}", shorten(stem, room));
+        let mut short = shorten(stem, room);
+        if !is_visible(short) {
+            short = "download";
+        }
+        let candidate = format!("{short}{suffix}{extension}");
         let path = folder.join(&candidate);
-        // The listing catches other letter case on volumes that tell it apart.
-        if !existing.contains(&candidate.to_lowercase()) && path.symlink_metadata().is_err() {
+        let wanted = NSString::from_str(&candidate);
+        // Like APFS, this ignores letter case and how accented letters are composed.
+        let listed = existing
+            .iter()
+            .any(|name| name.caseInsensitiveCompare(&wanted) == NSComparisonResult::Same);
+        if !listed && path.symlink_metadata().is_err() {
             return path;
         }
         number += 1;
     }
 }
 
+fn is_visible(text: &str) -> bool {
+    text.chars().any(|c| !c.is_whitespace() && !is_invisible(c))
+}
+
 fn safe_name(suggested: &str) -> String {
     let last = suggested.rsplit(['/', '\\']).next().unwrap_or_default();
-    let readable: String = last.chars().filter(|&c| !is_unsafe(c)).collect();
+    let readable: String = last
+        .chars()
+        .filter(|&c| !c.is_control() && !is_direction_change(c))
+        .collect();
     let name = readable
         .trim_start_matches(|c: char| c == '.' || c.is_whitespace())
         .trim_end();
@@ -44,14 +72,6 @@ fn safe_name(suggested: &str) -> String {
     } else {
         name.to_owned()
     }
-}
-
-fn is_unsafe(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        )
 }
 
 fn split_extension(name: &str) -> (&str, &str) {

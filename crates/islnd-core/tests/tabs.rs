@@ -210,3 +210,13 @@ fn restore_clamps_the_active_tab_and_refuses_an_empty_list() {
     assert_eq!(active(&tabs), "b");
     assert!(TabList::restore(Vec::new(), 0).is_none());
 }
+
+#[test]
+fn a_move_that_moves_nothing_keeps_the_run() {
+    let mut tabs = TabList::new(url("a"));
+    let b = tabs.open(url("b"), false);
+    assert!(tabs.move_to(b, 1));
+    assert!(tabs.move_to(b, 99));
+    tabs.open(url("c"), false);
+    assert_eq!(names(&tabs), ["a", "b", "c"]);
+}

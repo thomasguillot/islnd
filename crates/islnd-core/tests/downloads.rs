@@ -3,7 +3,7 @@ use std::{fs, os::unix::fs::symlink, path::Path};
 use islnd_core::free_name;
 
 fn name_in(folder: &Path, suggested: &str) -> String {
-    let path = free_name(folder, suggested);
+    let path = free_name(folder, suggested, &[]);
     assert_eq!(path.parent(), Some(folder));
     path.file_name().unwrap().to_str().unwrap().to_owned()
 }
@@ -126,4 +126,58 @@ fn letter_case_does_not_make_a_name_free() {
 fn a_missing_folder_leaves_the_name_free() {
     let folder = tempfile::tempdir().unwrap();
     assert_eq!(name_in(&folder.path().join("gone"), "a.txt"), "a.txt");
+}
+
+fn name_while_downloading(downloading: &[&str], suggested: &str) -> String {
+    let folder = tempfile::tempdir().unwrap();
+    let taken: Vec<_> = downloading.iter().map(|n| folder.path().join(n)).collect();
+    let path = free_name(folder.path(), suggested, &taken);
+    path.file_name().unwrap().to_str().unwrap().to_owned()
+}
+
+#[test]
+fn downloads_in_progress_are_taken() {
+    assert_eq!(name_while_downloading(&["a.txt"], "a.txt"), "a 2.txt");
+    assert_eq!(
+        name_while_downloading(&["a.txt", "a 2.txt"], "a.txt"),
+        "a 3.txt"
+    );
+    assert_eq!(name_while_downloading(&["b.txt"], "a.txt"), "a.txt");
+}
+
+#[test]
+fn downloads_in_progress_are_compared_as_macos_does() {
+    assert_eq!(name_while_downloading(&["A.TXT"], "a.txt"), "a 2.txt");
+    assert_eq!(
+        name_while_downloading(&["\u{c9}t\u{e9}"], "e\u{301}te\u{301}"),
+        "e\u{301}te\u{301} 2"
+    );
+}
+
+#[test]
+fn an_invisible_name_becomes_download() {
+    for suggested in [
+        "\u{200b}",
+        "\u{3164} \u{2800}",
+        "\u{200b}.\u{200b}",
+        "\u{feff}.",
+    ] {
+        assert_eq!(name_with(&[], suggested), "download", "{suggested:?}");
+    }
+    assert_eq!(name_with(&[], "\u{200b}.pdf"), "download.pdf");
+    assert_eq!(name_with(&[], ".\u{200b}.tar.gz"), "download.tar.gz");
+    assert_eq!(
+        name_with(&["download.pdf"], "\u{200b}.pdf"),
+        "download 2.pdf"
+    );
+    let padded = format!("{}a.pdf", "\u{200b}".repeat(100));
+    assert_eq!(name_with(&[], &padded), "download.pdf");
+}
+
+#[test]
+fn joined_emoji_are_kept() {
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    assert_eq!(name_with(&[], family), family);
+    let png = format!("{family}.png");
+    assert_eq!(name_with(&[], &png), png);
 }

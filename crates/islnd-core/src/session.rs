@@ -33,13 +33,48 @@ impl Frame {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Stored")]
 pub struct SessionState {
     pub schema: u32,
     pub last_opened: Option<u64>,
-    #[serde(default, deserialize_with = "usable_frame")]
     pub frame: Option<Frame>,
     pub tabs: Vec<Url>,
     pub active: usize,
+}
+
+#[derive(Deserialize)]
+struct Stored {
+    schema: u32,
+    last_opened: Option<u64>,
+    #[serde(default, deserialize_with = "usable_frame")]
+    frame: Option<Frame>,
+    #[serde(default)]
+    tabs: Vec<Value>,
+    #[serde(default)]
+    active: Value,
+}
+
+impl From<Stored> for SessionState {
+    fn from(stored: Stored) -> Self {
+        let wanted = stored.active.as_u64().unwrap_or_default() as usize;
+        let mut tabs: Vec<Url> = Vec::new();
+        let mut active = wanted;
+        for (index, value) in stored.tabs.into_iter().enumerate() {
+            match serde_json::from_value(value) {
+                Ok(url) => tabs.push(url),
+                Err(_) if index < wanted => active -= 1,
+                Err(_) if index == wanted => active = 0,
+                Err(_) => {}
+            }
+        }
+        Self {
+            schema: stored.schema,
+            last_opened: stored.last_opened,
+            frame: stored.frame,
+            tabs,
+            active,
+        }
+    }
 }
 
 impl Default for SessionState {

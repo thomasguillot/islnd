@@ -148,20 +148,18 @@ pub fn parse_name(input: &str) -> Result<String, Error> {
 }
 
 fn is_forbidden(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '/' | ':'
-                | '\u{061C}'
-                | '\u{200E}'
-                | '\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-        )
+    c.is_control() || matches!(c, '/' | ':') || is_direction_change(c)
+}
+
+pub(crate) fn is_direction_change(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 // Unicode's default ignorable code points, and the blank Braille pattern.
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'

@@ -103,9 +103,13 @@ impl TabList {
         let Some(from) = self.position(id) else {
             return false;
         };
+        let to = index.min(self.tabs.len() - 1);
+        if to == from {
+            return true;
+        }
         let active = self.active().id;
         let tab = self.tabs.remove(from);
-        self.tabs.insert(index.min(self.tabs.len()), tab);
+        self.tabs.insert(to, tab);
         self.active = self.position(active).unwrap_or_default();
         self.opened_in_background.clear();
         true

@@ -258,3 +258,38 @@ fn twenty_tabs_are_kept_and_the_active_one_is_among_them() {
         assert_eq!(tabs[kept], page(active));
     }
 }
+
+fn load_tabs(tabs_and_active: &str) -> SessionState {
+    let (_dir, paths, id) = setup();
+    let saved = r#"{"x":-100,"y":20.5,"width":1200,"height":800}"#;
+    write(
+        &paths,
+        &format!(r#"{{"schema":1,"last_opened":5,"frame":{saved},{tabs_and_active}}}"#),
+    );
+    let loaded = SessionState::load(&paths, &id);
+    assert_eq!(loaded.last_opened, Some(5), "{tabs_and_active}");
+    assert_eq!(loaded.frame, Some(frame()), "{tabs_and_active}");
+    loaded
+}
+
+const MIXED: &str = r#""tabs":["nonsense","https://example.com/1",7,"https://example.com/2",null]"#;
+
+#[test]
+fn unreadable_tabs_are_dropped_and_the_same_page_stays_active() {
+    for (active, expected) in [(1, 0), (3, 1), (0, 0), (2, 0), (4, 0)] {
+        let loaded = load_tabs(&format!(r#"{MIXED},"active":{active}"#));
+        assert_eq!(loaded.tabs, [page(1), page(2)]);
+        assert_eq!(loaded.active, expected, "{active}");
+    }
+}
+
+#[test]
+fn a_missing_or_negative_active_tab_is_the_first() {
+    for active in ["", r#","active":-1"#, r#","active":null"#] {
+        let loaded = load_tabs(&format!(
+            r#""tabs":["https://example.com/1","https://example.com/2"]{active}"#
+        ));
+        assert_eq!(loaded.tabs, [page(1), page(2)]);
+        assert_eq!(loaded.active, 0, "{active}");
+    }
+}
