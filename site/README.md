@@ -45,7 +45,7 @@ The coasts come from the same formulas in `water.glsl` and `coast.ts`, so the st
 
 ## Content security policy
 
-Send this header with every response:
+`public/_headers` sends this header with every response on Spacefast. Another host needs it set there:
 
 ```
 Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
