@@ -140,8 +140,8 @@ xattr -cr "$app"
 node "$root/scripts/check-registry.mjs" "$app" "$root/app/dist" || fail "Nothing was built."
 
 # From the inside out: a bundle's signature seals what is already signed.
-codesign --force --sign - --identifier com.thomasguillot.islnd.runtime "$resources/template/islnd-runtime"
-codesign --force --sign - "$app"
+codesign --force --sign - --options runtime --identifier com.thomasguillot.islnd.runtime "$resources/template/islnd-runtime"
+codesign --force --sign - --options runtime "$app"
 codesign --verify --strict "$resources/template/islnd-runtime"
 codesign --verify --deep --strict "$app" || fail "The signature doesn't hold."
 
