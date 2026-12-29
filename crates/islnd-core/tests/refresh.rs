@@ -752,3 +752,68 @@ fn refresh_leaves_the_app_alone_when_the_classic_icon_is_missing() {
     assert!(error.contains(missing.to_str().unwrap()), "{error}");
     assert_eq!(bundled_icon(&app), ICON);
 }
+
+#[test]
+fn an_icon_that_cannot_be_put_in_place_leaves_no_previous_copy() {
+    let s = setup();
+    let (mut record, source) = s.custom("Mail");
+    s.create(&record).unwrap();
+    let ino = fs::metadata(s.copy_of(&record)).unwrap().ino();
+    fs::write(source, OTHER_ICON).unwrap();
+    record.name = "Work".into();
+    // The staged icon is the only hidden file in the folder, and goes just before it is placed.
+    let icons = s.paths.data.join("icons");
+    let running = RemovesStaged(icons, Cell::new(0));
+    assert!(matches!(
+        s.update(&record, &running),
+        Err(Error::NotSaved { .. })
+    ));
+    assert_eq!(fs::metadata(s.copy_of(&record)).unwrap().ino(), ino);
+    assert_eq!(s.icons(), 1);
+}
+
+struct RemovesStaged(PathBuf, Cell<u32>);
+
+impl Running for RemovesStaged {
+    fn is_running(&self, _: &str, _: &Path) -> bool {
+        if self.1.replace(self.1.get() + 1) > 0 {
+            for entry in fs::read_dir(&self.0).unwrap() {
+                let entry = entry.unwrap();
+                if entry.file_name().to_string_lossy().starts_with('.') {
+                    fs::remove_file(entry.path()).unwrap();
+                }
+            }
+        }
+        false
+    }
+}
+
+#[test]
+fn leftover_previous_icons_are_removed_by_the_next_operation_on_their_record() {
+    let s = setup();
+    let (record, _) = s.custom("Mail");
+    s.create(&record).unwrap();
+    let icons = s.paths.data.join("icons");
+    let previous = |id: &str| icons.join(format!("{id}.previous-abc123.icns"));
+    let ours = previous(record.id.as_str());
+    let theirs = previous("abcd2345");
+    fs::write(&theirs, ICON).unwrap();
+    let operations: [&dyn Fn(); 3] = [
+        &|| {
+            s.create(&record).unwrap();
+        },
+        &|| {
+            s.update(&s.stored(&record), &Fake(true)).unwrap();
+        },
+        &|| {
+            s.refresh(&record, &Fake(false)).unwrap();
+        },
+    ];
+    for operation in operations {
+        fs::write(&ours, ICON).unwrap();
+        operation();
+        assert!(!ours.exists());
+        assert!(theirs.exists());
+        assert!(s.copy_of(&record).is_file());
+    }
+}

@@ -92,6 +92,7 @@ pub fn create(
     paths: &Paths,
 ) -> Result<(PathBuf, AppRecord), Error> {
     let _lock = lock(&record.id, paths)?;
+    remove_previous_icons(&record.id, paths);
     let fresh = find_installed(record, paths).is_none();
     record.validate()?;
     let icon = stage_icon(record, template, paths)?;
@@ -122,6 +123,7 @@ pub fn update(
     running: &dyn Running,
 ) -> Result<(PathBuf, AppRecord), Error> {
     let _lock = lock(&record.id, paths)?;
+    remove_previous_icons(&record.id, paths);
     let store = Store::new(paths);
     let stored = store.load(&record.id)?;
     let mut record = record.clone();
@@ -160,6 +162,7 @@ pub fn refresh(
     running: &dyn Running,
 ) -> Result<Refreshed, Error> {
     let _lock = lock(&record.id, paths)?;
+    remove_previous_icons(&record.id, paths);
     // The record passed in may date from before another operation we waited for.
     let record = Store::new(paths).load(&record.id)?;
     let app =
@@ -250,18 +253,16 @@ fn keep_with(
         }
         return Ok(record);
     };
-    // Renaming needs no free space, unlike writing the old bytes again.
+    // Renaming needs no free space, unlike writing the old bytes again, and leaves no gap.
     let (undone, failure, at) = match &aside {
         Some(aside) => (
-            fs::rename(aside, &copy),
+            // Renaming one link of a file onto another does nothing, so it is removed after.
+            fs::rename(aside, &copy).and_then(|()| remove_if_there(aside)),
             "the previous icon couldn't be put back",
             aside,
         ),
         None => (
-            fs::remove_file(&copy).or_else(|e| match e.kind() {
-                ErrorKind::NotFound => Ok(()),
-                _ => Err(e),
-            }),
+            remove_if_there(&copy),
             "the new icon couldn't be removed",
             &copy,
         ),
@@ -276,20 +277,45 @@ fn keep_with(
     }
 }
 
-// A new name each time, so a copy that an earlier failure left aside is not overwritten.
+fn remove_if_there(file: &Path) -> io::Result<()> {
+    fs::remove_file(file).or_else(|e| match e.kind() {
+        ErrorKind::NotFound => Ok(()),
+        _ => Err(e),
+    })
+}
+
+fn previous_prefix(id: &AppId) -> String {
+    format!("{}.previous-", id.as_str())
+}
+
+// A link, so the icon never leaves its own name. A new name each time, so a copy that an
+// earlier failure left aside is not overwritten.
 fn set_aside(copy: &Path, id: &AppId) -> io::Result<Option<PathBuf>> {
-    match fs::symlink_metadata(copy) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
-        Ok(_) => {}
-    }
-    let aside = tempfile::Builder::new()
-        .prefix(&format!("{}.previous-", id.as_str()))
+    let linked = tempfile::Builder::new()
+        .prefix(&previous_prefix(id))
         .suffix(".icns")
-        .tempfile_in(copy.parent().unwrap_or(Path::new(".")))?
-        .into_temp_path();
-    fs::rename(copy, &aside)?;
-    Ok(Some(aside.keep()?))
+        .make_in(copy.parent().unwrap_or(Path::new(".")), |aside| {
+            fs::hard_link(copy, aside)
+        });
+    match linked {
+        Ok(aside) => Ok(Some(aside.into_temp_path().keep()?)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+// Only for the holder of the record's lock, as no other operation can then be using them.
+fn remove_previous_icons(id: &AppId, paths: &Paths) {
+    let Ok(entries) = fs::read_dir(paths.data.join("icons")) else {
+        return;
+    };
+    let prefix = previous_prefix(id);
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            // One left behind is never read, so failing to remove it is harmless.
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 // Held until the file is closed. The file stays, as removing it would split the lock in two.
@@ -346,9 +372,23 @@ fn not_saved(installed: Result<PathBuf, Error>, cause: Error) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     use super::*;
+
+    #[test]
+    fn setting_the_previous_icon_aside_leaves_it_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = AppId::random();
+        let copy = dir.path().join("icon.icns");
+        fs::write(&copy, "old").unwrap();
+
+        let aside = set_aside(&copy, &id).unwrap().unwrap();
+
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "old");
+        let ino = |path: &Path| fs::metadata(path).unwrap().ino();
+        assert_eq!(ino(&aside), ino(&copy));
+    }
 
     #[test]
     fn an_icon_that_cannot_be_put_back_is_reported_with_where_it_is() {
