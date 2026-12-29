@@ -110,7 +110,7 @@ export interface Library {
 export interface Site {
   url: string;
   name: string | null;
-  icon: { dataUrl: string; kind: "png" | "jpeg" | "svg" | "ico" | "webp" } | null;
+  icon: { dataUrl: string; kind: "png" | "jpeg" | "webp" } | null;
 }
 
 export interface Details {
