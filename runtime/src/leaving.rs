@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 // The web engine reports a page as closed 50 ms after asking it, answer or not. That can come after
 // the person chose Stay.
 const STAYS_FOR: Duration = Duration::from_secs(5);
-/// How long a page that hangs keeps the app waiting.
+/// How long a page may take to answer before the person is asked instead.
 pub const HANGS_AFTER: Duration = Duration::from_secs(3);
 
 /// Why a page should go.
@@ -37,6 +37,31 @@ impl Stage {
             Self::Asking(goal, _) => Some(goal),
             _ => None,
         }
+    }
+
+    /// Says whether the page has to be asked. One that already is isn't asked twice, but if the
+    /// app is to quit now, its answer counts for that.
+    pub fn ask(&mut self, wanted: Goal, now: Instant) -> bool {
+        match self {
+            Self::Asking(goal, _) | Self::Closing(goal) => {
+                if wanted == Goal::Quit {
+                    *goal = wanted;
+                }
+                false
+            }
+            Self::Open | Self::Stayed(_) => {
+                *self = Self::Asking(wanted, now);
+                true
+            }
+        }
+    }
+
+    /// Gives a page that is being asked its full time again. Says whether it is.
+    pub fn wait(&mut self, now: Instant) -> bool {
+        if let Self::Asking(_, at) = self {
+            *at = now;
+        }
+        matches!(self, Self::Asking(..))
     }
 
     /// Whether a page never answered.
@@ -153,9 +178,26 @@ mod tests {
     #[test]
     fn a_page_that_never_answers_hangs() {
         let now = Instant::now();
-        let stage = Stage::Asking(Goal::Close, now);
+        let mut stage = Stage::Asking(Goal::Close, now);
         assert!(!stage.hangs(now) && stage.hangs(now + HANGS_AFTER));
         assert!(!Stage::Open.hangs(now + STAYS_FOR));
+        assert!(stage.wait(now + HANGS_AFTER));
+        assert!(!stage.hangs(now + HANGS_AFTER) && stage.hangs(now + 2 * HANGS_AFTER));
+        assert!(!Stage::Stayed(now).wait(now));
+    }
+
+    #[test]
+    fn a_page_is_asked_once_at_a_time() {
+        let now = Instant::now();
+        let mut stage = Stage::Open;
+        assert!(stage.ask(Goal::Close, now));
+        assert!(!stage.ask(Goal::Close, now));
+        assert!(!stage.ask(Goal::Quit, now) && !stage.ask(Goal::Close, now));
+        assert_eq!(stage.goal(), Some(Goal::Quit));
+        stage.answer(true, now);
+        assert!(!stage.ask(Goal::Close, now));
+        stage = Stage::Stayed(now);
+        assert!(stage.ask(Goal::Close, now));
     }
 
     #[test]

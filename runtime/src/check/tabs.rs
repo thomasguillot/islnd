@@ -11,6 +11,7 @@ use crate::{private, site, unsaved};
 
 const LEFT: [NSEventType; 2] = [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp];
 const RUNS: usize = 5;
+pub const NO_ANSWER: &str = "This page isn't responding. Changes may be lost.";
 
 impl Driver {
     pub fn windows(&self) {
@@ -21,6 +22,7 @@ impl Driver {
         self.background();
         self.keyboard_pattern();
         self.leaving();
+        self.busy();
         self.frozen();
         self.memory();
         self.crash();
@@ -258,9 +260,52 @@ impl Driver {
         sleep(Duration::from_millis(500));
         expect("a page hangs", js(&tab.site, "1"), "");
         self.close_tab(&self.tab_ids()[1]);
-        self.wait("a page that hangs can still be closed", || {
-            self.tab_ids().len() == 1
+        self.wait("a page that hangs says so", || self.sheet() == NO_ANSWER);
+        self.press_in_sheet("Wait");
+        sleep(Duration::from_millis(1000));
+        expect("Wait gives it time", self.sheet(), "");
+        self.wait("and asks again", || self.sheet() == NO_ANSWER);
+        self.press_when_ready("Close");
+        self.wait("Close closes it", || self.tab_ids().len() == 1);
+    }
+
+    fn busy(&self) {
+        let tab = self.unsaved_tab();
+        js(
+            &tab.site,
+            "(setTimeout(()=>{const start=Date.now();while(Date.now()-start<6000);},100),1)",
+        );
+        sleep(Duration::from_millis(300));
+        let id = self.tab_ids()[1].clone();
+        self.close_tab(&id);
+        self.close_tab(&id);
+        self.wait("a busy page isn't closed unasked", || {
+            self.sheet() == NO_ANSWER
         });
+        self.wait("and asks for itself once it can", || {
+            self.sheet().starts_with("Leave this page?")
+        });
+        self.close_tab(&id);
+        sleep(Duration::from_millis(500));
+        self.press_in_sheet("Stay");
+        sleep(Duration::from_millis(1500));
+        expect("closing it three times asks once", self.sheet(), "");
+        expect("and Stay holds", self.tab_ids().len().to_string(), "2");
+        js(&tab.site, "(setTimeout(()=>alert('First'),100),1)");
+        self.wait("an alert comes up", || self.sheet().ends_with("First"));
+        self.close_tab(&id);
+        sleep(Duration::from_millis(3500));
+        check(
+            "closing the page lets it be answered",
+            self.sheet().ends_with("First"),
+            self.sheet(),
+        );
+        self.press_in_sheet("OK");
+        self.wait("and then asks again", || {
+            self.sheet().starts_with("Leave this page?")
+        });
+        self.press_in_sheet("Leave");
+        self.wait("and Leave closes it", || self.tab_ids().len() == 1);
     }
 
     /// The web engine gives up on a page that can't answer, also after Stay.

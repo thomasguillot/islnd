@@ -5,15 +5,16 @@ use islnd_core::Closed;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::NSView;
 use objc2_foundation::{NSError, ns_string};
-use objc2_web_kit::WKWebView;
 
 use crate::{
     fullscreen, input,
     later::later,
     leaving::{Goal, HANGS_AFTER, Next, Stage},
-    private, questions, quit, session,
+    private,
+    questions::{self, Question, Topic},
+    quit, session,
     site::{change, change_site, read, read_site, show_active, top_row, view},
-    unsaved,
+    unsaved, window,
 };
 
 // The page usually closes first.
@@ -33,36 +34,68 @@ pub fn request(id: u32) {
 /// Has a page say whether it can go. Says whether to wait for its answer.
 pub fn ask(id: u32, goal: Goal) -> bool {
     let Some(view) = view(id) else { return false };
-    change_site(id, |site| site.stage = Stage::Asking(goal, Instant::now()));
+    if change_site(id, |site| site.stage.ask(goal, Instant::now())) == Some(false) {
+        window::bring_forward(id);
+        return true;
+    }
     match private::try_close(&view) {
         Some(true) => {
             change_site(id, |site| site.stage = Stage::Stayed(Instant::now()));
             return false;
         }
-        Some(false) => when_through(id, &view),
+        Some(false) => {}
         None => unsaved::ask(id, &view),
     }
-    later(HANGS_AFTER.as_secs_f64(), move || {
-        if read_site(id, |site| site.stage.hangs(Instant::now())) == Some(true)
-            && !questions::waiting(id)
-        {
-            eprintln!("a page hangs, so it closes without being asked");
-            settled(id);
-        }
-    });
+    if questions::waiting(id) {
+        window::bring_forward(id);
+    }
+    wait_for(id);
     true
 }
 
-// The page runs this after its own check, and only gets to it once a question it had is answered.
-fn when_through(id: u32, view: &WKWebView) {
+/// Waits for a page that is being asked, and has the person decide if it takes too long.
+pub fn wait_for(id: u32) {
+    let asked = change_site(id, |site| site.stage.wait(Instant::now()));
+    let Some(view) = view(id).filter(|_| asked == Some(true)) else {
+        return;
+    };
+    // The page runs this after its own check, and only gets to it once it is through.
     let done = RcBlock::new(move |_: *mut AnyObject, _: *mut NSError| settled(id));
     unsafe { view.evaluateJavaScript_completionHandler(ns_string!("0"), Some(&done)) };
+    later(HANGS_AFTER.as_secs_f64(), move || {
+        let hangs = read_site(id, |site| site.stage.hangs(Instant::now())) == Some(true);
+        if hangs && !questions::waiting(id) {
+            ask_instead(id);
+        }
+    });
 }
 
-/// The page is through with being asked.
-pub fn settled(id: u32) {
+// Any other answer than Close leaves the page being asked, and then the wait starts again.
+fn ask_instead(id: u32) {
+    questions::withdraw(id, Topic::Hanging);
+    window::bring_forward(id);
+    let question = Question {
+        title: "This page isn't responding.".to_owned(),
+        text: "Changes may be lost.".to_owned(),
+        buttons: ["Wait", "Close"],
+        careful: true,
+        topic: Topic::Hanging,
+        ..Question::default()
+    };
+    questions::ask(id, question, move |answer| {
+        if answer.button == Some(1) {
+            settled(id);
+        }
+    });
+}
+
+/// The page is through with being asked, or the person won't wait for it.
+fn settled(id: u32) {
     let has_question = questions::waiting(id);
     let next = change_site(id, |site| site.stage.settled(has_question, Instant::now()));
+    if !has_question {
+        questions::withdraw(id, Topic::Hanging);
+    }
     follow(id, next);
 }
 

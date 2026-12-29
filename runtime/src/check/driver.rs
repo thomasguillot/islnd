@@ -183,6 +183,12 @@ impl Driver {
         });
     }
 
+    /// For a button that only works after a moment.
+    pub fn press_when_ready(&self, title: &'static str) {
+        sleep(Duration::from_millis(600));
+        self.press_in_sheet(title);
+    }
+
     pub fn wait(&self, name: &str, done: impl Fn() -> bool) {
         sleep(Duration::from_millis(100));
         let passed = self.until(done);

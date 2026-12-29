@@ -7,7 +7,7 @@ use objc2_web_kit::WKFrameInfo;
 
 use crate::{
     closing, links,
-    questions::{self, Question},
+    questions::{self, Question, Topic},
     site, window,
 };
 
@@ -127,22 +127,29 @@ pub fn leave(site: u32, frame: &WKFrameInfo, done: &DynBlock<dyn Fn(Bool)>) {
 
 pub fn leave_page(site: u32, asker: String, done: impl FnOnce(bool) + 'static) {
     if closing::is_asked(site) {
+        questions::withdraw(site, Topic::Hanging);
         window::bring_forward(site);
     }
     let question = Question {
         title: "Leave this page?".to_owned(),
         text: format!("{asker} may not have saved your changes."),
         buttons: ["Stay", "Leave"],
+        topic: Topic::Leaving,
         ..Question::default()
     };
     questions::ask(site, question, move |answer| {
-        let leave = answer.button != Some(0);
+        let leave = answer.button == Some(1) || answer.is_gone;
         done(leave);
         closing::answered(site, leave);
     });
 }
 
+// A page that is being asked whether it can go gets no more of its own questions, or it could put
+// that off forever.
 fn ask(site: u32, mut question: Question, answer: impl FnOnce(Option<String>) + 'static) {
+    if closing::is_asked(site) {
+        return answer(None);
+    }
     match site::turn(site) {
         Turn::Skip => return answer(None),
         Turn::AskOrStop => question.can_stop = true,
