@@ -2,7 +2,7 @@
 !.github/
 !.well-known/
 .DS_Store
-docs/
+/docs/
 target/
 node_modules/
 dist/
