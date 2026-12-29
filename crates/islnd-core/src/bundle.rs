@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     ffi::CString,
     fs,
     io::{self, ErrorKind},
@@ -250,12 +251,48 @@ fn bundles(apps_dir: &Path, device: u64, id: &AppId) -> Vec<(PathBuf, u64)> {
         .collect()
 }
 
+pub(crate) fn original(id: &AppId, name: Option<&str>, paths: &Paths) -> Option<(PathBuf, u64)> {
+    let device = fs::metadata(&paths.apps).ok()?.dev();
+    pick(bundles(&paths.apps, device, id), id, name, paths)
+}
+
+/// [`find_installed`] for several apps, reading the apps folder only once.
+pub fn find_all_installed(records: &[AppRecord], paths: &Paths) -> Vec<Option<PathBuf>> {
+    let mut ours = HashMap::<AppId, Vec<(PathBuf, u64)>>::new();
+    let folder =
+        fs::metadata(&paths.apps).and_then(|meta| Ok((meta.dev(), fs::read_dir(&paths.apps)?)));
+    if let Ok((device, entries)) = folder {
+        for entry in entries.flatten() {
+            let app = entry.path();
+            let id = bundle_id_of(&app).and_then(|found| AppId::from_bundle_id(&found));
+            if let (Some(id), Ok(meta)) = (id, fs::symlink_metadata(&app))
+                && meta.dev() == device
+            {
+                ours.entry(id).or_default().push((app, meta.ino()));
+            }
+        }
+    }
+    records
+        .iter()
+        .map(|record| {
+            let found = ours.get(&record.id).cloned().unwrap_or_default();
+            pick(found, &record.id, Some(&record.name), paths).map(|(app, _)| app)
+        })
+        .collect()
+}
+
 // The bundle install put in place, under whatever name it has now. The last listed wins.
 // A restore or migration changes file numbers, so a lone bundle at the record's own name
 // is adopted.
-pub(crate) fn original(id: &AppId, name: Option<&str>, paths: &Paths) -> Option<(PathBuf, u64)> {
-    let device = fs::metadata(&paths.apps).ok()?.dev();
-    let mut found = bundles(&paths.apps, device, id);
+fn pick(
+    mut found: Vec<(PathBuf, u64)>,
+    id: &AppId,
+    name: Option<&str>,
+    paths: &Paths,
+) -> Option<(PathBuf, u64)> {
+    if found.is_empty() {
+        return None;
+    }
     let listed = listed(id, paths);
     let best = found
         .iter()

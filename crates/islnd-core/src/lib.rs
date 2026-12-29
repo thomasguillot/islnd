@@ -12,7 +12,9 @@ mod session;
 mod store;
 mod tabs;
 
-pub use bundle::{Template, find_installed, install, installed_version, macos_major};
+pub use bundle::{
+    Template, find_all_installed, find_installed, install, installed_version, macos_major,
+};
 pub use downloads::free_name;
 pub use icns::{IconPng, IconSet, pack_icns};
 pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, update};
