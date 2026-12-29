@@ -1,36 +1,45 @@
 use std::{
     cell::Cell,
     env,
-    ffi::{CString, c_char, c_int},
     io::{self, Read, Write},
+    mem::zeroed,
     process::exit,
-    ptr, slice, thread,
+    ptr, slice,
+    sync::atomic::{AtomicI32, Ordering},
+    thread,
+    time::{Duration, Instant},
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use block2::{DynBlock, RcBlock};
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
-    rc::Retained, runtime::ProtocolObject,
+    rc::Retained, runtime::ProtocolObject, sel,
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBitmapImageFileType, NSBitmapImageRep,
     NSColorSpace, NSDeviceRGBColorSpace, NSGraphicsContext, NSImage,
 };
 use objc2_foundation::{
-    NSDictionary, NSError, NSNumber, NSObject, NSObjectNSKeyValueCoding, NSObjectProtocol, NSPoint,
-    NSRect, NSRunLoop, NSSize, NSString, ns_string,
+    NSDictionary, NSError, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSSize,
+    NSString, ns_string,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKWebView,
     WKWebViewConfiguration, WKWebsiteDataStore,
 };
 
-use super::{DRAW, LONGEST_SIDE, PICTURE_LIMIT, READY, TOTAL_LIMIT, source};
+use super::{
+    DRAW, LONGEST_SIDE, PICTURE_LIMIT, READY, TOTAL_LIMIT,
+    sandbox::{Locked, lock_down},
+    source,
+};
 
-unsafe extern "C" {
-    fn sandbox_init(profile: *const c_char, flags: u64, error: *mut *mut c_char) -> c_int;
-}
+const MEMORY_LIMIT: u64 = 1 << 30;
+const MEMORY_CHECK: Duration = Duration::from_millis(20);
+
+// WebKit's processes that decode and draw, once they are known.
+static WORKERS: [AtomicI32; 2] = [const { AtomicI32::new(0) }; 2];
 
 /// Draws the picture on standard input and never returns, if that is what this process is for.
 /// Anyone can start it that way, so it gives up everything else before it reads a thing.
@@ -39,9 +48,12 @@ pub fn run_if_asked() {
     if args.next().is_none_or(|first| first != DRAW) {
         return;
     }
-    // Islnd ends this process in time. This is for when Islnd itself is gone.
     thread::spawn(|| {
-        thread::sleep(TOTAL_LIMIT);
+        // Islnd ends this process in time. The limit here is for when Islnd itself is gone.
+        let until = Instant::now() + TOTAL_LIMIT;
+        while Instant::now() < until && WORKERS.iter().map(memory).sum::<u64>() < MEMORY_LIMIT {
+            thread::sleep(MEMORY_CHECK);
+        }
         exit(1);
     });
     let sides: Option<Vec<u32>> = args.map(|side| side.to_str()?.parse().ok()).collect();
@@ -50,13 +62,27 @@ pub fn run_if_asked() {
             .iter()
             .all(|side| (1..=LONGEST_SIDE).contains(*side))
     {
-        draw(*width, *height);
+        lock_down().and_then(|locked| draw(&locked, *width, *height));
     }
     exit(1);
 }
 
-fn draw(width: u32, height: u32) -> Option<()> {
-    lock_down()?;
+// 0 when it isn't running.
+fn memory(process: &AtomicI32) -> u64 {
+    // SAFETY: plain numbers, for which 0 is a value.
+    let mut usage: libc::rusage_info_v4 = unsafe { zeroed() };
+    let process = process.load(Ordering::Relaxed);
+    // SAFETY: the buffer is of the kind that is asked for.
+    let result =
+        unsafe { libc::proc_pid_rusage(process, libc::RUSAGE_INFO_V4, (&raw mut usage).cast()) };
+    if process > 0 && result == 0 {
+        usage.ri_phys_footprint
+    } else {
+        0
+    }
+}
+
+fn draw(_: &Locked, width: u32, height: u32) -> Option<()> {
     let mut picture = Vec::new();
     let limit = PICTURE_LIMIT as u64 + 1;
     io::stdin().take(limit).read_to_end(&mut picture).ok()?;
@@ -89,10 +115,11 @@ fn draw(width: u32, height: u32) -> Option<()> {
         config
             .defaultWebpagePreferences()
             .setAllowsContentJavaScript(false);
-        config.setValue_forKey(
-            Some(&NSNumber::new_bool(false)),
-            ns_string!("drawsBackground"),
-        );
+        // Not documented, so it may be gone one day. The picture would have a white background.
+        if !config.respondsToSelector(sel!(_setDrawsBackground:)) {
+            return None;
+        }
+        let _: () = msg_send![&config, _setDrawsBackground: false];
         let frame = NSRect::new(NSPoint::ZERO, NSSize::new(width.into(), height.into()));
         let view = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, &config);
         view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -102,19 +129,6 @@ fn draw(width: u32, height: u32) -> Option<()> {
     };
     NSRunLoop::mainRunLoop().run();
     None
-}
-
-// WebKit's processes have sandboxes of their own. This one is for what they talk to.
-fn lock_down() -> Option<()> {
-    let home = env::home_dir()?.canonicalize().ok()?;
-    let profile = format!(
-        "(version 1)(allow default)(deny network*)(deny process-fork)(deny process-exec*)\
-         (deny file-write*)(deny file-read-data (subpath {:?}))",
-        home.to_str()?
-    );
-    let profile = CString::new(profile).ok()?;
-    // SAFETY: the profile is a C string, and the message is optional.
-    (unsafe { sandbox_init(profile.as_ptr(), 0, ptr::null_mut()) } == 0).then_some(())
 }
 
 struct Pages {
@@ -156,6 +170,7 @@ define_class!(
             let drawing = view.clone();
             let done = RcBlock::new(move |image: *mut NSImage, _: *mut NSError| {
                 if let Some(page) = &next {
+                    watch_memory(&view);
                     send(&[READY]);
                     // SAFETY: called on the main thread.
                     unsafe { view.loadHTMLString_baseURL(page, None) };
@@ -188,6 +203,20 @@ impl Delegate {
         });
         // SAFETY: the plain init of NSObject.
         unsafe { msg_send![super(this), init] }
+    }
+}
+
+// Not documented either. Without it, only the time is limited.
+fn watch_memory(view: &WKWebView) {
+    let [web, gpu] = &WORKERS;
+    // SAFETY: both take nothing and give a process ID.
+    unsafe {
+        if view.respondsToSelector(sel!(_webProcessIdentifier)) {
+            web.store(msg_send![view, _webProcessIdentifier], Ordering::Relaxed);
+        }
+        if view.respondsToSelector(sel!(_gpuProcessIdentifier)) {
+            gpu.store(msg_send![view, _gpuProcessIdentifier], Ordering::Relaxed);
+        }
     }
 }
 

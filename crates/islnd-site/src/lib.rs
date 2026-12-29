@@ -44,6 +44,8 @@ const MANIFEST_LIMIT: usize = 1 << 20;
 const ICON_LIMIT: usize = 3 << 20;
 // Of those the page lists, how many are tried before the favicon.
 const ICON_TRIES: usize = 7;
+// After the large ones and before the small ones.
+const SVG_SCORE: (u8, u32) = (2, 0);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SiteInfo {
@@ -71,12 +73,13 @@ pub enum ImageKind {
 }
 
 /// Returns what it found within 5 seconds, or sooner once `stop` is set.
-/// `prepare` gives an icon as it should be kept, or None to go on to the next one.
+/// `prepare` gives an icon as it should be kept, or None to go on to the next one. What it is
+/// handed along turns true once nobody waits for the icon any more.
 pub fn look_up(
     url: &Url,
     user_agent: &str,
     stop: &AtomicBool,
-    prepare: impl Fn(SiteIcon) -> Option<SiteIcon> + Send + Sync + 'static,
+    prepare: impl Fn(SiteIcon, &AtomicBool) -> Option<Vec<u8>> + Send + Sync + 'static,
 ) -> SiteInfo {
     look_up_with(url, user_agent, stop, SystemNet, prepare)
 }
@@ -86,7 +89,7 @@ fn look_up_with(
     user_agent: &str,
     stop: &AtomicBool,
     net: impl Net + Sync,
-    prepare: impl Fn(SiteIcon) -> Option<SiteIcon> + Send + Sync + 'static,
+    prepare: impl Fn(SiteIcon, &AtomicBool) -> Option<Vec<u8>> + Send + Sync + 'static,
 ) -> SiteInfo {
     let found = Arc::new(Mutex::new(SiteInfo {
         name: page::host_name(url),
@@ -205,7 +208,7 @@ struct Picked {
     tried: Vec<Url>,
 }
 
-impl<N: Net + Sync, P: Fn(SiteIcon) -> Option<SiteIcon> + Sync> Search<N, P> {
+impl<N: Net + Sync, P: Fn(SiteIcon, &AtomicBool) -> Option<Vec<u8>> + Sync> Search<N, P> {
     fn run(&self, url: &Url) {
         let mut private_ok = self.asked_local;
         let fetched = self.fetch(url, &mut private_ok, HTML_LIMIT, TooLong::Cut, PAGE_TIME);
@@ -311,15 +314,21 @@ impl<N: Net + Sync, P: Fn(SiteIcon) -> Option<SiteIcon> + Sync> Search<N, P> {
         let Some(icon) = bytes.and_then(image::read) else {
             return;
         };
-        let pixels = icon.pixels.filter(|&pixels| pixels <= PIXEL_LIMIT);
-        let score = match (icon.kind, pixels) {
-            (_, Some(pixels)) if pixels >= LARGE => (3, pixels),
-            (ImageKind::Svg, _) => (2, 0),
-            (_, pixels) => (1, pixels.unwrap_or(0)),
+        // Its place is known without preparing it, which takes time.
+        let is_svg = icon.kind == ImageKind::Svg;
+        if is_svg && picked.score >= SVG_SCORE {
+            return;
+        }
+        let Some(icon) = (self.prepare)(icon, &self.cancelled).and_then(image::read) else {
+            return;
         };
-        if score > picked.score
-            && let Some(icon) = (self.prepare)(icon)
-        {
+        // What it is now decides, as an ICO often names sizes it doesn't have.
+        let score = match icon.pixels.filter(|&pixels| pixels <= PIXEL_LIMIT) {
+            _ if is_svg => SVG_SCORE,
+            Some(pixels) if pixels >= LARGE => (3, pixels),
+            pixels => (1, pixels.unwrap_or(0)),
+        };
+        if score > picked.score {
             picked.score = score;
             locked(&self.found).icon = Some(icon);
         }

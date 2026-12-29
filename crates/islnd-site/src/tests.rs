@@ -36,7 +36,13 @@ impl Fake {
 
     fn look_up(&self, address: &str) -> SiteInfo {
         let url = address.parse().unwrap();
-        look_up_with(&url, "agent", &AtomicBool::new(false), self.clone(), Some)
+        look_up_with(
+            &url,
+            "agent",
+            &AtomicBool::new(false),
+            self.clone(),
+            |icon, _| Some(icon.bytes),
+        )
     }
 }
 

@@ -15,7 +15,7 @@ use block2::RcBlock;
 use islnd_core::{
     Error, Running, SystemRunning, SystemTrash, Trash, safari_user_agent, safari_version,
 };
-use islnd_site::{ImageKind, SiteIcon, SiteInfo};
+use islnd_site::{ImageKind, SiteInfo};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSModalResponse, NSModalResponseOK, NSOpenPanel,
@@ -80,13 +80,9 @@ impl System for Mac {
 
     fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
         let agent = safari_user_agent(safari_version().as_deref());
-        islnd_site::look_up(url, &agent, stop, |icon| match icon.kind {
-            ImageKind::Svg | ImageKind::Ico => Some(SiteIcon {
-                bytes: draw(&icon.bytes).ok()?,
-                kind: ImageKind::Png,
-                pixels: icon.pixels,
-            }),
-            _ => Some(icon),
+        islnd_site::look_up(url, &agent, stop, |icon, stop| match icon.kind {
+            ImageKind::Svg | ImageKind::Ico => draw(&icon.bytes, stop).ok(),
+            _ => Some(icon.bytes),
         })
     }
 
@@ -105,12 +101,12 @@ impl System for Mac {
     }
 
     fn draw_picture(&self, picture: &[u8]) -> Result<Vec<u8>, Failure> {
-        draw(picture)
+        draw(picture, &AtomicBool::new(false))
     }
 }
 
-fn draw(picture: &[u8]) -> Result<Vec<u8>, Failure> {
-    drawing::draw_picture(&env::current_exe()?, picture)
+fn draw(picture: &[u8], stop: &AtomicBool) -> Result<Vec<u8>, Failure> {
+    drawing::draw_picture(&env::current_exe()?, picture, stop)
 }
 
 fn running(bundle_id: &str) -> Vec<objc2::rc::Retained<NSRunningApplication>> {

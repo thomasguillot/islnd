@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use islnd_app::{ErrorCode, draw_picture};
 
 const WHITE: [u8; 4] = [255; 4];
@@ -232,12 +233,40 @@ fn hostile(server: &str) -> Vec<File> {
             square(LOGO).replace("</svg>", "<g><rect"),
             Either,
         ),
+        (
+            "21 pictures inside",
+            square(&pictures(21, 1, "data:")),
+            Refused,
+        ),
+        // Written so that they aren't counted.
+        (
+            "30 vast pictures inside",
+            square(&pictures(30, 8000, "data&#58;")),
+            Refused,
+        ),
         ("over 1 MB", square(&" ".repeat(1 << 20)), Refused),
     ];
     files
         .into_iter()
         .map(|(name, text, expected)| (name, text.into_bytes(), expected))
         .collect()
+}
+
+fn pictures(count: usize, side: u32, data: &str) -> String {
+    many(count, |i| {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, side, side);
+        encoder.set_depth(png::BitDepth::One);
+        encoder.set_compression(png::Compression::High);
+        let mut writer = encoder.write_header().unwrap();
+        let mut pixels = vec![0xFF; (side.div_ceil(8) * side) as usize];
+        // Each a little different, so that none is decoded for two.
+        pixels[0] = i as u8;
+        writer.write_image_data(&pixels).unwrap();
+        writer.finish().unwrap();
+        let png = STANDARD.encode(png);
+        format!("<image width='100' height='100' href='{data}image/png;base64,{png}'/>")
+    })
 }
 
 // A picture of one color, the way an ICO holds it: 32 bits a pixel, blue first, then a mask.
@@ -367,7 +396,8 @@ fn islnd() -> PathBuf {
 
 fn draw(picture: Vec<u8>) -> (Result<Vec<u8>, ErrorCode>, Duration) {
     let start = Instant::now();
-    let drawn = draw_picture(&islnd(), &picture).map_err(|failure| failure.code);
+    let drawn =
+        draw_picture(&islnd(), &picture, &AtomicBool::new(false)).map_err(|failure| failure.code);
     (drawn, start.elapsed())
 }
 
@@ -442,11 +472,24 @@ fn assert_gone(folder: &Path) {
     }
 }
 
+// As much of a PNG as Islnd looks at: the mark, and the sides.
+fn png_header(side: u16) -> Vec<u8> {
+    let [high, low] = side.to_be_bytes();
+    let sides = [0, 0, high, low, 0, 0, high, low];
+    [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", &sides[..]].concat()
+}
+
+fn printed(side: u16) -> String {
+    let bytes = png_header(side);
+    let octal: String = bytes.iter().map(|byte| format!("\\{byte:03o}")).collect();
+    format!("printf '{octal}'")
+}
+
 fn timed(script: &str) -> (Result<Vec<u8>, ErrorCode>, u64) {
     let folder = tempfile::tempdir().unwrap();
     let program = stand_in(folder.path(), script);
     let start = Instant::now();
-    let drawn = draw_picture(&program, square(LOGO).as_bytes());
+    let drawn = draw_picture(&program, square(LOGO).as_bytes(), &AtomicBool::new(false));
     let seconds = start.elapsed().as_secs();
     assert_gone(folder.path());
     (drawn.map_err(|failure| failure.code), seconds)
@@ -456,8 +499,8 @@ fn timed(script: &str) -> (Result<Vec<u8>, ErrorCode>, u64) {
 fn a_slow_start_costs_nothing_but_a_slow_drawing_is_ended() {
     let _alone = alone();
     let refused = Err(ErrorCode::PictureUnsupported);
-    let drawn = "printf '\\211PNG\\r\\n\\032\\n'";
-    let png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let drawn = printed(824);
+    let png = png_header(824);
     assert_eq!(
         timed(&format!("sleep 1.5; printf R; sleep 1; {drawn}")),
         (Ok(png), 2)
@@ -469,7 +512,9 @@ fn a_slow_start_costs_nothing_but_a_slow_drawing_is_ended() {
         (refused.clone(), 4)
     );
     // A picture before it is ready can't be one it drew.
-    assert_eq!(timed(drawn), (refused, 0));
+    assert_eq!(timed(&drawn), (refused.clone(), 0));
+    // Nor can one of another size be the one that was asked for.
+    assert_eq!(timed(&format!("printf R; {}", printed(823))), (refused, 0));
 }
 
 #[test]
@@ -477,23 +522,66 @@ fn a_program_that_reads_nothing_is_ended_and_the_next_one_waits_for_that() {
     let _alone = alone();
     let folder = tempfile::tempdir().unwrap();
     let stuck = stand_in(folder.path(), "exec sleep 60");
+    let never = AtomicBool::new(false);
     let start = Instant::now();
     thread::scope(|scope| {
         for _ in 0..2 {
             scope.spawn(|| {
                 // Too long for a pipe nobody reads.
-                let failure = draw_picture(&stuck, square(&" ".repeat(900_000)).as_bytes());
-                let code = failure.unwrap_err().code;
-                assert!(matches!(
-                    code,
-                    ErrorCode::PictureUnsupported | ErrorCode::Busy
-                ));
+                let long = square(&" ".repeat(900_000));
+                let failure = draw_picture(&stuck, long.as_bytes(), &never);
+                assert_eq!(failure.unwrap_err().code, ErrorCode::PictureUnsupported);
             });
         }
     });
     let time = start.elapsed();
-    assert!(time >= Duration::from_secs(4) && time < Duration::from_secs(10));
+    assert!(time >= Duration::from_secs(8) && time < Duration::from_secs(10));
     assert_gone(folder.path());
+}
+
+#[test]
+fn a_drawing_nobody_waits_for_any_more_ends_at_once() {
+    let _alone = alone();
+    let folder = tempfile::tempdir().unwrap();
+    let stuck = stand_in(folder.path(), "printf R; exec sleep 60");
+    let stop = AtomicBool::new(false);
+    let start = Instant::now();
+    thread::scope(|scope| {
+        // One that is being drawn, and one that waits for its turn.
+        for _ in 0..2 {
+            scope.spawn(|| {
+                let failure = draw_picture(&stuck, square(LOGO).as_bytes(), &stop);
+                assert_eq!(failure.unwrap_err().code, ErrorCode::LookUpCancelled);
+            });
+        }
+        thread::sleep(Duration::from_millis(500));
+        stop.store(true, Ordering::SeqCst);
+    });
+    assert!(start.elapsed() < Duration::from_millis(1500));
+    let ids = fs::read_to_string(folder.path().join("id")).unwrap();
+    assert_eq!(ids.lines().count(), 1);
+    assert_gone(folder.path());
+}
+
+// Inside another sandbox it can't enter its own.
+#[test]
+fn it_draws_nothing_when_it_cannot_lock_itself_down() {
+    let mut child = Command::new("/usr/bin/sandbox-exec")
+        .args(["-p", "(version 1)(allow default)"])
+        .arg(islnd())
+        .args(["--draw-picture", "824", "824"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _ = child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(square(LOGO).as_bytes());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!((output.status.code(), output.stdout), (Some(1), Vec::new()));
 }
 
 // Anyone can start it like this, so it must do no more than draw.

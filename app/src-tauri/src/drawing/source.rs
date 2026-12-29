@@ -11,6 +11,8 @@ pub const ICO: &[u8] = &[0, 0, 1, 0];
 const MOST_STRETCHED: f64 = 20.0;
 // Of an image in an ICO. More than this isn't worth decoding.
 const PIXEL_LIMIT: u32 = 4096;
+// Of pictures inside an SVG, each of which can take a lot of memory.
+const INSIDE_LIMIT: usize = 20;
 
 /// What to draw, and how large.
 pub struct Source {
@@ -27,6 +29,15 @@ pub fn read(picture: &[u8]) -> Option<Source> {
         let scale = (longest / f64::from(width.max(height))).min(1.0);
         (image, (width.into(), height.into()), scale)
     } else {
+        let name = b"data:image";
+        let inside = picture.windows(name.len());
+        if inside
+            .filter(|text| text.eq_ignore_ascii_case(name))
+            .count()
+            > INSIDE_LIMIT
+        {
+            return None;
+        }
         let (width, height) = svg_size(picture)?;
         let scale = longest / width.max(height);
         (picture.to_owned(), (width, height), scale)
@@ -75,11 +86,15 @@ fn largest(ico: &[u8]) -> Option<(Vec<u8>, (u32, u32))> {
 // The image's own word, as the list in front is often wrong. A bitmap counts its mask as well.
 fn sides(image: &[u8]) -> Option<(u32, u32)> {
     if image.starts_with(PNG) {
-        let side = |at| Some(u32::from_be_bytes(*image.get(at..)?.first_chunk()?));
-        return side(16).zip(side(20));
+        return png_sides(image);
     }
     let height = little(image, 8)?.cast_signed().unsigned_abs() / 2;
     (little(image, 0)? >= 40).then_some((little(image, 4)?, height))
+}
+
+pub fn png_sides(png: &[u8]) -> Option<(u32, u32)> {
+    let side = |at| Some(u32::from_be_bytes(*png.get(at..)?.first_chunk()?));
+    png.starts_with(PNG).then(|| side(16).zip(side(20)))?
 }
 
 fn little(bytes: &[u8], at: usize) -> Option<u32> {
@@ -117,21 +132,7 @@ fn attribute(root: &BytesStart, name: &str) -> Option<String> {
 }
 
 fn length(text: &str) -> Option<f64> {
-    let units = [
-        ("px", 1.0),
-        ("pt", 4.0 / 3.0),
-        ("pc", 16.0),
-        ("in", 96.0),
-        ("cm", 96.0 / 2.54),
-        ("mm", 96.0 / 25.4),
-        ("rem", 16.0),
-        ("em", 16.0),
-    ];
-    let (number, scale) = units
-        .iter()
-        .find_map(|(unit, scale)| Some((text.strip_suffix(unit)?, *scale)))
-        .unwrap_or((text, 1.0));
-    Some(number.parse::<f64>().ok()? * scale)
+    text.strip_suffix("px").unwrap_or(text).parse().ok()
 }
 
 #[cfg(test)]
@@ -151,10 +152,9 @@ mod tests {
         assert_eq!(of("viewBox='0 0 100 50'"), Some((824, 412)));
         assert_eq!(of("viewBox=' -5,-5\n10 , 20 '"), Some((412, 824)));
         assert_eq!(of("width='50px' height='100'"), Some((412, 824)));
-        assert_eq!(of("width='1in' height='2.54cm'"), Some((824, 824)));
         assert_eq!(of("width='1000000' height='1000000'"), Some((824, 824)));
         // Without both sides the view box decides, as it does in a browser.
-        for sides in ["width='9'", "width='100%' height='100%'", "width='auto'"] {
+        for sides in ["width='9'", "width='1in' height='1in'", "width='auto'"] {
             let attributes = format!("{sides} viewBox='0 0 100 50'");
             assert_eq!(of(&attributes), Some((824, 412)), "{sides}");
         }
@@ -167,6 +167,7 @@ mod tests {
             "",
             "width='9'",
             "width='100%' height='100%'",
+            "width='1em' height='1em'",
             "width='0' height='0'",
             "width='-1' height='-1'",
             "width='NaN' height='5'",

@@ -15,8 +15,12 @@ use server::{Reply, Server, html};
 const AGENT: &str = "Mozilla/5.0 (Macintosh) Version/1.0 Safari/605.1.15";
 const MB: usize = 1 << 20;
 
+fn keep(icon: SiteIcon, _: &AtomicBool) -> Option<Vec<u8>> {
+    Some(icon.bytes)
+}
+
 fn find(server: &Server) -> SiteInfo {
-    look_up(&server.url("/"), AGENT, &AtomicBool::new(false), Some)
+    look_up(&server.url("/"), AGENT, &AtomicBool::new(false), keep)
 }
 
 fn png(side: u32) -> Vec<u8> {
@@ -196,18 +200,60 @@ fn an_icon_that_cannot_be_prepared_makes_way_for_the_next_one() {
         "/" => html(head),
         path => Reply::Ok(format!("<svg>{path}</svg>").into_bytes()),
     });
-    let prepare = |icon: SiteIcon| {
+    let prepare = |icon: SiteIcon, _: &AtomicBool| {
         let usable = icon.bytes != b"<svg>/a.svg</svg>";
-        usable.then(|| SiteIcon {
-            bytes: b"drawn".to_vec(),
-            kind: ImageKind::Png,
-            pixels: None,
-        })
+        usable.then(|| png(824))
     };
     let info = look_up(&server.url("/"), AGENT, &AtomicBool::new(false), prepare);
     let icon = info.icon.unwrap();
-    assert_eq!((icon.bytes, icon.kind), (b"drawn".to_vec(), ImageKind::Png));
+    assert_eq!((icon.kind, icon.pixels), (ImageKind::Png, Some(824)));
     assert_eq!(server.paths(), ["/", "/a.svg", "/b.svg"]);
+}
+
+#[test]
+fn an_icon_counts_by_the_size_it_turns_out_to_have() {
+    // Says 255 px, and holds 16.
+    let ico = [&[0, 0, 1, 0, 1, 0, 255, 255][..], &[0; 14]].concat();
+    let head = r#"<link rel="icon" href="/a.ico"><link rel="icon" href="/b.png">"#;
+    let server = Server::new(move |path| match path {
+        "/" => html(head),
+        "/a.ico" => Reply::Ok(ico.clone()),
+        _ => Reply::Ok(png(192)),
+    });
+    let prepare = |icon: SiteIcon, _: &AtomicBool| match icon.kind {
+        ImageKind::Ico => Some(png(16)),
+        _ => Some(icon.bytes),
+    };
+    let info = look_up(&server.url("/"), AGENT, &AtomicBool::new(false), prepare);
+    assert_eq!(icon_side(&info), Some(192));
+}
+
+#[test]
+fn stopping_reaches_an_icon_that_is_being_prepared() {
+    let server = Server::new(|path| match path {
+        "/" => html(r#"<link rel="icon" href="/a.svg">"#),
+        _ => Reply::Ok(b"<svg/>".to_vec()),
+    });
+    let (stop, told) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (stopping, telling) = (stop.clone(), told.clone());
+    let prepare = move |_: SiteIcon, cancelled: &AtomicBool| {
+        stopping.store(true, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_secs(3);
+        while !cancelled.load(Ordering::SeqCst) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(5));
+        }
+        telling.store(cancelled.load(Ordering::SeqCst), Ordering::SeqCst);
+        None
+    };
+    look_up(&server.url("/"), AGENT, &stop, prepare);
+    let until = Instant::now() + Duration::from_secs(1);
+    while !told.load(Ordering::SeqCst) {
+        assert!(Instant::now() < until, "it was never told");
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -363,7 +409,7 @@ fn stopping_returns_at_once_and_hangs_up() {
         setter.store(true, Ordering::Relaxed);
     });
     let started = Instant::now();
-    let info = look_up(&server.url("/"), AGENT, &stop, Some);
+    let info = look_up(&server.url("/"), AGENT, &stop, keep);
     let took = started.elapsed();
     assert_eq!(info.name.as_deref(), Some("Kept"));
     assert!(took < Duration::from_millis(800), "{took:?}");
@@ -377,7 +423,7 @@ fn stopping_returns_at_once_and_hangs_up() {
 #[test]
 fn nothing_is_asked_once_stopped() {
     let server = Server::new(|_| html("<title>Unseen</title>"));
-    let info = look_up(&server.url("/"), AGENT, &AtomicBool::new(true), Some);
+    let info = look_up(&server.url("/"), AGENT, &AtomicBool::new(true), keep);
     assert_eq!(info.name.as_deref(), Some("127.0.0.1"));
     assert_eq!(info.icon, None);
     thread::sleep(Duration::from_millis(100));
