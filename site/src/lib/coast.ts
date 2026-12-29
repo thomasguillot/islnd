@@ -1,6 +1,16 @@
 export const islandShape = { wobble: 0.021, sand: 0.18, near: 0.38, far: 0.64 };
 export const shore = { heroInset: 104, footerInset: 96, width: 118, footerShift: 1310 };
-export const islndI = { land: 4.3, sand: 7.8, near: 15, far: 29, shoalTo: [14, -70], shoalWidth: 30 };
+export const islndI = {
+  foot: [46.2, 73],
+  neck: [50.19, 49.44],
+  dot: [53.99, 27.06],
+  land: 4.3,
+  sand: 7.8,
+  near: 15,
+  far: 29,
+  shoalTo: [14, -70],
+  shoalWidth: 30,
+};
 
 const round = (value: number) => value.toFixed(1);
 

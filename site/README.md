@@ -20,7 +20,8 @@ pnpm --filter @islnd/site lint
 | `src/components/` | One Astro component per part of the page, with the styles beside them. |
 | `src/lib/coast.ts` | Shapes and sizes of the islands and both shores. The still drawing and the shader both use them. |
 | `src/lib/islands.ts` | Where each island sits. Desktop: left %, top %, size in px. Phone: left %, top px, size in px. |
-| `src/lib/app.ts` | The rules behind the icon maker: addresses, names, letters and colors. |
+| `src/lib/app.ts` | The rules behind the icon maker. Addresses and letters are read by `packages/ui`, as in the app. |
+| `src/lib/shader.ts` | Fills the shapes and sizes into the shader. |
 | `src/scripts/sea.ts` | Runs the water, the ball and the island a visitor makes. |
 | `src/scripts/water.glsl` | The water. |
 | `src/scripts/maker.ts` | Keeps the icon, window and Dock in step with the fields. |
@@ -31,7 +32,7 @@ Icons are drawn by the app's own icon maker, from `packages/ui`.
 
 The hero and the footer each have a canvas with a small WebGL 2 shader. For every pixel it works out how far the nearest coast is, then picks a flat color for that distance: sand, inner shallows, outer shallows, shelf, deep water. The footer's i also has land.
 
-The coasts come from the same formulas in `water.glsl` and `coast.ts`, so the still drawing and the moving water match. If you change a shape or the waterline in one, change it in the other. The waterline is counted in pixels from the left edge.
+The coasts come from the same formulas in `water.glsl` and `coast.ts`, so the still drawing and the moving water match. If you change a shape or the waterline in one, change it in the other. The waterline is counted in pixels from the left edge. The wave that moves the shore is also written twice: in `water.glsl` for the water and as `waveAt` in `sea.ts` for the ball. The points of the footer's i and the number of islands are filled into the shader from `coast.ts` and `islands.ts`.
 
 - Only the sea in view moves. It stops in a background tab.
 - The hero runs at 20 frames a second and the footer at 15, to save power.

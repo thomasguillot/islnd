@@ -1,4 +1,5 @@
-import { islandShape, islndI, shore } from "../lib/coast";
+import { shore } from "../lib/coast";
+import { fillShader } from "../lib/shader";
 import waterSource from "./water.glsl?raw";
 
 const vertexShader = "#version 300 es\nin vec2 corner;void main(){gl_Position=vec4(corner,0,1);}";
@@ -7,13 +8,6 @@ const bandColors = ["--deep", "--shelf", "--outer", "--inner", "--wet-sand", "--
 const frameGap = { hero: 42, footer: 59 };
 const stillTime = 41;
 const reducedMotion = matchMedia("(prefers-reduced-motion:reduce)");
-
-const shapes: Record<string, Record<string, number | number[]>> = { islandShape, islndI };
-const waterShader = waterSource.replace(/\$\{(\w+)\.(\w+)(?:\[(\d)\])?\}/g, (_, group: string, key: string, index?: string) => {
-  const entry = shapes[group]![key]!;
-  const value = Array.isArray(entry) ? entry[Number(index)]! : entry;
-  return Number.isInteger(value) ? `${value}.` : `${value}`;
-});
 
 type Island = {
   element: HTMLElement;
@@ -72,7 +66,7 @@ function startSea(sea: Sea): boolean {
   const gl = sea.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "low-power" });
   if (!gl) return false;
   const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertexShader], [gl.FRAGMENT_SHADER, waterShader]] as const) {
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertexShader], [gl.FRAGMENT_SHADER, fillShader(waterSource)]] as const) {
     const shader = gl.createShader(type)!;
     gl.shaderSource(shader, source);
     gl.compileShader(shader);

@@ -42,10 +42,10 @@
 
 .islnd-i { position: absolute; z-index: -1; left: min(70%, 100% - 400px); top: 246px; width: 300px; height: 300px; overflow: visible; stroke-linecap: round }
 .islnd-i path { fill: none }
-.islnd-i .outer { stroke: var(--outer); stroke-width: 50 }
-.islnd-i .inner { stroke: var(--inner); stroke-width: 31 }
-.islnd-i .sand { stroke: var(--wet-sand); stroke-width: 15.6 }
-.islnd-i .land { stroke: var(--land); stroke-width: 8.6 }
+.islnd-i .outer { stroke: var(--outer) }
+.islnd-i .inner { stroke: var(--inner) }
+.islnd-i .sand { stroke: var(--wet-sand) }
+.islnd-i .land { stroke: var(--land) }
 
 .ball { --size: 28px; position: absolute; z-index: 0; left: var(--x); top: var(--y); width: 0; height: 0; will-change: transform }
 .ball > * { position: absolute; left: calc(var(--size) * -.5); top: calc(var(--size) * -.78); width: var(--size); height: var(--size) }
