@@ -1,4 +1,4 @@
-//! Notifications, with a stand-in for macOS's notification center.
+//! Notifications and the unread count, with a stand-in for macOS's notification center.
 
 use std::{sync::Mutex, thread::sleep, time::Duration};
 
@@ -509,6 +509,75 @@ impl Driver {
         self.wait("off and on says it again", || self.sheet() == SHEET);
         self.press_in_sheet("Not Now");
         self.until(|| self.sheet().is_empty());
+    }
+
+    pub fn unread(&self) {
+        let badge = || {
+            self.main(|_| {
+                let label = NSApplication::sharedApplication(main_thread())
+                    .dockTile()
+                    .badgeLabel();
+                label.map_or("none".to_owned(), |label| label.to_string())
+            })
+        };
+        let title = |driver: &Self, title: &str, wanted: &str| {
+            js(&driver.site, &format!("(document.title='{title}',1)"));
+            sleep(Duration::from_millis(400));
+            expect(&format!("\"{title}\" gives"), badge(), wanted);
+        };
+        self.open("/two");
+        title(self, "Report (3) - Google Docs", "none");
+        check(
+            "nothing is detected yet",
+            !self.state().1.detected.unread_count,
+            "",
+        );
+        title(self, "Inbox (3)", "none");
+        self.wait("a count is noted while off", || {
+            self.state().1.detected.unread_count
+        });
+        self.set_unread(true);
+        self.wait("on shows it", || badge() == "3");
+        title(self, "Lunch?", "3");
+        title(self, "Inbox", "none");
+        title(self, "Inbox (3)", "3");
+        title(self, &format!("Inbox (1234){}", " - x".repeat(100)), "999+");
+        title(self, "Inbox (3)", "3");
+        let tab = self.open_tab();
+        title(&tab, "(5) Chat", "5");
+        self.set_unread(false);
+        self.wait("off clears it", || badge() == "none");
+        self.set_unread(true);
+        self.wait("and on brings it back", || badge() == "5");
+        self.close_tab(&self.tab_ids()[1]);
+        self.wait("a closed tab doesn't count", || badge() == "3");
+        self.awake();
+        self.open("/two");
+        title(self, "Inbox", "none");
+        self.set_unread(false);
+    }
+
+    fn set_unread(&self, on: bool) {
+        self.change_record(|record| record.unread_count = on);
+    }
+
+    fn awake(&self) {
+        let policy = |driver: &Self| {
+            driver.native(|view| unsafe {
+                view.configuration()
+                    .preferences()
+                    .inactiveSchedulingPolicy()
+                    .0
+            })
+        };
+        let tab = self.open_tab();
+        check(
+            "new pages stay awake in the background",
+            policy(&tab) == 2,
+            policy(&tab),
+        );
+        self.close_tab(&self.tab_ids()[1]);
+        self.until(|| self.tab_ids().len() == 1);
     }
 
     fn state(&self) -> (islnd_core::AppRecord, islnd_core::SessionState) {

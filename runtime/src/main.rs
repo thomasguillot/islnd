@@ -38,6 +38,7 @@ mod session;
 mod settings;
 mod shell;
 mod site;
+mod unread;
 mod unsaved;
 mod window;
 mod zoom;

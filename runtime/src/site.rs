@@ -1,6 +1,6 @@
 use std::{cell::RefCell, time::Instant};
 
-use islnd_core::{AppRecord, SavedTab, SessionState, TabList};
+use islnd_core::{AppRecord, SavedTab, SessionState, TabList, Unread};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSView, NSWindow};
 use objc2_web_kit::WKWebView;
@@ -22,6 +22,7 @@ pub struct Site {
     pub id: u32,
     pub popup: Option<Window>,
     pub stage: Stage,
+    pub unread: Unread,
     pub attached: Attached,
     pub webview: Webview,
 }
@@ -34,6 +35,8 @@ pub struct Sites {
     /// Whether the top row and new tabs are wanted. Open tabs stay when that changes.
     pub toolbar: bool,
     pub tabs_on: bool,
+    /// Whether the icon in the Dock shows the unread count.
+    pub unread_on: bool,
     pub zoom: f64,
     pub tabs: TabList,
     pub open: Vec<Site>,
@@ -82,6 +85,7 @@ pub fn start(app: &AppHandle, record: &AppRecord, saved: &SessionState) {
         home: record.url.clone(),
         toolbar: record.toolbar,
         tabs_on: record.tabs,
+        unread_on: record.unread_count,
         zoom: saved.zoom,
         tabs,
         open: Vec::new(),

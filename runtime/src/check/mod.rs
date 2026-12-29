@@ -120,6 +120,7 @@ pub fn prepare(record: AppRecord) -> AppRecord {
         tabs: true,
         toolbar: true,
         notifications: is_refused,
+        unread_count: false,
         ..record
     };
     Store::new(&crate::paths()).save(&record).unwrap();
@@ -158,6 +159,7 @@ pub fn start(app: &App) {
                     "downloads" => driver.downloads(),
                     "notifications" => driver.notifications(),
                     "refused" => driver.still_refused(),
+                    "unread" => driver.unread(),
                     _ => panic!("no check called {part}"),
                 }
             }

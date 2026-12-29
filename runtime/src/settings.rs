@@ -48,6 +48,7 @@ fn apply(record: &AppRecord) {
     site::change(|sites| {
         sites.toolbar = record.toolbar;
         sites.tabs_on = record.tabs;
+        sites.unread_on = record.unread_count;
         sites.home = record.url.clone();
         Some(())
     });

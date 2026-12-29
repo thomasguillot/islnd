@@ -72,10 +72,14 @@ pub fn configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> 
         );
         controller.addUserScript(&script(mtm));
     }
-    if notifier::is_on() {
+    if works_in_background() {
         keep_awake(&configuration);
     }
     configuration
+}
+
+fn works_in_background() -> bool {
+    notifier::is_on() || site::read(|sites| Some(sites.unread_on)) == Some(true)
 }
 
 // The web engine only looks at this when it makes the web view.

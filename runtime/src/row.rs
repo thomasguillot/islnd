@@ -8,7 +8,8 @@ use crate::{
     comfort,
     downloads::{self, Line},
     fullscreen, links, popup, session,
-    site::{self, Site, Sites, change},
+    site::{self, Site, Sites, change, read},
+    unread,
 };
 
 const TITLE_LIMIT: usize = 200;
@@ -73,19 +74,21 @@ pub fn changed(id: u32) {
 }
 
 pub fn push_row() {
-    let row = change(|sites| {
-        sites.note_pages();
-        sites.row()
-    });
-    if let Some(row) = row {
+    if change(|sites| Some(sites.note_pages())) == Some(true) {
+        session::keep(|state| state.detected.unread_count = true);
+    }
+    unread::show();
+    if let Some(row) = read(Sites::row) {
         run("render", &row);
         session::note();
     }
 }
 
 impl Sites {
-    fn note_pages(&mut self) {
-        for site in self.open.iter().filter(|site| site.popup.is_none()) {
+    /// Says whether a title gave an unread count.
+    fn note_pages(&mut self) -> bool {
+        let mut counts = false;
+        for site in self.open.iter_mut().filter(|site| site.popup.is_none()) {
             let webview = &site.attached.webview;
             // Until its page arrives and says its title, a tab keeps the name it has.
             let Some(url) = links::page(webview) else {
@@ -93,12 +96,15 @@ impl Sites {
             };
             let title = unsafe { webview.title() }.map(|title| title.to_string());
             let title = title.unwrap_or_default();
+            let host = url.host_str().unwrap_or_default();
+            counts |= site.unread.title(host, &title).is_some();
             if !title.is_empty() || !unsafe { webview.isLoading() } {
                 let title = tab_title(&title, url.host_str(), &self.name);
                 self.tabs.set_title(site.id, title);
             }
             self.tabs.set_url(site.id, url);
         }
+        counts
     }
 
     fn name_to_show(&self, site: &Site) -> Option<address::Shown> {

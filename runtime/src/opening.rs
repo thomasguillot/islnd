@@ -1,4 +1,4 @@
-use islnd_core::{safari_user_agent, safari_version};
+use islnd_core::{Unread, safari_user_agent, safari_version};
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::NSAutoresizingMaskOptions;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
@@ -122,6 +122,7 @@ pub fn build(
                 id,
                 popup,
                 stage: Stage::Open,
+                unread: Unread::default(),
                 attached,
                 webview: child,
             });
