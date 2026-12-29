@@ -5,9 +5,8 @@ use objc2::runtime::AnyObject;
 use objc2_foundation::{NSError, NSNumber, NSString};
 use objc2_web_kit::WKWebView;
 
-use crate::{closing, dialogs, later::later};
+use crate::{closing, dialogs};
 
-const PATIENCE: f64 = 1.0;
 /// Runs the page's own check, as the web engine would.
 const SCRIPT: &str = "(()=>{\
     const e=document.createEvent('BeforeUnloadEvent');\
@@ -26,14 +25,9 @@ pub fn ask(id: u32, webview: &WKWebView) {
         if answer.is_some_and(NSNumber::boolValue) {
             dialogs::leave_page(id, "This page".to_owned(), |_| {});
         } else {
-            closing::closed(id);
+            closing::settled(id);
         }
     });
     let script = NSString::from_str(SCRIPT);
     unsafe { webview.evaluateJavaScript_completionHandler(&script, Some(&done)) };
-    later(PATIENCE, move || {
-        if closing::is_asked(id) {
-            closing::closed(id);
-        }
-    });
 }

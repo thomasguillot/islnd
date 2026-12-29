@@ -175,14 +175,9 @@ impl Driver {
     /// The last thing in a run. Leaves three tabs for the next one to restore.
     pub fn quitting(&self) {
         self.open("/two");
-        for page in ["/unsaved", "/unsaved", "/words"] {
-            let tab = self.open_tab();
-            tab.open(page);
-            if page == "/unsaved" {
-                tab.click(&tab.site, "field");
-                self.key("a", 0, false);
-            }
-        }
+        self.unsaved_tab();
+        self.unsaved_tab();
+        self.open_tab().open("/words");
         self.main(|native| {
             native.setFrame_display(
                 objc2_foundation::NSRect::new(
@@ -246,6 +241,14 @@ impl Driver {
             format!("{} {}", frame.width, frame.height),
             "820 560",
         );
+        let screens = self.main(|_| crate::screens::usable(main_thread()));
+        let whole = screens.iter().any(|screen| {
+            frame.x >= screen.x
+                && frame.y >= screen.y
+                && frame.x + frame.width <= screen.x + screen.width
+                && frame.y + frame.height <= screen.y + screen.height
+        });
+        check("and whole on a screen", whole, format!("{frame:?}"));
         expect(
             "with its zoom",
             self.main(|_| crate::zoom::now()).to_string(),
@@ -257,6 +260,10 @@ impl Driver {
                 && js(&self.front().site, "document.title") == "Second page"
         });
         self.main(|_| crate::zoom::set(1.0));
+        self.key("w", 13, true);
+        self.wait("closing it loads the restored tab next to it", || {
+            self.tab_ids().len() == 3 && js(&self.front().site, "document.title") == "Unsaved"
+        });
     }
 }
 

@@ -1,12 +1,16 @@
 use std::time::Instant;
 
+use block2::RcBlock;
 use islnd_core::Closed;
+use objc2::runtime::AnyObject;
 use objc2_app_kit::NSView;
+use objc2_foundation::{NSError, ns_string};
+use objc2_web_kit::WKWebView;
 
 use crate::{
     fullscreen, input,
     later::later,
-    leaving::{Goal, Next, Stage},
+    leaving::{Goal, HANGS_AFTER, Next, Stage},
     private, questions, quit, session,
     site::{change, change_site, read, read_site, show_active, top_row, view},
     unsaved,
@@ -30,17 +34,36 @@ pub fn request(id: u32) {
 pub fn ask(id: u32, goal: Goal) -> bool {
     let Some(view) = view(id) else { return false };
     change_site(id, |site| site.stage = Stage::Asking(goal, Instant::now()));
-    let waits = match private::try_close(&view) {
-        Some(now) => !now,
-        None => {
-            unsaved::ask(id, &view);
-            true
+    match private::try_close(&view) {
+        Some(true) => {
+            change_site(id, |site| site.stage = Stage::Stayed(Instant::now()));
+            return false;
         }
-    };
-    if !waits {
-        change_site(id, |site| site.stage = Stage::Stayed(Instant::now()));
+        Some(false) => when_through(id, &view),
+        None => unsaved::ask(id, &view),
     }
-    waits
+    later(HANGS_AFTER.as_secs_f64(), move || {
+        if read_site(id, |site| site.stage.hangs(Instant::now())) == Some(true)
+            && !questions::waiting(id)
+        {
+            eprintln!("a page hangs, so it closes without being asked");
+            settled(id);
+        }
+    });
+    true
+}
+
+// The page runs this after its own check, and only gets to it once a question it had is answered.
+fn when_through(id: u32, view: &WKWebView) {
+    let done = RcBlock::new(move |_: *mut AnyObject, _: *mut NSError| settled(id));
+    unsafe { view.evaluateJavaScript_completionHandler(ns_string!("0"), Some(&done)) };
+}
+
+/// The page is through with being asked.
+pub fn settled(id: u32) {
+    let has_question = questions::waiting(id);
+    let next = change_site(id, |site| site.stage.settled(has_question, Instant::now()));
+    follow(id, next);
 }
 
 pub fn is_asked(id: u32) -> bool {
@@ -66,12 +89,7 @@ pub fn answered(id: u32, leave: bool) {
 
 /// The web engine says that a page closed.
 pub fn closed(id: u32) {
-    let has_question = questions::waiting(id);
-    let now = Instant::now();
-    if !has_question && read_site(id, |site| site.stage.is_overdue(now)) == Some(true) {
-        eprintln!("a page didn't answer, so it closes without being asked");
-    }
-    let next = change_site(id, |site| site.stage.closed(has_question, now));
+    let next = change_site(id, |site| site.stage.closed(Instant::now()));
     follow(id, next);
 }
 

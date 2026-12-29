@@ -2,9 +2,11 @@
 
 use std::time::{Duration, Instant};
 
-// The web engine gives a page up half a second after asking it, also when the answer was Stay.
+// The web engine reports a page as closed 50 ms after asking it, answer or not. That can come after
+// the person chose Stay.
 const STAYS_FOR: Duration = Duration::from_secs(5);
-const GIVEN_UP_AFTER: Duration = Duration::from_millis(400);
+/// How long a page that hangs keeps the app waiting.
+pub const HANGS_AFTER: Duration = Duration::from_secs(3);
 
 /// Why a page should go.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,9 +39,9 @@ impl Stage {
         }
     }
 
-    /// Whether the web engine gave up on a page that never answered.
-    pub fn is_overdue(self, now: Instant) -> bool {
-        matches!(self, Self::Asking(_, at) if now.duration_since(at) >= GIVEN_UP_AFTER)
+    /// Whether a page never answered.
+    pub fn hangs(self, now: Instant) -> bool {
+        matches!(self, Self::Asking(_, at) if now.duration_since(at) >= HANGS_AFTER)
     }
 
     pub fn answer(&mut self, leave: bool, now: Instant) {
@@ -52,13 +54,23 @@ impl Stage {
         }
     }
 
-    /// The web engine says the page closed: by itself, because it agreed, or because it took
-    /// too long.
-    pub fn closed(&mut self, has_question: bool, now: Instant) -> Next {
+    /// The page is through with being asked. Unless its question is up, it had none.
+    pub fn settled(&mut self, has_question: bool, now: Instant) -> Next {
+        match *self {
+            Self::Asking(goal, _) if !has_question => {
+                *self = Self::Stayed(now);
+                Next::Go(goal)
+            }
+            _ => Next::Nothing,
+        }
+    }
+
+    /// The web engine says the page closed. While it is being asked, that means nothing.
+    pub fn closed(&mut self, now: Instant) -> Next {
         match *self {
             Self::Open => Next::Go(Goal::Close),
-            Self::Asking(..) if has_question => Next::Nothing,
-            Self::Asking(goal, _) | Self::Closing(goal) => {
+            Self::Asking(..) => Next::Nothing,
+            Self::Closing(goal) => {
                 *self = Self::Stayed(now);
                 Next::Go(goal)
             }
@@ -73,7 +85,7 @@ impl Stage {
     /// Leave was chosen a while ago.
     pub fn waited(&mut self, now: Instant) -> Next {
         match *self {
-            Self::Closing(_) => self.closed(false, now),
+            Self::Closing(_) => self.closed(now),
             _ => Next::Nothing,
         }
     }
@@ -93,16 +105,18 @@ mod tests {
     #[test]
     fn a_page_may_close_itself() {
         let mut stage = Stage::Open;
-        assert_eq!(stage.closed(false, Instant::now()), Next::Go(Goal::Close));
+        assert_eq!(stage.closed(Instant::now()), Next::Go(Goal::Close));
     }
 
     #[test]
-    fn a_page_without_an_answer_goes_unless_its_question_is_up() {
+    fn only_the_page_itself_says_that_it_has_no_question() {
         let now = Instant::now();
         let mut stage = Stage::Asking(Goal::Close, now);
-        assert_eq!(stage.closed(true, now), Next::Nothing);
+        assert_eq!(stage.closed(now), Next::Nothing);
+        assert_eq!(stage.settled(true, now), Next::Nothing);
         assert_eq!(stage, Stage::Asking(Goal::Close, now));
-        assert_eq!(stage.closed(false, now), Next::Go(Goal::Close));
+        assert_eq!(stage.settled(false, now), Next::Go(Goal::Close));
+        assert_eq!(stage.settled(false, now), Next::Nothing);
     }
 
     #[test]
@@ -111,9 +125,9 @@ mod tests {
         let mut stage = Stage::Asking(Goal::Close, now);
         stage.answer(false, now);
         let soon = now + Duration::from_millis(250);
-        assert_eq!(stage.closed(false, soon), Next::Nothing);
+        assert_eq!(stage.closed(soon), Next::Nothing);
         assert_eq!(stage.waited(soon), Next::Nothing);
-        assert_eq!(stage.closed(false, now + STAYS_FOR), Next::Go(Goal::Close));
+        assert_eq!(stage.closed(now + STAYS_FOR), Next::Go(Goal::Close));
     }
 
     #[test]
@@ -122,7 +136,7 @@ mod tests {
         let mut stage = Stage::Asking(Goal::Quit, now);
         stage.answer(true, now);
         assert_eq!(stage.waited(now), Next::Go(Goal::Quit));
-        assert_eq!(stage.closed(false, now), Next::Nothing);
+        assert_eq!(stage.closed(now), Next::Nothing);
         assert_eq!(stage.waited(now), Next::Nothing);
     }
 
@@ -137,11 +151,11 @@ mod tests {
     }
 
     #[test]
-    fn a_page_that_never_answers_is_overdue() {
+    fn a_page_that_never_answers_hangs() {
         let now = Instant::now();
         let stage = Stage::Asking(Goal::Close, now);
-        assert!(!stage.is_overdue(now) && stage.is_overdue(now + GIVEN_UP_AFTER));
-        assert!(!Stage::Open.is_overdue(now + STAYS_FOR));
+        assert!(!stage.hangs(now) && stage.hangs(now + HANGS_AFTER));
+        assert!(!Stage::Open.hangs(now + STAYS_FOR));
     }
 
     #[test]

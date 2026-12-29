@@ -316,6 +316,7 @@ impl Driver {
         tab.open("/unsaved");
         tab.click(&tab.site, "field");
         self.key("a", 0, false);
+        self.wait("something is typed", || js(&tab.site, "field.value") == "a");
         tab
     }
 
