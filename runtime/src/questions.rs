@@ -93,6 +93,10 @@ pub fn ask(site: u32, question: Question, answer: impl FnOnce(Answer) + 'static)
     refresh();
 }
 
+pub fn any_shown() -> bool {
+    ENTRIES.with_borrow(|all| all.iter().any(|entry| entry.sheet.is_some()))
+}
+
 /// Whether a page has a question of its own.
 pub fn waiting(site: u32) -> bool {
     let is_own = |entry: &Entry| entry.site == site && entry.question.topic != Topic::Hanging;

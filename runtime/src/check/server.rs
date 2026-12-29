@@ -104,16 +104,19 @@ fn file(mut stream: &TcpStream, query: &str) -> std::io::Result<()> {
     let status = query.get("status").unwrap_or(&"200 OK").replace('+', " ");
     let name = query.get("name").copied().unwrap_or("file");
     let kind = query.get("type").unwrap_or(&"application/octet-stream");
-    let promised = if query.contains_key("cut") { 90_000 } else { 6 };
+    // The web engine holds back a short start, so a file that never ends gets a longer one.
+    let (start, promised) = match query.contains_key("cut") {
+        true => ("abc".repeat(1000), 90_000),
+        false => ("abc".to_owned(), 6),
+    };
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {promised}\r\n\
-         Content-Disposition: attachment; filename*=UTF-8''{name}\r\nConnection: close\r\n\r\nabc"
+         Content-Disposition: attachment; filename*=UTF-8''{name}\r\nConnection: close\r\n\r\n{start}"
     )?;
     stream.flush()?;
-    if query.contains_key("wait") {
-        sleep(Duration::from_millis(2500));
-    }
+    let wait = query.get("wait").and_then(|wait| wait.parse().ok());
+    sleep(Duration::from_millis(wait.unwrap_or(0)));
     if promised == 6 {
         stream.write_all(b"def")?;
     }

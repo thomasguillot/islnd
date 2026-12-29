@@ -3,12 +3,14 @@
 use std::{fs, thread::sleep, time::Duration};
 
 use islnd_core::{AppRecord, Paths, SessionState, Store};
-use objc2_app_kit::{NSApplication, NSEventModifierFlags as Keys};
+use objc2_app_kit::{NSApplication, NSEventModifierFlags as Keys, NSEventType};
 
 use super::{
     check,
-    driver::{Driver, js, main_thread},
+    driver::{Driver, collect_text, js, main_thread},
+    events::key_event,
     expect,
+    tabs::NO_ANSWER,
 };
 use crate::{later::later, site, window};
 
@@ -199,6 +201,25 @@ impl Driver {
         self.unsaved_tab();
         self.unsaved_tab();
         self.open_tab().open("/words");
+        let quit = || {
+            self.outside_events(|| {
+                NSApplication::sharedApplication(main_thread()).terminate(None);
+            });
+        };
+        let asking = || self.sheet().starts_with("Leave this page?");
+        self.quit_from_alerts(&quit);
+        self.wait("quitting goes on to the other pages", asking);
+        self.press_in_sheet("Stay");
+        self.wait("until one stays", || self.sheet().is_empty());
+        sleep(Duration::from_millis(1500));
+        self.close_tab(self.tab_ids().last().unwrap());
+        self.press_in_sheet("OK");
+        self.wait("no alert keeps a page from closing", || {
+            self.sheet() == NO_ANSWER
+        });
+        self.press_when_ready("Close");
+        self.wait("at last", || self.tab_ids().len() == 4);
+        self.quit_while_loading(&quit);
         self.main(|native| {
             native.setFrame_display(
                 objc2_foundation::NSRect::new(
@@ -209,14 +230,15 @@ impl Driver {
             );
             crate::zoom::set(1.25);
         });
-        let quit = || {
-            self.outside_events(|| {
-                NSApplication::sharedApplication(main_thread()).terminate(None);
-            });
-        };
-        let asking = || self.sheet().starts_with("Leave this page?");
         quit();
         self.wait("quitting asks the first page", asking);
+        quit();
+        sleep(Duration::from_millis(1000));
+        check(
+            "and once more leaves the question up",
+            asking(),
+            self.sheet(),
+        );
         let first = self.front().site.label().to_owned();
         self.press_in_sheet("Leave");
         self.wait("then the second, in its own tab", || {
@@ -241,6 +263,69 @@ impl Driver {
         self.press_in_sheet("Leave");
         sleep(Duration::from_secs(4));
         check("the app quits", false, "still here");
+    }
+
+    fn quit_while_loading(&self, quit: &dyn Fn()) {
+        let tab = self.open_tab();
+        tab.open("/tabs");
+        for name in ["one", "two"] {
+            js(
+                &tab.site,
+                &format!("(save.href='/file?name={name}.txt&cut=1&wait=60000',1)"),
+            );
+            tab.click(&tab.site, "save");
+            sleep(Duration::from_millis(500));
+        }
+        quit();
+        self.wait("quitting names the files on their way", || {
+            self.app_question()
+                == "Quit while 2 files are downloading? What is missing won't be saved."
+        });
+        self.main(|_| {
+            let app = NSApplication::sharedApplication(main_thread());
+            let window = app.modalWindow().unwrap();
+            let event = key_event(&window, NSEventType::KeyDown, "\u{1b}", 53, Keys::empty());
+            app.postEvent_atStart(&event, false);
+        });
+        self.wait("Escape calls it off", || self.app_question().is_empty());
+        expect("and no page is asked", self.sheet(), "");
+        self.main(|_| crate::downloads::abandon());
+        self.close_tab(&self.tab_ids()[4]);
+        self.until(|| self.tab_ids().len() == 4);
+    }
+
+    fn app_question(&self) -> String {
+        self.main(|_| {
+            let window = NSApplication::sharedApplication(main_thread()).modalWindow();
+            let mut texts = Vec::new();
+            if let Some(view) = window.and_then(|window| window.contentView()) {
+                collect_text(&view, &mut texts);
+            }
+            texts.join(" ")
+        })
+    }
+
+    /// Leaves the quitting on its way.
+    fn quit_from_alerts(&self, quit: &dyn Fn()) {
+        let tab = self.unsaved_tab();
+        js(&tab.site, "(setTimeout(()=>{for(;;)alert('Again')},300),1)");
+        self.wait("a page puts up alerts without end", || {
+            self.sheet().ends_with("Again")
+        });
+        quit();
+        sleep(Duration::from_millis(500));
+        check(
+            "its alert waits for an answer",
+            self.sheet().ends_with("Again"),
+            self.sheet(),
+        );
+        quit();
+        self.wait("quitting again leads to a clear choice", || {
+            self.sheet() == NO_ANSWER
+        });
+        self.press_in_sheet("Wait");
+        self.wait("again after Wait", || self.sheet() == NO_ANSWER);
+        self.press_when_ready("Close");
     }
 
     pub fn restored(&self) {

@@ -240,16 +240,18 @@ pub fn hide() {
     }
 }
 
+pub fn activate(mtm: MainThreadMarker) {
+    #[cfg(debug_assertions)]
+    if crate::check::on() {
+        return;
+    }
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+}
+
 /// Shows the window and, in the main one, the tab that a page is in.
 pub fn bring_forward(id: u32) {
-    #[cfg(debug_assertions)]
-    let may_activate = !crate::check::on();
-    #[cfg(not(debug_assertions))]
-    let may_activate = true;
-    if let Some(mtm) = MainThreadMarker::new().filter(|_| may_activate) {
-        #[allow(deprecated)]
-        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-    }
+    MainThreadMarker::new().into_iter().for_each(activate);
     if site::is_popup(id) {
         if let Some(window) = site::view(id).and_then(|view| view.window()) {
             window.makeKeyAndOrderFront(None);

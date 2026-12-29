@@ -89,6 +89,15 @@ fn ask_instead(id: u32) {
     });
 }
 
+/// Brings the choice to the front that a page being asked is waiting for. A question of its own
+/// that has nothing to do with it goes.
+pub fn insist(id: u32) {
+    window::bring_forward(id);
+    if questions::withdraw(id, Topic::Other) {
+        wait_for(id);
+    }
+}
+
 /// The page is through with being asked, or the person won't wait for it.
 fn settled(id: u32) {
     let has_question = questions::waiting(id);

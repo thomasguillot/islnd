@@ -1,97 +1,199 @@
 //! Asks every page before the app quits, one after the other.
 
-use std::{cell::RefCell, ffi::CStr, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::CStr,
+    time::Instant,
+};
 
 use objc2::{
-    MainThreadMarker, ffi, msg_send,
+    ClassType, MainThreadMarker, ffi, msg_send,
+    rc::Retained,
     runtime::{AnyClass, AnyObject, Imp, Sel},
     sel,
 };
-use objc2_app_kit::{NSApplication, NSApplicationTerminateReply as Reply};
+use objc2_app_kit::{
+    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationTerminateReply as Reply,
+    NSWindow,
+};
+use objc2_foundation::{NSString, ns_string};
 
 use crate::{
-    closing,
+    closing, downloads,
+    later::later,
     leaving::Goal,
     questions,
     site::{self, change},
     window,
 };
 
+struct Quitting {
+    /// The pages still to ask, the current one first.
+    pages: Vec<u32>,
+    /// macOS waits for a reply. Otherwise it is told to quit once every page agreed.
+    macos_waits: bool,
+}
+
 thread_local! {
-    /// The pages still to ask, the current one first. Nothing when the app isn't quitting.
-    static ASKING: RefCell<Option<Vec<u32>>> = const { RefCell::new(None) };
+    /// Nothing when the app isn't quitting.
+    static QUITTING: RefCell<Option<Quitting>> = const { RefCell::new(None) };
+    static ALL_AGREED: Cell<bool> = const { Cell::new(false) };
+    /// The question about downloads, while it is up.
+    static ALERT: RefCell<Option<Retained<NSAlert>>> = const { RefCell::new(None) };
 }
 
 /// Has macOS ask us before it quits the app, whether from the menu, the Dock or a restart. The
-/// app's delegate belongs to Tauri, which doesn't offer this.
+/// app and its delegate belong to Tauri, which doesn't offer this.
 pub fn watch(mtm: MainThreadMarker) {
-    const TYPES: &CStr = c"Q@:@";
     let app = NSApplication::sharedApplication(mtm);
-    let Some(delegate) = app.delegate() else {
-        return;
-    };
-    let class: *const AnyClass = unsafe { msg_send![&*delegate, class] };
-    let answer: unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> Reply = should_quit;
-    // SAFETY: the function has the signature that the types describe, and the class is alive.
-    unsafe {
-        let answer = std::mem::transmute::<*const (), Imp>(answer as *const ());
+    let delegate = app.delegate();
+    let should: unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> Reply = should_quit;
+    let terminate: unsafe extern "C-unwind" fn(&NSApplication, Sel, *mut AnyObject) = terminate;
+    let added = delegate.is_some_and(|delegate| {
         let selector = sel!(applicationShouldTerminate:);
-        ffi::class_addMethod(class.cast_mut(), selector, answer, TYPES.as_ptr());
+        // SAFETY: the function has the signature that the types describe.
+        unsafe { add_method((*delegate).as_ref(), selector, should as *const (), c"Q@:@") }
+    });
+    // SAFETY: as above.
+    let app_added = unsafe { add_method(&app, sel!(terminate:), terminate as *const (), c"v@:@") };
+    if !added || !app_added {
+        eprintln!("can't take part in quitting, so pages may not be asked about unsaved changes");
     }
 }
 
-unsafe extern "C-unwind" fn should_quit(_: &AnyObject, _: Sel, _: &AnyObject) -> Reply {
-    if ASKING.with_borrow(Option::is_some) {
-        return Reply::TerminateLater;
+unsafe fn add_method(object: &AnyObject, selector: Sel, with: *const (), types: &CStr) -> bool {
+    let class: *const AnyClass = object.class();
+    unsafe {
+        let with = std::mem::transmute::<*const (), Imp>(with);
+        ffi::class_addMethod(class.cast_mut(), selector, with, types.as_ptr()).as_bool()
     }
-    ASKING.set(Some(site::open_ids()));
-    if ask_next() {
+}
+
+// Told twice, macOS quits without waiting for our reply. With a sheet up it does nothing at all.
+unsafe extern "C-unwind" fn terminate(app: &NSApplication, _: Sel, sender: *mut AnyObject) {
+    if let Some(id) = current() {
+        return closing::insist(id);
+    }
+    if questions::any_shown() {
+        if may_drop_downloads() && !start(false) {
+            finish();
+        }
+        return;
+    }
+    let _: () = unsafe { msg_send![super(app, NSApplication::class()), terminate: sender] };
+}
+
+unsafe extern "C-unwind" fn should_quit(_: &AnyObject, _: Sel, _: &AnyObject) -> Reply {
+    if ALL_AGREED.get() {
+        Reply::TerminateNow
+    } else if !may_drop_downloads() {
+        Reply::TerminateCancel
+    } else if start(true) {
         Reply::TerminateLater
     } else {
         Reply::TerminateNow
     }
 }
 
+/// Starts asking. Says whether a page has to think about it.
+fn start(macos_waits: bool) -> bool {
+    let pages = site::open_ids();
+    QUITTING.set(Some(Quitting { pages, macos_waits }));
+    ask_next()
+}
+
+/// The page being asked.
+fn current() -> Option<u32> {
+    QUITTING.with_borrow(|quitting| quitting.as_ref()?.pages.first().copied())
+}
+
+fn may_drop_downloads() -> bool {
+    let (Some(mtm), Some(title)) = (MainThreadMarker::new(), question(downloads::under_way()))
+    else {
+        return true;
+    };
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(&title));
+    alert.setInformativeText(ns_string!("What is missing won't be saved."));
+    alert.addButtonWithTitle(ns_string!("Don't Quit"));
+    let quit = alert.addButtonWithTitle(ns_string!("Quit"));
+    quit.setKeyEquivalent(ns_string!(""));
+    window::activate(mtm);
+    ALERT.set(Some(alert.clone()));
+    let answer = alert.runModal();
+    ALERT.set(None);
+    answer != NSAlertFirstButtonReturn
+}
+
+fn question(downloads: usize) -> Option<String> {
+    match downloads {
+        0 => None,
+        1 => Some("Quit while 1 file is downloading?".to_owned()),
+        count => Some(format!("Quit while {count} files are downloading?")),
+    }
+}
+
+/// Escape stands for Don't Quit. Says whether it was for this.
+pub fn escape(window: &NSWindow) -> bool {
+    let alert = ALERT.with_borrow(Clone::clone);
+    let alert = alert.filter(|alert| *alert.window() == *window);
+    if let Some(button) = alert
+        .as_ref()
+        .and_then(|alert| alert.buttons().firstObject())
+    {
+        unsafe { button.performClick(None) };
+    }
+    alert.is_some()
+}
+
 /// Asks until a page has to think about it. Says whether one does.
 fn ask_next() -> bool {
-    loop {
-        let next = ASKING.with_borrow(|pages| pages.as_ref()?.first().copied());
-        let Some(id) = next else {
-            ASKING.set(None);
-            return false;
-        };
-        if questions::waiting(id) {
-            window::bring_forward(id);
-        }
+    while let Some(id) = current() {
         if closing::ask(id, Goal::Quit) {
             return true;
         }
         drop_first(id);
     }
+    false
 }
 
 fn drop_first(id: u32) {
-    ASKING.with_borrow_mut(|pages| {
-        if let Some(pages) = pages {
-            pages.retain(|page| *page != id);
+    QUITTING.with_borrow_mut(|quitting| {
+        if let Some(quitting) = quitting {
+            quitting.pages.retain(|page| *page != id);
         }
     });
 }
 
 /// The page agreed, or is gone.
 pub fn agreed(id: u32) {
-    let current = ASKING.with_borrow(|pages| pages.as_ref()?.first().copied());
+    let current = current();
     drop_first(id);
     if current == Some(id) && !ask_next() {
-        reply(true);
+        finish();
     }
+}
+
+fn finish() {
+    let macos_waits = QUITTING.take().is_some_and(|quitting| quitting.macos_waits);
+    questions::abandon();
+    if macos_waits {
+        return reply(true);
+    }
+    later(0.0, || {
+        if let Some(mtm) = MainThreadMarker::new() {
+            ALL_AGREED.set(true);
+            NSApplication::sharedApplication(mtm).terminate(None);
+            ALL_AGREED.set(false);
+        }
+    });
 }
 
 /// The person chose to stay on a page.
 pub fn cancel() {
-    if ASKING.take().is_none() {
+    let Some(quitting) = QUITTING.take() else {
         return;
-    }
+    };
     let now = Instant::now();
     change(|sites| {
         for site in &mut sites.open {
@@ -99,7 +201,9 @@ pub fn cancel() {
         }
         Some(())
     });
-    reply(false);
+    if quitting.macos_waits {
+        reply(false);
+    }
 }
 
 fn reply(quit: bool) {
