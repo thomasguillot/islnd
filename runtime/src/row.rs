@@ -7,8 +7,8 @@ use serde::Serialize;
 use crate::{
     address::{self, Shown},
     downloads::{self, Line},
-    links, session,
-    site::{self, Site, Sites, change, read_site},
+    links, popup, session,
+    site::{self, Site, Sites, change},
 };
 
 const TITLE_LIMIT: usize = 200;
@@ -65,14 +65,10 @@ pub fn tab_title(page: &str, host: Option<&str>, app: &str) -> String {
 
 /// Shows what changed in a page: in the title bar of a pop-up, or in the top row.
 pub fn changed(id: u32) {
-    let popup = read_site(id, |site| {
-        Some((site.popup.clone()?, links::page(&site.attached.webview)))
-    });
-    match popup.flatten() {
-        Some((window, url)) => {
-            let _ = window.set_title(&address::window_title(url.as_ref()));
-        }
-        None => push_row(),
+    if site::is_popup(id) {
+        popup::name(id);
+    } else {
+        push_row();
     }
 }
 

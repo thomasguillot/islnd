@@ -2,8 +2,6 @@ use islnd_core::parse_address;
 use serde::Serialize;
 use tauri::Url;
 
-const TITLE_LIMIT: usize = 40;
-
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Shown {
     pub host: String,
@@ -41,13 +39,26 @@ pub fn typed(text: &str) -> Option<Url> {
 }
 
 /// Names a small window. A page has no say in it.
-pub fn window_title(url: Option<&Url>) -> String {
+pub fn window_title(url: Option<&Url>, fits: impl Fn(&str) -> bool) -> String {
     let Some(page) = url.and_then(page) else {
         return without_host(url);
     };
     let host = page.host_str().unwrap_or_default();
     let mark = if is_secure(&page) { "" } else { "Not secure: " };
-    format!("{mark}{}", keep_end(&readable_host(host)))
+    let title = |host: &str| format!("{mark}{host}");
+    title(&shortened(&readable_host(host), |host| fits(&title(host))))
+}
+
+/// What doesn't fit goes from the front, as the end of a host tells whose it is.
+pub fn shortened(host: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(host) {
+        return host.to_owned();
+    }
+    let starts: Vec<_> = host.char_indices().map(|(start, _)| start).collect();
+    let cut = |start: usize| format!("\u{2026}{}", &host[start..]);
+    let first = starts.partition_point(|start| !fits(&cut(*start)));
+    let first = starts.get(first).or(starts.last());
+    cut(first.copied().unwrap_or_default())
 }
 
 pub fn readable_host(host: &str) -> String {
@@ -93,37 +104,25 @@ fn is_local(host: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1") || host.ends_with(".test")
 }
 
-fn keep_end(host: &str) -> String {
-    let length = host.chars().count();
-    if length <= TITLE_LIMIT {
-        return host.to_owned();
-    }
-    let end = host.chars().skip(length + 1 - TITLE_LIMIT);
-    std::iter::once('…').chain(end).collect()
-}
-
 #[derive(PartialEq)]
 enum Script {
     Latin,
     Greek,
     Cyrillic,
-    Hebrew,
-    Arabic,
     Devanagari,
     Thai,
     EastAsian,
     Korean,
 }
 
-// Letters outside these ranges, and Latin ones that pass for others, keep a host in punycode.
+// Letters outside these ranges, and Latin ones that pass for others, keep a host in punycode. So
+// do scripts written from right to left, where the end of a host isn't where it is looked for.
 fn script(c: char) -> Option<Script> {
     Some(match c {
         'ı' | 'ĸ' | 'ŋ' | 'ſ' => return None,
         'a'..='z' | '\u{DF}'..='\u{F6}' | '\u{F8}'..='\u{17F}' => Script::Latin,
         '\u{386}'..='\u{3CE}' => Script::Greek,
         '\u{400}'..='\u{45F}' | '\u{490}'..='\u{4FF}' => Script::Cyrillic,
-        '\u{5D0}'..='\u{5EA}' => Script::Hebrew,
-        '\u{620}'..='\u{64A}' | '\u{671}'..='\u{6D3}' => Script::Arabic,
         '\u{904}'..='\u{939}' | '\u{93E}'..='\u{94D}' => Script::Devanagari,
         '\u{E01}'..='\u{E3A}' | '\u{E40}'..='\u{E4E}' => Script::Thai,
         '々' | '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FA}' | 'ー' => Script::EastAsian,
@@ -229,6 +228,9 @@ mod tests {
             "εxample.com",
             "пример.example",
             "例えб.テスト",
+            "דוגמה.com",
+            "דוגמה.קום",
+            "مثال.إختبار",
         ] {
             let url = Url::parse(&format!("https://{lookalike}")).unwrap();
             let ascii = url.host_str().unwrap();
@@ -281,24 +283,28 @@ mod tests {
 
     #[test]
     fn a_small_window_is_titled_with_its_host() {
-        let title = |url: &str| window_title(Some(&Url::parse(url).unwrap()));
+        let title = |url: &str| window_title(Some(&Url::parse(url).unwrap()), |_| true);
         assert_eq!(
             title("https://accounts.example.com/a"),
             "accounts.example.com"
         );
         assert_eq!(title("http://example.com"), "Not secure: example.com");
         assert_eq!(title("about:blank"), "about:blank");
-        assert_eq!(window_title(None), "about:blank");
+        assert_eq!(window_title(None, |_| true), "about:blank");
     }
 
     #[test]
     fn a_long_host_keeps_its_end_in_a_window_title() {
-        let url = format!("https://{}.evil.net", ["accounts.example.com"; 8].join("."));
-        let title = window_title(Some(&Url::parse(&url).unwrap()));
-        assert!(
-            title.starts_with('…') && title.ends_with(".evil.net"),
-            "{title}"
-        );
-        assert_eq!(title.chars().count(), 40);
+        let title = |url: &str, room: usize| {
+            let url = Url::parse(url).unwrap();
+            window_title(Some(&url), |title| title.chars().count() <= room)
+        };
+        let host = "https://accounts.google.com.signin-verify.net";
+        assert_eq!(title(host, 37), "accounts.google.com.signin-verify.net");
+        assert_eq!(title(host, 23), "\u{2026}.com.signin-verify.net");
+        assert_eq!(title(host, 5), "\u{2026}.net");
+        assert_eq!(title(host, 0), "\u{2026}t");
+        let plain = "http://accounts.google.com.signin-verify.net";
+        assert_eq!(title(plain, 31), "Not secure: \u{2026}.signin-verify.net");
     }
 }

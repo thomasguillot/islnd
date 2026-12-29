@@ -1,6 +1,6 @@
 use objc2::{MainThreadMarker, rc::Retained};
-use objc2_app_kit::{NSWindow, NSWindowStyleMask};
-use objc2_foundation::NSSize;
+use objc2_app_kit::{NSFont, NSFontAttributeName, NSStringDrawing, NSWindow, NSWindowStyleMask};
+use objc2_foundation::{NSDictionary, NSSize, NSString};
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 use tauri::{AppHandle, Url, Window, WindowEvent, window::WindowBuilder};
 
@@ -8,12 +8,15 @@ use crate::{
     address, closing,
     geometry::{self, Rect},
     later::later,
+    links,
     opening::{self, Source},
     screens,
-    site::change,
+    site::{self, change},
 };
 
 const LIMIT: usize = 5;
+// The title is centered, so the window buttons take their room on both sides.
+const BESIDE_TITLE: f64 = 80.0;
 
 pub fn open(
     opener: &WKWebView,
@@ -54,9 +57,26 @@ pub fn open(
     }
 }
 
+/// Puts the host in the title bar, as much of it as fits.
+pub fn name(id: u32) {
+    let Some(view) = site::view(id) else { return };
+    let Some(window) = view.window() else { return };
+    let room = window.frame().size.width - 2.0 * BESIDE_TITLE;
+    let font = NSFont::titleBarFontOfSize(0.0);
+    let attributes = NSDictionary::from_retained_objects(
+        &[unsafe { NSFontAttributeName }],
+        &[font.into_super().into_super()],
+    );
+    let title = address::window_title(links::page(&view).as_ref(), |title| {
+        let title = NSString::from_str(title);
+        unsafe { title.sizeWithAttributes(Some(&attributes)) }.width <= room
+    });
+    window.setTitle(&NSString::from_str(&title));
+}
+
 fn make_window(app: &AppHandle, id: u32, frame: Rect) -> tauri::Result<Window> {
     let builder = WindowBuilder::new(app, format!("popup-{id}"))
-        .title(address::window_title(None))
+        .title(address::window_title(None, |_| true))
         .inner_size(frame.width, frame.height)
         .position(frame.x, frame.y);
     #[cfg(debug_assertions)]
@@ -67,11 +87,13 @@ fn make_window(app: &AppHandle, id: u32, frame: Rect) -> tauri::Result<Window> {
         unsafe { Retained::retain(window.ns_window()?.cast()) }.expect("the window is alive");
     native.setStyleMask(native.styleMask() & !NSWindowStyleMask::FullSizeContentView);
     native.setContentSize(NSSize::new(frame.width, frame.height));
-    window.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             later(0.0, move || closing::request(id));
         }
+        WindowEvent::Resized(_) => later(0.0, move || name(id)),
+        _ => {}
     });
     Ok(window)
 }
