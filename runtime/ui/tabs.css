@@ -26,7 +26,7 @@
 }
 
 .tab[data-active] {
-  color: var(--ink);
+  color: var(--row-ink);
 }
 
 .tab[data-active]:has(#site:not([hidden])) {
@@ -51,7 +51,7 @@
   background: linear-gradient(var(--pill-top), var(--pill-bottom));
   box-shadow:
     0 1px 3px var(--pill-shadow),
-    0 0 0 0.5px var(--pill-outline),
+    0 0 0 0.5px var(--row-edge),
     inset 0 1px 0 var(--pill-light);
   opacity: 1;
 }
@@ -61,7 +61,7 @@
   position: absolute;
   inset: 7px auto 7px 0;
   width: 1px;
-  background: var(--edge);
+  background: var(--row-edge);
   opacity: 0.6;
 }
 
@@ -126,7 +126,7 @@ header:has(#download:not([hidden])) .tab #site {
 }
 
 .plain .tab[data-active]::before {
-  border: 1px solid var(--ink);
+  border: 1px solid var(--row-ink);
   background: var(--pill-top);
   box-shadow: none;
 }

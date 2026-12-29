@@ -7,11 +7,11 @@ use block2::RcBlock;
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSColor, NSFont, NSModalResponse,
-    NSScrollView, NSTextField, NSTextView, NSView, NSWindow,
+    NSScrollView, NSTextField, NSTextView, NSView, NSWindow, NSWindowAnimationBehavior,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-use crate::{later::later, site};
+use crate::{comfort, later::later, site};
 
 const SET_ASIDE: NSModalResponse = -7001;
 const CAREFUL_FOR: f64 = 0.5;
@@ -231,6 +231,10 @@ fn show(id: u64, parent: Retained<NSWindow>) {
     });
     if field.is_none() {
         return;
+    }
+    if comfort::is_still() {
+        let behavior = NSWindowAnimationBehavior::None;
+        alert.window().setAnimationBehavior(behavior);
     }
     let done = RcBlock::new(move |code| finished(id, code));
     alert.beginSheetModalForWindow_completionHandler(&parent, Some(&done));

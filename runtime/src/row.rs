@@ -1,11 +1,11 @@
 //! What the top row shows.
 
-use objc2_app_kit::NSWorkspace;
 use objc2_foundation::NSString;
 use serde::Serialize;
 
 use crate::{
     address::{self, Shown},
+    comfort,
     downloads::{self, Line},
     fullscreen, links, popup, session,
     site::{self, Site, Sites, change},
@@ -18,9 +18,8 @@ const TITLE_LIMIT: usize = 200;
 pub struct Row {
     pub tabs: Vec<Tab>,
     pub can_open_tabs: bool,
-    /// Solid colors and clear outlines. The web engine doesn't tell pages about the first of the
-    /// two settings.
     pub plain: bool,
+    pub still: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub loading: bool,
@@ -112,7 +111,6 @@ impl Sites {
         let active = self.tabs.active().id;
         let site = self.open.iter().find(|site| site.id == active)?;
         let webview = &site.attached.webview;
-        let workspace = NSWorkspace::sharedWorkspace();
         let tabs = self.tabs.all().iter().map(|tab| Tab {
             id: tab.id,
             title: tab.title.clone(),
@@ -121,8 +119,8 @@ impl Sites {
         Some(Row {
             tabs: tabs.collect(),
             can_open_tabs: self.tabs_on,
-            plain: workspace.accessibilityDisplayShouldReduceTransparency()
-                || workspace.accessibilityDisplayShouldIncreaseContrast(),
+            plain: comfort::is_plain(),
+            still: comfort::is_still(),
             can_go_back: unsafe { webview.canGoBack() },
             can_go_forward: unsafe { webview.canGoForward() },
             loading: unsafe { webview.isLoading() },
@@ -147,6 +145,7 @@ mod tests {
             }],
             can_open_tabs: true,
             plain: false,
+            still: false,
             can_go_back: true,
             can_go_forward: false,
             loading: false,

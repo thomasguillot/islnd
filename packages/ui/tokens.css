@@ -15,13 +15,15 @@
   --knob: #fff;
 
   --row: #eeedea;
-  --row-sub: #5f5d58;
-  --track: #e0deda;
+  --row-sub: #45433e;
+  --track: #e3e1dd;
   --track-edge: #cbc8c2;
   --pill-top: #fff;
   --pill-bottom: #fbfbfa;
   --pill-light: #fff;
-  --pill-outline: #00000014;
+  --row-edge: #827e77;
+  --row-ink: #1c1b19;
+  --row-bad: #8f1a14;
   --pill-shadow: #0000002e;
 
   --font: Geist, -apple-system, sans-serif;
@@ -73,13 +75,15 @@
     --bad: #ff9b8f;
 
     --row: #2b2a28;
-    --row-sub: #c4c1ba;
-    --track: #373633;
+    --row-sub: #dedbd6;
+    --track: #33322f;
     --track-edge: #4d4b47;
-    --pill-top: #4b4945;
-    --pill-bottom: #43413e;
+    --pill-top: #42403d;
+    --pill-bottom: #3d3b38;
     --pill-light: #ffffff40;
-    --pill-outline: transparent;
+    --row-edge: #aeaaa3;
+    --row-ink: #f8f7f4;
+    --row-bad: #ffd2cc;
     --pill-shadow: #00000080;
   }
 }

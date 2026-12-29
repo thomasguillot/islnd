@@ -3,6 +3,7 @@ mod address;
 #[cfg(debug_assertions)]
 mod check;
 mod closing;
+mod comfort;
 #[cfg(any(debug_assertions, test))]
 mod command_names;
 mod commands;
@@ -45,7 +46,7 @@ use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy};
 use objc2_foundation::{NSBundle, NSString};
 use tauri::{App, RunEvent};
 
-/// How long to wait for Islnd to finish changing this app.
+/// How long to wait for islnd to finish changing this app.
 const PATIENCE: Duration = Duration::from_secs(10);
 const MISSING: &str = "This app's settings are missing. Open Islnd to repair it.";
 
@@ -63,7 +64,7 @@ fn main() {
     }
 }
 
-/// The record, and the lock that keeps Islnd from deleting the app while it runs.
+/// The record, and the lock that keeps islnd from deleting the app while it runs.
 fn load() -> Result<(AppRecord, File), Error> {
     let bundle_id = NSBundle::mainBundle().bundleIdentifier();
     let id = bundle_id.and_then(|id| AppId::from_bundle_id(&id.to_string()));
@@ -152,6 +153,7 @@ fn open(app: &mut App, record: AppRecord) -> tauri::Result<()> {
     let mtm = MainThreadMarker::new().expect("setup runs on the main thread");
     let saved = session::start(paths(), record.id.clone());
     downloads::tidy();
+    comfort::follow();
     input::watch();
     quit::watch(mtm);
     menu::install(&record.name, record.tabs, mtm);

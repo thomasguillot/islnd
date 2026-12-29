@@ -4,7 +4,6 @@ const call = (command, options) =>
   window.__TAURI_INTERNALS__.invoke(command, options).catch(console.error);
 
 const tabs = byId("tabs");
-const stillness = matchMedia("(prefers-reduced-motion: reduce)");
 const SLIDE = { duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::before" };
 
 const idOf = (element) => Number(element.closest(".tab").dataset.id);
@@ -65,7 +64,7 @@ const extent = (element) => ({ left: element.offsetLeft, width: element.offsetWi
 
 const slidePill = (from, element) => {
   const to = extent(element);
-  if (stillness.matches || !from.width || !to.width) return;
+  if (document.body.matches(".still") || !from.width || !to.width) return;
   const moved = `translateX(${from.left - to.left}px)`;
   element.animate(
     [

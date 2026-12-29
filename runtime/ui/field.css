@@ -12,10 +12,10 @@
   min-width: 0;
   height: 28px;
   padding: 0 var(--space-12);
-  border: 1px solid var(--edge);
+  border: 1px solid var(--row-edge);
   border-radius: var(--radius-control);
   background: var(--bg);
-  color: var(--ink);
+  color: var(--row-ink);
   font: inherit;
   -webkit-user-select: text;
   user-select: text;
@@ -23,13 +23,13 @@
 }
 
 #entry::placeholder {
-  color: var(--sub);
+  color: var(--row-sub);
   opacity: 1;
 }
 
 #entry:focus {
   border-color: transparent;
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--row-ink);
   outline-offset: -2px;
 }
 
@@ -46,7 +46,7 @@
 }
 
 #entry[aria-invalid="true"] + #note {
-  color: var(--bad);
+  color: var(--row-bad);
 }
 
 .typing :is(#title, #tabs, #site, #grow, [data-command="new_tab"]) {

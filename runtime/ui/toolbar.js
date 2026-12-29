@@ -55,6 +55,7 @@ window.render = (state) => {
   byId("line").hidden = !state.loading;
   byId("line").style.setProperty("--progress", state.progress);
   document.body.classList.toggle("plain", state.plain);
+  document.body.classList.toggle("still", state.still);
   button("new_tab").hidden = !state.canOpenTabs;
   renderTabs(state.tabs);
   renderSite(state.site);
