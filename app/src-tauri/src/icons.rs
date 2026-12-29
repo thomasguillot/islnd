@@ -2,11 +2,22 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::Mutex,
     time::SystemTime,
 };
 
-use crate::picture::data_url;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use islnd_core::{IconPng, IconSet, pack_icns};
+use tempfile::NamedTempFile;
+
+use crate::{
+    dto::Set,
+    error::{ErrorCode, Failure},
+    locked,
+    picture::data_url,
+};
+
+const WEIGHT_LIMIT: usize = 8 << 20;
 
 const FILE_LIMIT: u64 = 16 << 20;
 // The 256 px entries first, then whatever comes closest to them.
@@ -27,7 +38,7 @@ impl Icons {
             return None;
         }
         let stamp = (meta.modified().ok()?, meta.len());
-        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = locked(&self.0);
         if let Some((seen, url)) = known.get(file)
             && *seen == stamp
         {
@@ -60,4 +71,38 @@ fn png_in(icns: &[u8]) -> Option<&[u8]> {
             .find(|(kind, _)| kind == wanted)
             .map(|(_, body)| *body)
     })
+}
+
+/// Packs the PNGs the page drew, in base64, into a temporary icns file.
+pub fn pack(set: Set, png: &[String]) -> Result<NamedTempFile, Failure> {
+    let refuse = |why: &str| Failure::new(ErrorCode::IconInvalid, why);
+    // Base64 writes 3 bytes as 4, so this is checked before anything is decoded.
+    if png.iter().map(String::len).sum::<usize>() > WEIGHT_LIMIT / 3 * 4 + 4 * png.len() {
+        return Err(refuse("the images are too large"));
+    }
+    let images = png
+        .iter()
+        .map(|text| {
+            let png = STANDARD.decode(text).ok()?;
+            // The width, in the header that every PNG starts with.
+            let pixels = u32::from_be_bytes(*png.get(16..)?.first_chunk()?);
+            Some(IconPng { pixels, png })
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| refuse("an image can't be read"))?;
+    if images.iter().map(|image| image.png.len()).sum::<usize>() > WEIGHT_LIMIT {
+        return Err(refuse("the images are too large"));
+    }
+    let (wanted, set): (&[u32], _) = match set {
+        Set::Default => (&[32, 64, 128, 256, 512, 1024], IconSet::Default),
+        Set::Classic => (&[16, 32, 64, 128, 256, 512, 1024], IconSet::Classic),
+    };
+    let mut sizes: Vec<_> = images.iter().map(|image| image.pixels).collect();
+    sizes.sort_unstable();
+    if sizes != wanted {
+        return Err(refuse("the sizes aren't those of this set"));
+    }
+    let file = tempfile::Builder::new().suffix(".icns").tempfile()?;
+    fs::write(file.path(), pack_icns(&images, set)?)?;
+    Ok(file)
 }

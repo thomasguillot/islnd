@@ -78,6 +78,8 @@ fn the_window_and_its_policy_are_as_agreed() {
     assert_eq!(window["minWidth"], 720);
     assert_eq!(window["minHeight"], 520);
     assert_eq!(window["titleBarStyle"], "Overlay");
+    // Its events would give the page the paths of the files dragged over the window.
+    assert_eq!(window["dragDropEnabled"], false);
     let csp = app["security"]["csp"].as_str().unwrap();
     assert!(csp.contains("default-src 'self'; script-src 'self';"));
     assert!(csp.contains("img-src 'self' data: blob:;"));

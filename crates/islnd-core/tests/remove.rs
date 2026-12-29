@@ -380,6 +380,21 @@ fn nothing_is_removed_when_the_app_itself_cant_be_found() {
 }
 
 #[test]
+fn a_bundle_that_cant_be_identified_is_named_when_the_data_goes_anyway() {
+    let s = setup();
+    let (record, app) = s.app("Mail");
+    fs::remove_file(app.join("Contents/Info.plist")).unwrap();
+    let id = record.id.as_str();
+    fs::remove_file(s.paths.data.join(format!("installed/{id}.json"))).unwrap();
+
+    let left = s.delete_anyway(&record.id).unwrap();
+
+    assert_eq!(left, std::slice::from_ref(&app));
+    assert!(app.is_dir());
+    assert!(s.trash.taken.borrow().is_empty());
+}
+
+#[test]
 fn a_second_run_finishes_after_the_app_was_trashed_by_the_first() {
     let s = setup();
     let (record, app) = s.app("Mail");

@@ -13,11 +13,11 @@ use objc2_foundation::NSString;
 use tempfile::NamedTempFile;
 
 use crate::{
-    AppId, AppRecord, Error, IconSource, Paths, Store,
+    AppId, AppRecord, Error, IconSource, Paths, Store, Trash,
     bundle::{
-        EXECUTABLE, Template, app_path, bundle_id_of, find_installed, has_current_format,
-        icon_file, icon_set, install, install_over, installed_icon_set, installed_version,
-        take_back,
+        EXECUTABLE, Installed, Template, app_path, bundle_id_of, exists, find_installed,
+        has_current_format, icon_file, icon_set, inode, install, install_over, installed,
+        installed_icon_set, installed_version, still_ours, take_back,
     },
 };
 
@@ -209,10 +209,27 @@ pub fn update(
     paths: &Paths,
     running: &dyn Running,
 ) -> Result<(PathBuf, AppRecord), Error> {
-    let _lock = lock(&record.id, paths)?;
-    tidy_previous_icons(&record.id, paths)?;
+    change(&record.id, template, paths, running, |stored| {
+        stored.clone_from(record);
+    })
+}
+
+/// [`update`] for part of a record: `edit` is given what is stored only once no other change
+/// can be under way, so it never writes back something older. Returns the app and the record.
+pub fn change(
+    id: &AppId,
+    template: &Template,
+    paths: &Paths,
+    running: &dyn Running,
+    edit: impl FnOnce(&mut AppRecord),
+) -> Result<(PathBuf, AppRecord), Error> {
+    let _lock = lock(id, paths)?;
+    tidy_previous_icons(id, paths)?;
     let store = Store::new(paths);
-    let stored = store.load(&record.id)?;
+    let stored = stored_record(id, paths)?;
+    let mut record = stored.clone();
+    edit(&mut record);
+    record.id = id.clone();
     let mut record = record.without_unused_design();
     if same_icon(&record, &stored, template, paths) {
         record.icon = IconSource::Custom;
@@ -271,28 +288,82 @@ pub fn refresh(
     }
 }
 
-/// Builds the app again from its stored record, whether its bundle is there or not. Returns the
-/// app and the record.
+/// Builds the app again from its stored record, whether or not it is there. A broken one goes
+/// to the Trash. Returns the app and the record.
 pub fn repair(
     id: &AppId,
     template: &Template,
     paths: &Paths,
     running: &dyn Running,
+    trash: &dyn Trash,
 ) -> Result<(PathBuf, AppRecord), Error> {
     let _lock = lock(id, paths)?;
     tidy_previous_icons(id, paths)?;
-    let record = Store::new(paths).load(id)?;
-    let ready = || {
-        let bundle_id = id.bundle_id();
-        let open = match find_installed(&record, paths) {
-            Some(app) => running.is_running(&bundle_id, &app),
-            None => running.is_running_without_bundle(&bundle_id),
-        };
-        if open { Err(Error::Running) } else { Ok(()) }
-    };
-    ready()?;
+    let record = stored_record(id, paths)?;
+    in_the_way(&record, paths, running)?;
+    let ready = || clear_the_way(&record, paths, running, trash);
     let app = install_over(&record, &record, template, paths, &ready)?;
     Ok((app, record))
+}
+
+// Gives the broken bundle that has to make way, once nothing speaks against repairing.
+fn in_the_way(
+    record: &AppRecord,
+    paths: &Paths,
+    running: &dyn Running,
+) -> Result<Option<(PathBuf, u64)>, Error> {
+    let bundle_id = record.id.bundle_id();
+    let target = app_path(record, paths);
+    let state = installed(record, paths);
+    let open = match state.bundle() {
+        Some(app) => running.is_running(&bundle_id, app),
+        None => running.is_running_without_bundle(&bundle_id),
+    };
+    if open {
+        return Err(Error::Running);
+    }
+    match state {
+        Installed::Whole(_) => Ok(None),
+        Installed::Broken(app) => {
+            let ino = inode(&app)?;
+            if exists(&target)? && inode(&target)? != ino {
+                return Err(Error::NameTaken(target));
+            }
+            Ok(Some((app, ino)))
+        }
+        // Something at its place that says it is another app is left to the install, which
+        // reports the name as taken.
+        Installed::Missing => {
+            let other = bundle_id_of(&target).is_some_and(|found| found != bundle_id);
+            if exists(&target)? && !other {
+                Err(Error::Unidentified(target))
+            } else {
+                Ok(None)
+            }
+        }
+    }
+}
+
+fn clear_the_way(
+    record: &AppRecord,
+    paths: &Paths,
+    running: &dyn Running,
+    trash: &dyn Trash,
+) -> Result<(), Error> {
+    let Some((app, ino)) = in_the_way(record, paths, running)? else {
+        return Ok(());
+    };
+    if !still_ours(&app, ino, &record.id) {
+        return Err(io::Error::other(format!("{} has just changed", app.display())).into());
+    }
+    trash.trash(&app)
+}
+
+fn stored_record(id: &AppId, paths: &Paths) -> Result<AppRecord, Error> {
+    Store::new(paths).load(id).map_err(|error| match error {
+        Error::Io(e) if e.kind() == ErrorKind::NotFound => Error::RecordGone,
+        error => error,
+    })
 }
 
 // The original may have been saved again since it was copied, so the bytes decide.
@@ -450,17 +521,28 @@ fn tidy_previous_icons(id: &AppId, paths: &Paths) -> io::Result<()> {
     Ok(())
 }
 
-// Held until the file is closed. The file stays, as removing it would split the lock in two.
-pub(crate) fn lock(id: &AppId, paths: &Paths) -> io::Result<File> {
+/// Waits for the app's turn, which lasts until the file is closed. Every change to an app holds
+/// it. The file stays, as removing it would split the lock in two.
+pub fn lock(id: &AppId, paths: &Paths) -> io::Result<File> {
+    let file = lock_file(id, paths)?;
+    file.lock()?;
+    Ok(file)
+}
+
+// None while someone else has the turn.
+pub(crate) fn try_lock(id: &AppId, paths: &Paths) -> Option<File> {
+    let file = lock_file(id, paths).ok()?;
+    file.try_lock().is_ok().then_some(file)
+}
+
+fn lock_file(id: &AppId, paths: &Paths) -> io::Result<File> {
     let dir = paths.data.join("locks");
     fs::create_dir_all(&dir)?;
-    let file = File::options()
+    File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(format!("{}.lock", id.as_str())))?;
-    file.lock()?;
-    Ok(file)
+        .open(dir.join(format!("{}.lock", id.as_str())))
 }
 
 fn closed(record: &AppRecord, paths: &Paths, running: &dyn Running) -> Result<(), Error> {

@@ -30,6 +30,9 @@ codes!(
     StillOpen,
     AppNotFound,
     AppDamaged,
+    AppBroken,
+    AppUnidentified,
+    Busy,
     TemplateMissing,
     BuildFailed,
     OpenFailed,
@@ -75,7 +78,7 @@ impl From<Error> for Failure {
         let code = match &error {
             Error::InvalidName(_) => ErrorCode::NameInvalid,
             Error::InvalidAddress(_) => ErrorCode::AddressInvalid,
-            Error::InvalidId | Error::AppNotFound | Error::NotInstalled(_) => {
+            Error::InvalidId | Error::AppNotFound | Error::RecordGone | Error::NotInstalled(_) => {
                 ErrorCode::AppNotFound
             }
             Error::UnreadableDesign => ErrorCode::DesignInvalid,
@@ -83,6 +86,7 @@ impl From<Error> for Failure {
             Error::InvalidIcon(_) => ErrorCode::IconInvalid,
             Error::NotRemovedFiles(_) => ErrorCode::FilesLeft,
             Error::NameTaken(_) => ErrorCode::NameTaken,
+            Error::Unidentified(_) => ErrorCode::AppUnidentified,
             Error::Running => ErrorCode::AppOpen,
             Error::NotSaved { .. } => ErrorCode::NotSaved,
             Error::NotRenamed { .. } => ErrorCode::NotRenamed,

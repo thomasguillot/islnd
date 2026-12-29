@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -12,7 +12,7 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use islnd_app::{COMMANDS, Maker, Setup, System, builder, context};
-use islnd_core::{Error, Paths, Running, SiteData, Trash};
+use islnd_core::{AppId, Error, Paths, Running, SiteData, Trash, lock_app};
 use islnd_site::{ImageKind, SiteIcon, SiteInfo};
 use serde_json::{Value, json};
 use tauri::{
@@ -38,12 +38,19 @@ struct Mac {
     trashed: AtomicU32,
     look_ups: AtomicU32,
     stopped: AtomicU32,
+    // Makes a change take long enough to meet another one.
+    slow: AtomicU64,
+    checks: AtomicU32,
+    panel_stays: AtomicBool,
+    panels: AtomicU32,
 }
 
 struct Fake(Arc<Mac>);
 
 impl Running for Fake {
     fn is_running(&self, bundle_id: &str, _: &Path) -> bool {
+        self.0.checks.fetch_add(1, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(self.0.slow.load(Ordering::SeqCst)));
         self.0.open.lock().unwrap().contains(bundle_id)
     }
 }
@@ -94,7 +101,17 @@ impl System for Fake {
     }
 
     fn choose_picture(&self) -> Option<PathBuf> {
+        self.0.panels.fetch_add(1, Ordering::SeqCst);
+        until(|| !self.0.panel_stays.load(Ordering::SeqCst));
         self.0.picture.lock().unwrap().clone()
+    }
+}
+
+fn until(done: impl Fn() -> bool) {
+    let limit = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < limit, "waited too long");
+        thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -235,6 +252,14 @@ impl Fixture {
     fn open_now(&self, id: &str) {
         let bundle_id = format!("com.thomasguillot.islnd.site.{id}");
         self.mac.open.lock().unwrap().insert(bundle_id);
+    }
+
+    fn turn(&self, id: &str) -> fs::File {
+        let paths = Paths {
+            data: self.dir.path().join("data"),
+            apps: self.dir.path().join("Applications"),
+        };
+        lock_app(&AppId::parse(id).unwrap(), &paths).unwrap()
     }
 
     fn info(&self, name: &str) -> String {
@@ -603,7 +628,13 @@ fn what_cannot_be_repaired_says_why() {
     f.mac.open.lock().unwrap().clear();
 
     fs::remove_file(f.bundle("Mail").join("Contents/Info.plist")).unwrap();
-    assert_eq!(f.code("repair_app", json!({ "id": id })), "name_taken");
+    fs::remove_file(f.dir.path().join(format!("data/installed/{id}.json"))).unwrap();
+    assert_eq!(f.apps()[0]["status"], "missing");
+    assert_eq!(
+        f.code("repair_app", json!({ "id": id })),
+        "app_unidentified"
+    );
+    assert!(f.bundle("Mail").is_dir());
 
     fs::write(f.record(&id), "{").unwrap();
     assert_eq!(f.code("repair_app", json!({ "id": id })), "app_damaged");
@@ -612,6 +643,266 @@ fn what_cannot_be_repaired_says_why() {
 
     f.ok("delete_app", json!({ "id": id, "removeDataAnyway": true }));
     assert!(f.apps().is_empty());
+}
+
+#[test]
+fn a_broken_app_says_so_and_repair_moves_it_to_the_trash() {
+    for part in [
+        "Contents/MacOS/islnd-runtime",
+        "Contents/Resources/icon.icns",
+        "Contents/Info.plist",
+    ] {
+        let f = fixture();
+        let id = f.make("Mail");
+        fs::write(f.bundle("Mail").join(part), "").unwrap();
+
+        let app = &f.apps()[0];
+        assert_eq!(app["status"], "broken", "{part}");
+        assert_eq!(data_url_bytes(&app["icon"]), png(256));
+        assert_eq!(f.code("open_app", json!({ "id": id })), "app_broken");
+        assert_eq!(f.mac.trashed.load(Ordering::SeqCst), 0);
+
+        let repaired = f.ok("repair_app", json!({ "id": id }));
+
+        assert_eq!(repaired["status"], "ok");
+        assert_eq!(f.mac.trashed.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[test]
+fn a_broken_app_is_deleted_to_the_trash() {
+    let f = fixture();
+    let id = f.make("Mail");
+    fs::write(f.bundle("Mail").join("Contents/Info.plist"), "").unwrap();
+
+    let deleted = f.ok("delete_app", json!({ "id": id, "removeDataAnyway": false }));
+
+    assert_eq!(deleted, json!({ "leftovers": [] }));
+    assert!(!f.bundle("Mail").exists());
+    assert_eq!(f.mac.trashed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn an_app_a_crash_left_without_a_record_can_only_be_deleted() {
+    let f = fixture();
+    let id = f.make("Mail");
+    fs::remove_file(f.record(&id)).unwrap();
+
+    let app = &f.apps()[0];
+    assert_eq!(app["status"], "unknown");
+    assert_eq!(app["id"], id.as_str());
+    assert_eq!(app["name"], "Mail");
+    assert_eq!(app["url"], Value::Null);
+    for command in ["repair_app", "open_app", "app_details"] {
+        assert_eq!(f.code(command, json!({ "id": id })), "app_not_found");
+    }
+
+    f.ok("delete_app", json!({ "id": id, "removeDataAnyway": false }));
+    assert!(f.apps().is_empty());
+    assert!(!f.bundle("Mail").exists());
+}
+
+#[test]
+fn changes_that_overlap_both_hold() {
+    for delay in [5, 10, 20, 30] {
+        let f = fixture();
+        let id = f.make("Mail");
+        f.mac.slow.store(100, Ordering::SeqCst);
+        let design = json!({ "kind": "letter" });
+        let icon = with(draft("a", "Mail"), "icon", images(&DEFAULT_SIZES));
+        let icon = with(icon, "iconDesign", design.clone());
+        let switch = with(draft("b", "Mail"), "icon", json!("keep"));
+        let switch = with(switch, "toolbar", false.into());
+
+        thread::scope(|scope| {
+            let send = |draft: Value| {
+                let (window, id) = (f.window.clone(), id.clone());
+                scope.spawn(move || {
+                    request(&window, "change_app", json!({ "id": id, "draft": draft })).unwrap();
+                });
+            };
+            send(icon);
+            // The first is under way once it asks whether the app is open.
+            until(|| f.mac.checks.load(Ordering::SeqCst) > 0);
+            thread::sleep(Duration::from_millis(delay));
+            send(switch);
+        });
+
+        let details = f.ok("app_details", json!({ "id": id }));
+        assert_eq!(details["preset"], Value::Null, "{delay} ms");
+        assert_eq!(details["iconDesign"], design, "{delay} ms");
+        assert_eq!(details["app"]["toolbar"], false, "{delay} ms");
+    }
+}
+
+#[test]
+fn a_change_to_an_app_deleted_meanwhile_says_it_is_not_found() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let turn = f.turn(&id);
+    thread::scope(|scope| {
+        let (maker, asked) = (f.maker.clone(), id.clone());
+        let change = scope.spawn(move || {
+            let draft = with(draft("t", "Work"), "icon", json!("keep"));
+            maker.change(&asked, &serde_json::from_value(draft).unwrap())
+        });
+        thread::sleep(Duration::from_millis(200));
+        fs::remove_file(f.record(&id)).unwrap();
+        drop(turn);
+        let failure = serde_json::to_value(change.join().unwrap().unwrap_err()).unwrap();
+        assert_eq!(failure["code"], "app_not_found");
+    });
+}
+
+#[test]
+fn opening_waits_for_a_change_to_end() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let turn = f.turn(&id);
+    thread::scope(|scope| {
+        let (window, asked) = (f.window.clone(), id.clone());
+        let open = scope.spawn(move || request(&window, "open_app", json!({ "id": asked })));
+        thread::sleep(Duration::from_millis(200));
+        assert!(f.mac.opened.lock().unwrap().is_empty());
+        drop(turn);
+        open.join().unwrap().unwrap();
+    });
+    assert_eq!(f.mac.opened.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_used_token_gives_the_app_as_it_is_now_until_it_is_deleted() {
+    let f = fixture();
+    let first = f.ok("make_app", json!({ "draft": draft("t", "Mail") }));
+    let change = with(draft("x", "Post"), "icon", json!("keep"));
+    f.ok("change_app", json!({ "id": first["id"], "draft": change }));
+
+    let again = f.ok("make_app", json!({ "draft": draft("t", "Mail") }));
+    assert_eq!(again["id"], first["id"]);
+    assert_eq!(again["name"], "Post");
+
+    f.ok(
+        "delete_app",
+        json!({ "id": first["id"], "removeDataAnyway": false }),
+    );
+    let new = f.ok("make_app", json!({ "draft": draft("t", "Mail") }));
+    assert_ne!(new["id"], first["id"]);
+}
+
+#[test]
+fn only_one_picture_panel_is_shown() {
+    let f = fixture();
+    f.mac.panel_stays.store(true, Ordering::SeqCst);
+    thread::scope(|scope| {
+        let window = f.window.clone();
+        let first = scope.spawn(move || request(&window, "choose_picture", json!({})));
+        until(|| f.mac.panels.load(Ordering::SeqCst) == 1);
+        let second = f.code("choose_picture", json!({}));
+        f.mac.panel_stays.store(false, Ordering::SeqCst);
+        assert_eq!(second, "busy");
+        assert_eq!(first.join().unwrap().unwrap(), Value::Null);
+    });
+    assert_eq!(f.mac.panels.load(Ordering::SeqCst), 1);
+    f.ok("choose_picture", json!({}));
+}
+
+#[test]
+fn quitting_can_wait_for_the_change_under_way() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.mac.slow.store(150, Ordering::SeqCst);
+    thread::scope(|scope| {
+        let (window, asked) = (f.window.clone(), id.clone());
+        scope.spawn(move || {
+            let change = with(draft("t", "Work"), "icon", json!("keep"));
+            request(
+                &window,
+                "change_app",
+                json!({ "id": asked, "draft": change }),
+            )
+            .unwrap();
+        });
+        thread::sleep(Duration::from_millis(50));
+        assert!(!f.maker.stop_changes(Duration::from_millis(10)));
+        assert!(f.maker.stop_changes(Duration::from_secs(15)));
+        assert!(f.bundle("Work").is_dir());
+    });
+}
+
+#[test]
+fn quitting_stops_a_series_of_updates_after_the_one_under_way() {
+    let f = fixture();
+    for name in ["Docs", "Mail", "Work"] {
+        f.make(name);
+    }
+    fs::write(f.dir.path().join("template/version"), "2.0.0").unwrap();
+    f.mac.slow.store(150, Ordering::SeqCst);
+    thread::scope(|scope| {
+        let maker = f.maker.clone();
+        let refresh = scope.spawn(move || maker.refresh_all());
+        until(|| f.mac.checks.load(Ordering::SeqCst) > 0);
+
+        assert!(f.maker.stop_changes(Duration::from_secs(15)));
+
+        let report = refresh.join().unwrap();
+        assert_eq!((report.updated, report.waiting, report.failed), (1, 0, 0));
+    });
+    let updated = ["Docs", "Mail", "Work"]
+        .iter()
+        .filter(|name| f.info(name).contains("2.0.0"))
+        .count();
+    assert_eq!(updated, 1);
+}
+
+#[test]
+fn no_change_starts_once_quitting_has() {
+    let f = fixture();
+    let id = waiting(&f);
+    f.mac.open.lock().unwrap().clear();
+    assert!(f.maker.stop_changes(Duration::ZERO));
+
+    assert_eq!(f.maker.app_quit(&bundle_id(&id)), None);
+    let keep = with(draft("t", "Work"), "icon", json!("keep"));
+    let refused = [
+        ("make_app", json!({ "draft": draft("new", "New") })),
+        ("change_app", json!({ "id": id, "draft": keep })),
+        ("repair_app", json!({ "id": id })),
+        ("delete_app", json!({ "id": id, "removeDataAnyway": false })),
+        ("clear_app_data", json!({ "id": id })),
+    ];
+    for (command, args) in refused {
+        assert_eq!(f.code(command, args), "unexpected", "{command}");
+    }
+    assert!(f.info("Mail").contains("1.0.0"));
+    assert!(!f.bundle("New").exists());
+}
+
+#[test]
+fn a_broken_app_that_does_not_say_which_it_is_cannot_be_renamed() {
+    let f = fixture();
+    let id = f.make("Mail");
+    fs::write(f.bundle("Mail").join("Contents/Info.plist"), "").unwrap();
+    let keep = with(draft("t", "Work"), "icon", json!("keep"));
+
+    let args = json!({ "id": id, "draft": keep });
+
+    assert_eq!(f.code("change_app", args), "app_broken");
+    assert!(f.bundle("Mail").is_dir());
+    assert!(!f.bundle("Work").exists());
+}
+
+#[test]
+fn starting_clears_builds_that_no_app_will_use() {
+    let f = fixture();
+    let orphan = f
+        .dir
+        .path()
+        .join("Applications/.islnd-aaaaaaaa-x/build.app");
+    fs::create_dir_all(&orphan).unwrap();
+
+    f.maker.refresh_all();
+
+    assert!(!orphan.parent().unwrap().exists());
 }
 
 #[test]
@@ -920,6 +1211,22 @@ fn quitting_an_app_with_nothing_to_update_says_nothing() {
     ] {
         assert_eq!(f.maker.app_quit(&id), None, "{id}");
     }
+}
+
+#[test]
+fn an_app_deleted_while_it_was_quitting_is_not_reported_as_failed() {
+    let f = fixture();
+    let id = waiting(&f);
+    f.mac.open.lock().unwrap().clear();
+    let turn = f.turn(&id);
+    thread::scope(|scope| {
+        let (maker, asked) = (f.maker.clone(), bundle_id(&id));
+        let quit = scope.spawn(move || maker.app_quit(&asked));
+        thread::sleep(Duration::from_millis(100));
+        fs::remove_file(f.record(&id)).unwrap();
+        drop(turn);
+        assert_eq!(quit.join().unwrap(), None);
+    });
 }
 
 #[test]

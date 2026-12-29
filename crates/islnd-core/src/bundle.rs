@@ -11,8 +11,9 @@ use std::{
     process::Command,
 };
 
-use objc2_foundation::NSProcessInfo;
+use objc2_foundation::{NSProcessInfo, NSString, NSURL, NSURLVolumeUUIDStringKey};
 use plist::{Dictionary, Value};
+use serde::{Deserialize, Serialize};
 
 use crate::{AppId, AppRecord, Error, IconSource, Paths, store::write_atomically};
 
@@ -178,7 +179,7 @@ fn named(name: &str, paths: &Paths) -> PathBuf {
     paths.apps.join(format!("{name}.app"))
 }
 
-fn exists(path: &Path) -> io::Result<bool> {
+pub(crate) fn exists(path: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
@@ -208,8 +209,14 @@ fn info(app: &Path) -> Option<Dictionary> {
 }
 
 // A rename keeps the file number and a copy gets a new one, so a copy is never taken for ours.
-fn inode(path: &Path) -> io::Result<u64> {
+pub(crate) fn inode(path: &Path) -> io::Result<u64> {
     Ok(fs::symlink_metadata(path)?.ino())
+}
+
+/// The same entry as was found, and not by now another app's.
+pub(crate) fn still_ours(app: &Path, ino: u64, id: &AppId) -> bool {
+    inode(app).is_ok_and(|found| found == ino)
+        && bundle_id_of(app).is_none_or(|found| found == id.bundle_id())
 }
 
 fn has_bundle_id(app: &Path, id: &AppId) -> bool {
@@ -224,19 +231,62 @@ pub(crate) fn list_file(id: &AppId, paths: &Paths) -> PathBuf {
     paths.data.join(format!("installed/{}.json", id.as_str()))
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum List {
+    // Written before the volume was noted.
+    Bare(Vec<u64>),
+    OnVolume {
+        volume: Option<String>,
+        files: Vec<u64>,
+    },
+}
+
+// Added to the file numbers once we have put the app in the Trash. No file has this number.
+pub(crate) const TRASHED: u64 = 0;
+
 pub(crate) fn listed(id: &AppId, paths: &Paths) -> Vec<u64> {
-    fs::read(list_file(id, paths))
+    let list = fs::read(list_file(id, paths))
         .ok()
-        .and_then(|json| serde_json::from_slice(&json).ok())
-        .unwrap_or_default()
+        .and_then(|json| serde_json::from_slice(&json).ok());
+    match list {
+        Some(List::Bare(files)) => files,
+        Some(List::OnVolume { volume, mut files }) => {
+            // A list restored on another Mac would point at whatever has these numbers there.
+            if volume.is_some() && volume != volume_id(&paths.apps) {
+                files.retain(|file| *file == TRASHED);
+            }
+            files
+        }
+        None => Vec::new(),
+    }
 }
 
 pub(crate) fn list(id: &AppId, paths: &Paths, inodes: &[u64]) -> Result<(), Error> {
-    let json = serde_json::to_vec(inodes).map_err(|e| Error::Format(e.to_string()))?;
+    let list = List::OnVolume {
+        volume: volume_id(&paths.apps),
+        files: inodes.to_vec(),
+    };
+    let json = serde_json::to_vec(&list).map_err(|e| Error::Format(e.to_string()))?;
     Ok(write_atomically(&list_file(id, paths), &json)?)
 }
 
+fn volume_id(path: &Path) -> Option<String> {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str()?));
+    let mut value = None;
+    // SAFETY: the key is a constant of Foundation.
+    unsafe { url.getResourceValue_forKey_error(&mut value, NSURLVolumeUUIDStringKey) }.ok()?;
+    Some(value?.downcast::<NSString>().ok()?.to_string())
+}
+
 // A file number only means something on its own volume, so mounted volumes are left out.
+fn is_app_folder(path: &Path, meta: &fs::Metadata) -> bool {
+    meta.is_dir()
+        && path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+}
+
 fn bundles(apps_dir: &Path, device: u64, id: &AppId) -> Vec<(PathBuf, u64)> {
     let Ok(entries) = fs::read_dir(apps_dir) else {
         return Vec::new();
@@ -246,7 +296,9 @@ fn bundles(apps_dir: &Path, device: u64, id: &AppId) -> Vec<(PathBuf, u64)> {
         .filter_map(|entry| {
             let app = entry.path();
             let meta = fs::symlink_metadata(&app).ok()?;
-            (meta.dev() == device && has_bundle_id(&app, id)).then_some((app, meta.ino()))
+            let ours =
+                meta.dev() == device && is_app_folder(&app, &meta) && has_bundle_id(&app, id);
+            ours.then_some((app, meta.ino()))
         })
         .collect()
 }
@@ -256,29 +308,110 @@ pub(crate) fn original(id: &AppId, name: Option<&str>, paths: &Paths) -> Option<
     pick(bundles(&paths.apps, device, id), id, name, paths)
 }
 
-/// [`find_installed`] for several apps, reading the apps folder only once.
-pub fn find_all_installed(records: &[AppRecord], paths: &Paths) -> Vec<Option<PathBuf>> {
-    let mut ours = HashMap::<AppId, Vec<(PathBuf, u64)>>::new();
-    let folder =
-        fs::metadata(&paths.apps).and_then(|meta| Ok((meta.dev(), fs::read_dir(&paths.apps)?)));
-    if let Ok((device, entries)) = folder {
-        for entry in entries.flatten() {
-            let app = entry.path();
-            let id = bundle_id_of(&app).and_then(|found| AppId::from_bundle_id(&found));
-            if let (Some(id), Ok(meta)) = (id, fs::symlink_metadata(&app))
-                && meta.dev() == device
-            {
-                ours.entry(id).or_default().push((app, meta.ino()));
-            }
+/// What there is of an app in the apps folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Installed {
+    Whole(PathBuf),
+    /// Ours, but with a part that is missing, empty or can't be read.
+    Broken(PathBuf),
+    Missing,
+}
+
+impl Installed {
+    pub fn bundle(&self) -> Option<&Path> {
+        match self {
+            Self::Whole(app) | Self::Broken(app) => Some(app),
+            Self::Missing => None,
         }
     }
+}
+
+pub fn installed(record: &AppRecord, paths: &Paths) -> Installed {
+    state(&scan(&paths.apps), record, paths)
+}
+
+/// [`installed`] for several apps, reading the apps folder only once.
+pub fn installed_all(records: &[AppRecord], paths: &Paths) -> Vec<Installed> {
+    let scan = scan(&paths.apps);
     records
         .iter()
-        .map(|record| {
-            let found = ours.get(&record.id).cloned().unwrap_or_default();
-            pick(found, &record.id, Some(&record.name), paths).map(|(app, _)| app)
-        })
+        .map(|record| state(&scan, record, paths))
         .collect()
+}
+
+fn state(scan: &Scan, record: &AppRecord, paths: &Paths) -> Installed {
+    let ours = scan.ours.get(&record.id).cloned().unwrap_or_default();
+    match pick(ours, &record.id, Some(&record.name), paths) {
+        Some((app, _)) if is_whole(&app) => Installed::Whole(app),
+        Some((app, _)) => Installed::Broken(app),
+        None => noted(&scan.unread, &record.id, paths)
+            .map_or(Installed::Missing, |(app, _)| Installed::Broken(app)),
+    }
+}
+
+// Cheap enough for every listing, so signatures aren't checked.
+fn is_whole(app: &Path) -> bool {
+    let executable = format!("Contents/MacOS/{EXECUTABLE}");
+    let icon = format!("Contents/Resources/{ICON}");
+    ["Contents/Info.plist", &executable, &icon]
+        .iter()
+        .all(|part| {
+            fs::symlink_metadata(app.join(part)).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+        })
+}
+
+/// The entries of the apps folder, on its own volume, as a file number only means something there.
+#[derive(Default)]
+pub(crate) struct Scan {
+    pub(crate) ours: HashMap<AppId, Vec<(PathBuf, u64)>>,
+    /// Those that don't say which app they are.
+    pub(crate) unread: Vec<(PathBuf, u64)>,
+}
+
+pub(crate) fn scan(apps_dir: &Path) -> Scan {
+    let mut scan = Scan::default();
+    let folder = fs::metadata(apps_dir).and_then(|meta| Ok((meta.dev(), fs::read_dir(apps_dir)?)));
+    let Ok((device, entries)) = folder else {
+        return scan;
+    };
+    for entry in entries.flatten() {
+        let app = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&app) else {
+            continue;
+        };
+        if meta.dev() != device || !is_app_folder(&app, &meta) {
+            continue;
+        }
+        match bundle_id_of(&app) {
+            Some(bundle_id) => {
+                if let Some(id) = AppId::from_bundle_id(&bundle_id) {
+                    scan.ours.entry(id).or_default().push((app, meta.ino()));
+                }
+            }
+            None => scan.unread.push((app, meta.ino())),
+        }
+    }
+    scan
+}
+
+// Which of these was noted by install. The last noted wins.
+fn noted_at(found: &[(PathBuf, u64)], listed: &[u64]) -> Option<usize> {
+    found
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (_, ino))| {
+            let rank = listed.iter().position(|known| known == ino)?;
+            Some((rank, index))
+        })
+        .max()
+        .map(|(_, index)| index)
+}
+
+pub(crate) fn noted(found: &[(PathBuf, u64)], id: &AppId, paths: &Paths) -> Option<(PathBuf, u64)> {
+    if found.is_empty() {
+        return None;
+    }
+    noted_at(found, &listed(id, paths)).map(|index| found[index].clone())
 }
 
 // The bundle install put in place, under whatever name it has now. The last listed wins.
@@ -293,16 +426,7 @@ fn pick(
     if found.is_empty() {
         return None;
     }
-    let listed = listed(id, paths);
-    let best = found
-        .iter()
-        .enumerate()
-        .filter_map(|(index, (_, ino))| {
-            let rank = listed.iter().position(|known| known == ino)?;
-            Some((rank, index))
-        })
-        .max();
-    if let Some((_, index)) = best {
+    if let Some(index) = noted_at(&found, &listed(id, paths)) {
         return Some(found.swap_remove(index));
     }
     if found.len() != 1 {
@@ -318,7 +442,7 @@ fn staging_prefix(id: &AppId) -> String {
 }
 
 // Removes only an unplaced build; a folder holding anything else stays.
-fn discard(staging: &Path) {
+pub(crate) fn discard(staging: &Path) {
     let _ = fs::remove_dir_all(staging.join(BUILD));
     let _ = fs::remove_dir(staging);
 }

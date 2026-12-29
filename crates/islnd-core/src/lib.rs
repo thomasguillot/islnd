@@ -4,6 +4,7 @@ mod agent;
 mod bundle;
 mod downloads;
 mod icns;
+mod leftovers;
 mod lifecycle;
 mod paths;
 mod presets;
@@ -15,11 +16,15 @@ mod tabs;
 
 pub use agent::{safari_user_agent, safari_version};
 pub use bundle::{
-    Template, find_all_installed, find_installed, install, installed_version, macos_major,
+    Installed, Template, find_installed, install, installed, installed_all, installed_version,
+    macos_major,
 };
 pub use downloads::free_name;
 pub use icns::{IconPng, IconSet, pack_icns};
-pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, repair, update};
+pub use leftovers::{clear_unplaced_builds, unrecorded};
+pub use lifecycle::{
+    Refreshed, Running, SystemRunning, change, create, lock as lock_app, refresh, repair, update,
+};
 pub use paths::Paths;
 pub use presets::{Preset, presets};
 pub use record::{
@@ -41,6 +46,8 @@ pub enum Error {
     InvalidId,
     #[error("The app itself couldn't be found, so nothing was removed.")]
     AppNotFound,
+    #[error("The app isn't in the list any more, so nothing was changed.")]
+    RecordGone,
     #[error("The icon design can't be saved, as it couldn't be read again.")]
     UnreadableDesign,
     #[error("The icon design is too large to save.")]
@@ -54,6 +61,11 @@ pub enum Error {
         .0.file_stem().unwrap_or_default().to_string_lossy()
     )]
     NameTaken(PathBuf),
+    #[error(
+        "{} can't be told apart from another app, so it was left alone.",
+        .0.display()
+    )]
+    Unidentified(PathBuf),
     #[error("The app is running. Quit it and try again.")]
     Running,
     #[error(

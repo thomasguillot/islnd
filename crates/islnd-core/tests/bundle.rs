@@ -9,8 +9,8 @@ use std::{
 };
 
 use islnd_core::{
-    AppRecord, Error, IconSource, Paths, Template, find_installed, install, installed_version,
-    macos_major,
+    AppRecord, Error, IconSource, Installed, Paths, Template, find_installed, install, installed,
+    installed_version, macos_major,
 };
 use tempfile::TempDir;
 use url::Url;
@@ -830,4 +830,69 @@ fn the_macos_version_is_the_one_the_system_reports() {
     let version = String::from_utf8(output.stdout).unwrap();
     let major = version.trim().split('.').next().unwrap();
     assert_eq!(macos_major().to_string(), major);
+}
+
+#[test]
+fn only_a_folder_named_as_an_app_can_be_ours() {
+    let s = setup();
+    let record = record("Mail");
+    let app = s.install(&record).unwrap();
+
+    let folder = s.paths.apps.join("Mail backup");
+    fs::rename(&app, &folder).unwrap();
+    assert_eq!(installed(&record, &s.paths), Installed::Missing);
+    fs::remove_file(folder.join("Contents/Info.plist")).unwrap();
+    assert_eq!(installed(&record, &s.paths), Installed::Missing);
+
+    let file = s.paths.apps.join("Notes.app");
+    fs::write(&file, "x").unwrap();
+    let number = fs::metadata(&file).unwrap().ino();
+    fs::write(list_file(&s, &record), format!("[{number}]")).unwrap();
+    assert_eq!(installed(&record, &s.paths), Installed::Missing);
+}
+
+fn volume_and_files(list: &Path) -> (String, Vec<u64>) {
+    let json: serde_json::Value = serde_json::from_slice(&fs::read(list).unwrap()).unwrap();
+    let files = json["files"].as_array().unwrap();
+    (
+        json["volume"].as_str().unwrap().to_owned(),
+        files.iter().map(|n| n.as_u64().unwrap()).collect(),
+    )
+}
+
+#[test]
+fn file_numbers_noted_on_another_volume_are_ignored() {
+    let s = setup();
+    let record = record("Mail");
+    let app = s.install(&record).unwrap();
+    let list = list_file(&s, &record);
+    let (volume, files) = volume_and_files(&list);
+    assert_eq!(volume.len(), 36);
+    assert_eq!(files, [fs::metadata(&app).unwrap().ino()]);
+
+    let elsewhere = serde_json::json!({ "volume": "another", "files": files });
+    fs::write(&list, elsewhere.to_string()).unwrap();
+    assert_eq!(find_installed(&record, &s.paths), Some(app.clone()));
+    let renamed = s.paths.apps.join("Post.app");
+    fs::rename(&app, &renamed).unwrap();
+    assert_eq!(find_installed(&record, &s.paths), None);
+}
+
+#[test]
+fn a_list_without_a_volume_is_read_and_gets_one_at_the_next_write() {
+    let s = setup();
+    let record = record("Mail");
+    let app = s.install(&record).unwrap();
+    let list = list_file(&s, &record);
+    let renamed = s.paths.apps.join("Post.app");
+    fs::rename(&app, &renamed).unwrap();
+    let number = fs::metadata(&renamed).unwrap().ino();
+    fs::write(&list, format!("[{number}]")).unwrap();
+    assert_eq!(find_installed(&record, &s.paths), Some(renamed));
+
+    let app = s.install(&record).unwrap();
+
+    let (volume, files) = volume_and_files(&list);
+    assert_eq!(volume.len(), 36);
+    assert_eq!(files, [fs::metadata(app).unwrap().ino()]);
 }

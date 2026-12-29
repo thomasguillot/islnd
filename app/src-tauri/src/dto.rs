@@ -49,7 +49,12 @@ pub enum Set {
 pub enum Status {
     Ok,
     Missing,
+    /// Ours, but with a part missing or unreadable. It can be repaired.
+    Broken,
+    /// The record can't be read. It can only be deleted.
     Damaged,
+    /// Installed, but without a record. It can only be deleted.
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -110,4 +115,147 @@ pub struct Refreshed {
     pub updated: u32,
     pub waiting: u32,
     pub failed: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::error::{ErrorCode, Failure};
+
+    // What the page takes these to look like. tsc holds the same file against its types.
+    fn shapes() -> Value {
+        let file = include_str!("../../src/shapes.ts");
+        let (_, rest) = file.split_once("export const shapes = ").unwrap();
+        let (json, _) = rest.split_once(" satisfies Shapes;").unwrap();
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn app() -> App {
+        App {
+            id: "aaaaaaaa".into(),
+            name: Some("Mail".into()),
+            url: Some("https://example.com/".into()),
+            status: Status::Ok,
+            open: true,
+            last_opened: Some(1),
+            toolbar: true,
+            tabs: true,
+            notifications: true,
+            unread_count: true,
+            icon: Some("data:image/png;base64,AA==".into()),
+            waiting_for_update: true,
+        }
+    }
+
+    fn same(name: &str, value: impl Serialize) {
+        assert_eq!(
+            serde_json::to_value(value).unwrap(),
+            shapes()[name],
+            "{name}"
+        );
+    }
+
+    fn names<T: Serialize>(values: &[T]) -> Value {
+        values
+            .iter()
+            .map(|value| {
+                let name = serde_json::to_value(value).unwrap();
+                (name.as_str().unwrap().to_owned(), json!(true))
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    }
+
+    #[test]
+    fn what_rust_sends_has_the_shapes_the_page_expects() {
+        same("app", app());
+        let damaged = App {
+            name: None,
+            url: None,
+            status: Status::Damaged,
+            last_opened: None,
+            icon: None,
+            ..app()
+        };
+        same("damagedApp", damaged);
+        same(
+            "library",
+            Library {
+                icon_set: Set::Default,
+                apps: vec![app()],
+            },
+        );
+        same(
+            "details",
+            Details {
+                app: app(),
+                data_size: 1,
+                preset: Some("gmail".into()),
+                icon_design: Some(json!({ "kind": "letter" })),
+            },
+        );
+        let icon = SiteImage {
+            data_url: "data:image/png;base64,AA==".into(),
+            kind: "png",
+        };
+        same(
+            "site",
+            Site {
+                url: "https://example.com/".into(),
+                name: Some("Example".into()),
+                icon: Some(icon),
+            },
+        );
+        same(
+            "deleted",
+            Deleted {
+                leftovers: vec!["old.app".into()],
+            },
+        );
+        same(
+            "refreshed",
+            Refreshed {
+                updated: 1,
+                waiting: 2,
+                failed: 3,
+            },
+        );
+        same("failure", Failure::new(ErrorCode::Busy, "why"));
+        assert_eq!(
+            shapes()["statuses"],
+            names(&[
+                Status::Ok,
+                Status::Missing,
+                Status::Broken,
+                Status::Damaged,
+                Status::Unknown,
+            ])
+        );
+        assert_eq!(shapes()["iconSets"], names(&[Set::Default, Set::Classic]));
+    }
+
+    #[test]
+    fn the_drafts_the_page_can_write_are_understood() {
+        let drafts: Vec<Draft> = serde_json::from_value(shapes()["drafts"].clone()).unwrap();
+        assert!(matches!(
+            &drafts[..],
+            [
+                Draft {
+                    icon: DraftIcon::Keep(_),
+                    ..
+                },
+                Draft {
+                    icon: DraftIcon::Preset { .. },
+                    ..
+                },
+                Draft {
+                    icon: DraftIcon::Images { .. },
+                    icon_design: Some(_),
+                    ..
+                },
+            ]
+        ));
+    }
 }
