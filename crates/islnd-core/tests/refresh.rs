@@ -4,7 +4,7 @@ use std::{
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, Command},
-    sync::mpsc,
+    sync::{Mutex, MutexGuard, PoisonError, mpsc},
     thread,
     time::{Duration, SystemTime},
 };
@@ -394,6 +394,7 @@ fn a_second_operation_on_a_record_waits_for_the_first() {
 
 #[test]
 fn an_app_that_was_never_launched_is_not_running() {
+    let _turn = processes();
     let s = setup();
     let record = record("Mail");
     let app = s.create(&record).unwrap();
@@ -668,13 +669,19 @@ impl Drop for Ended {
     }
 }
 
-#[test]
-fn a_process_started_from_inside_the_bundle_counts_as_running() {
-    let s = setup();
+// A process with a deleted executable counts for every bundle, so these tests take turns.
+static PROCESSES: Mutex<()> = Mutex::new(());
+
+fn processes() -> MutexGuard<'static, ()> {
+    PROCESSES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+// A bundle holding a copy of sleep under the given name, and that copy running.
+fn start_inside(s: &Setup, name: &str) -> (PathBuf, PathBuf, Ended) {
     let app = s.dir.path().join("Fake.app");
     let macos = app.join("Contents/MacOS");
     fs::create_dir_all(&macos).unwrap();
-    let program = macos.join("sleep");
+    let program = macos.join(name);
     fs::copy("/bin/sleep", &program).unwrap();
     // A copy of a system binary is killed at launch unless it is signed again.
     let signed = Command::new("/usr/bin/codesign")
@@ -683,16 +690,75 @@ fn a_process_started_from_inside_the_bundle_counts_as_running() {
         .status()
         .unwrap();
     assert!(signed.success());
-    let neighbor = s.dir.path().join("Fake");
-    fs::create_dir(&neighbor).unwrap();
-    let id = record("Mail").id.bundle_id();
-
     let child = Ended(Command::new(&program).arg("60").spawn().unwrap());
     thread::sleep(Duration::from_millis(500));
-    assert!(SystemRunning.is_running(&id, &app));
-    assert!(!SystemRunning.is_running(&id, &neighbor));
+    (app, program, child)
+}
+
+fn open(app: &Path) -> bool {
+    SystemRunning.is_running(&record("Mail").id.bundle_id(), app)
+}
+
+#[test]
+fn a_process_started_from_inside_the_bundle_counts_as_running() {
+    let _turn = processes();
+    let s = setup();
+    let (app, _, child) = start_inside(&s, "sleep");
+    let neighbor = s.dir.path().join("Fake");
+    fs::create_dir(&neighbor).unwrap();
+    assert!(open(&app));
+    assert!(!open(&neighbor));
     drop(child);
-    assert!(!SystemRunning.is_running(&id, &app));
+    assert!(!open(&app));
+}
+
+#[test]
+fn the_bundle_is_recognized_through_the_data_volume() {
+    let _turn = processes();
+    let s = setup();
+    let (app, _, _child) = start_inside(&s, "sleep");
+    let real = fs::canonicalize(app).unwrap();
+    let other = Path::new("/System/Volumes/Data").join(real.strip_prefix("/").unwrap());
+    assert!(other.is_dir());
+    assert!(open(&other));
+}
+
+#[test]
+fn a_process_whose_executable_was_deleted_counts_as_running() {
+    let _turn = processes();
+    let s = setup();
+    let (app, program, mut child) = start_inside(&s, "islnd-runtime");
+    fs::remove_file(program).unwrap();
+    assert!(open(&app));
+
+    // Ended but not yet collected, and then collected.
+    child.0.kill().unwrap();
+    thread::sleep(Duration::from_millis(500));
+    assert!(!open(&app));
+    child.0.wait().unwrap();
+    assert!(!open(&app));
+}
+
+#[test]
+fn a_bundle_path_that_cannot_be_resolved_counts_as_running() {
+    let _turn = processes();
+    let s = setup();
+    let (app, _, _child) = start_inside(&s, "sleep");
+    fs::rename(&app, s.dir.path().join("Moved.app")).unwrap();
+    assert!(open(&app));
+}
+
+#[test]
+fn refresh_is_not_held_back_by_the_processes_on_this_mac() {
+    let _turn = processes();
+    let mut s = setup();
+    let record = record("Mail");
+    s.create(&record).unwrap();
+    s.template.version = "2.0.0".into();
+    assert_eq!(
+        s.refresh(&record, &SystemRunning).unwrap(),
+        Refreshed::Updated
+    );
 }
 
 const CLASSIC_ICON: &[u8] = b"icns\0\0\0\x09c";

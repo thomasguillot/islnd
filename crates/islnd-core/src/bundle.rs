@@ -15,7 +15,7 @@ use plist::{Dictionary, Value};
 
 use crate::{AppId, AppRecord, Error, IconSource, Paths, store::write_atomically};
 
-const EXECUTABLE: &str = "islnd-runtime";
+pub(crate) const EXECUTABLE: &str = "islnd-runtime";
 const ICON: &str = "icon.icns";
 // Only an unplaced build ever has this name, which is what lets a later install delete it.
 const BUILD: &str = "build.app";

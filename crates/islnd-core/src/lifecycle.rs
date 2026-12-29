@@ -2,7 +2,8 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     io::{self, ErrorKind, Write},
-    os::unix::ffi::OsStringExt,
+    mem,
+    os::unix::{ffi::OsStringExt, fs::MetadataExt},
     path::{Path, PathBuf},
     ptr,
 };
@@ -14,7 +15,7 @@ use tempfile::NamedTempFile;
 use crate::{
     AppId, AppRecord, Error, IconSource, Paths, Store,
     bundle::{
-        Template, app_path, find_installed, icon_file, icon_set, install, install_over,
+        EXECUTABLE, Template, app_path, find_installed, icon_file, icon_set, install, install_over,
         installed_icon_set, installed_version, take_back,
     },
 };
@@ -35,15 +36,41 @@ impl Running for SystemRunning {
     }
 }
 
+// Every doubt counts as running: replacing an open app is worse than waiting for another time.
 fn runs_inside(app: &Path) -> bool {
+    any_runs_inside(app, &process_ids())
+}
+
+fn any_runs_inside(app: &Path, ids: &[libc::pid_t]) -> bool {
+    // Our own process is always listed, so an empty list means the call failed.
+    if ids.is_empty() {
+        return true;
+    }
     // A process reports its real path, so the bundle's has to be resolved to match.
-    let Ok(app) = fs::canonicalize(app) else {
-        return false;
+    let resolved = fs::canonicalize(app).and_then(|real| Ok((file_id(&real)?, real)));
+    let Ok((folder, real)) = resolved else {
+        return true;
     };
-    process_ids()
-        .into_iter()
-        .filter_map(executable)
-        .any(|path| path.starts_with(&app))
+    // The same folder can be reached by another path, through /System/Volumes/Data.
+    let is_bundle = |dir: &Path| file_id(dir).is_ok_and(|found| found == folder);
+    ids.iter().any(|&id| match executable(id) {
+        Ok(path) => path.starts_with(&real) || path.ancestors().skip(1).any(is_bundle),
+        Err(e) if has_ended(&e) => false,
+        // A deleted executable has no path any more, but the process keeps its name.
+        Err(_) => match process_name(id) {
+            Ok(name) => name.is_empty() || name == EXECUTABLE.as_bytes(),
+            Err(e) => !has_ended(&e),
+        },
+    })
+}
+
+fn file_id(path: &Path) -> io::Result<(u64, u64)> {
+    let meta = fs::metadata(path)?;
+    Ok((meta.dev(), meta.ino()))
+}
+
+fn has_ended(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(libc::ESRCH)
 }
 
 fn process_ids() -> Vec<libc::pid_t> {
@@ -64,7 +91,7 @@ fn process_ids() -> Vec<libc::pid_t> {
     }
 }
 
-fn executable(id: libc::pid_t) -> Option<PathBuf> {
+fn executable(id: libc::pid_t) -> io::Result<PathBuf> {
     let mut path = vec![0; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: the size given is that of the buffer.
     let length = unsafe {
@@ -74,8 +101,35 @@ fn executable(id: libc::pid_t) -> Option<PathBuf> {
             libc::PROC_PIDPATHINFO_MAXSIZE as u32,
         )
     };
-    path.truncate(usize::try_from(length).ok().filter(|length| *length > 0)?);
-    Some(OsString::from_vec(path).into())
+    match usize::try_from(length) {
+        Ok(length) if length > 0 => {
+            path.truncate(length);
+            Ok(OsString::from_vec(path).into())
+        }
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+fn process_name(id: libc::pid_t) -> io::Result<Vec<u8>> {
+    // SAFETY: the struct holds only integers and arrays of them, so zeroes are valid.
+    let mut info: libc::proc_bsdinfo = unsafe { mem::zeroed() };
+    let size = size_of::<libc::proc_bsdinfo>() as i32;
+    // SAFETY: the size given is that of the struct.
+    let written =
+        unsafe { libc::proc_pidinfo(id, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    if written != size {
+        return Err(io::Error::last_os_error());
+    }
+    let name: &[libc::c_char] = if info.pbi_name[0] == 0 {
+        &info.pbi_comm
+    } else {
+        &info.pbi_name
+    };
+    Ok(name
+        .iter()
+        .map(|byte| byte.cast_unsigned())
+        .take_while(|byte| *byte != 0)
+        .collect())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,9 +446,15 @@ fn not_saved(installed: Result<PathBuf, Error>, cause: Error) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+
+    #[test]
+    fn an_empty_list_of_processes_counts_as_running() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(any_runs_inside(dir.path(), &[]));
+    }
 
     #[test]
     fn setting_the_previous_icon_aside_leaves_it_in_place() {
