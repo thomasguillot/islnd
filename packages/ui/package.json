@@ -1,0 +1,24 @@
+{
+  "name": "@islnd/ui",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./tokens.css"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:data": "node scripts/build-phosphor.mjs && node scripts/build-letters.mjs"
+  },
+  "devDependencies": {
+    "@phosphor-icons/core": "2.1.1",
+    "@types/node": "22.19.3",
+    "geist": "1.10.0",
+    "opentype.js": "2.0.2",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

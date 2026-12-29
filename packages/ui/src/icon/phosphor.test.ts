@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { findSymbol, searchSymbols } from "./phosphor";
+import data from "../../data/phosphor-fill.json";
+
+const names = (query: string) => searchSymbols(query).map((symbol) => symbol.name);
+
+describe("the symbol data", () => {
+  it("holds every symbol with only what is needed", () => {
+    expect(data).toHaveLength(1512);
+    expect(new Set(data.map((symbol) => symbol.name)).size).toBe(1512);
+    for (const symbol of data) {
+      expect(Object.keys(symbol)).toEqual(["name", "label", "tags", "path"]);
+      expect(symbol.path).toMatch(/^M[\d\s.,a-zA-Z-]+$/);
+      expect(symbol.tags.join()).not.toMatch(/\*/);
+    }
+  });
+});
+
+describe("searchSymbols", () => {
+  it("searches tags as well as names", () => {
+    expect(names("money")).toEqual(expect.arrayContaining(["wallet", "bank"]));
+  });
+
+  it("puts the exact name first, then names that start with it", () => {
+    expect(names("bank")[0]).toBe("bank");
+    expect(names("money")[0]).toBe("money");
+    expect(names("chat")[0]).toBe("chat");
+    expect(names("envelope").slice(0, 4).every((name) => name.startsWith("envelope"))).toBe(true);
+  });
+
+  it("puts an exact tag next, everyday symbols first", () => {
+    const found = names("mail");
+    expect(found[0]).toBe("mailbox");
+    expect(found[1]).toBe("envelope");
+  });
+
+  it("forgives plurals, hyphens, case and accents", () => {
+    expect(names("wallets")[0]).toBe("wallet");
+    expect(names("boxes")).toContain("package");
+    expect(names("batteries")).toContain("battery-full");
+    for (const query of ["credit-card", "credit card", "creditcard", "Credit  Cards", " CRÉDIT-CARD "]) {
+      expect(names(query)[0]).toBe("credit-card");
+    }
+    expect(names("e-mail")).toContain("envelope");
+    expect(names("bookmark")).toContain("bookmarks");
+  });
+
+  it("matches every word, in any order", () => {
+    expect(names("card credit")[0]).toBe("credit-card");
+    expect(names("arrow up").every((name) => name.length > 0)).toBe(true);
+    expect(names("credit zebra")).toEqual([]);
+  });
+
+  it("starts with 48 symbols and finds nothing for nonsense", () => {
+    const starters = names("  ");
+    expect(starters).toHaveLength(48);
+    expect(new Set(starters).size).toBe(48);
+    expect(names("-")).toEqual(starters);
+    expect(names("zzxxqq")).toEqual([]);
+  });
+
+  it("answers in under 5 ms", () => {
+    searchSymbols("warm up");
+    for (const query of ["a", "mo", "money", "credit cards", "arrow circle up right", "zzxxqq"]) {
+      const times = Array.from({ length: 15 }, () => {
+        const start = performance.now();
+        searchSymbols(query);
+        return performance.now() - start;
+      }).sort((a, b) => a - b);
+      expect(times[7]).toBeLessThan(5);
+    }
+  });
+});
+
+describe("findSymbol", () => {
+  it("only knows real names", () => {
+    expect(findSymbol("globe")?.label).toBe("Globe");
+    expect(findSymbol("constructor")).toBeUndefined();
+  });
+});
