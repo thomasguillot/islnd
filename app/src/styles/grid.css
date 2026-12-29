@@ -3,7 +3,6 @@
   --tile: 7.5rem;
   --gutter: min(6.5rem, (100cqw - var(--columns) * var(--tile)) / (var(--columns) + 1));
 
-  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 100%;

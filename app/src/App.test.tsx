@@ -1,7 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anApp } from "./test/apps";
-import { setReducedMotion } from "./test/motion";
 import { appsRefreshed, backend, library, renderPage, resetBackend } from "./test/page";
 
 vi.mock("./bindings", async (original) => {
@@ -397,66 +396,11 @@ describe("the first launch", () => {
   beforeEach(() => {
     library.apps = [];
   });
-  const ball = () => document.querySelector(".ball");
 
   test("suggests four sites and any other", async () => {
     renderPage();
     await screen.findByRole("heading", { name: "Add your first app" });
     const names = screen.getAllByRole("listitem").map((item) => item.textContent);
     expect(names).toEqual(["Gmail", "Docs", "Calendar", "Drive", "Other website"]);
-  });
-
-  test("hides the ball from screen readers", async () => {
-    renderPage();
-    await screen.findByRole("heading", { name: "Add your first app" });
-    expect(ball()!.closest("[aria-hidden=true]")).toBeTruthy();
-    expect(ball()!.textContent).toBe("");
-  });
-
-  test("the ball rolls away once when the first app is there", async () => {
-    renderPage();
-    await screen.findByRole("heading", { name: "Add your first app" });
-    expect(ball()!.classList).not.toContain("is-rolling");
-    library.apps = [anApp("Gmail")];
-    fireEvent.focus(window);
-    await icon("Gmail");
-    expect(ball()!.classList).toContain("is-rolling");
-    fireEvent.animationEnd(ball()!);
-    expect(ball()).toBeNull();
-    library.apps = [anApp("Gmail"), anApp("Docs")];
-    fireEvent.focus(window);
-    await icon("Docs");
-    expect(ball()).toBeNull();
-  });
-
-  test("the ball isn't there after the first app with reduced motion", async () => {
-    setReducedMotion(true);
-    renderPage();
-    await screen.findByRole("heading", { name: "Add your first app" });
-    expect(ball()).toBeTruthy();
-    library.apps = [anApp("Gmail")];
-    fireEvent.focus(window);
-    await icon("Gmail");
-    expect(ball()).toBeNull();
-  });
-
-  test("a ball that is rolling is gone as soon as reduced motion is turned on", async () => {
-    renderPage();
-    await screen.findByRole("heading", { name: "Add your first app" });
-    library.apps = [anApp("Gmail")];
-    fireEvent.focus(window);
-    await icon("Gmail");
-    expect(ball()!.classList).toContain("is-rolling");
-    act(() => setReducedMotion(true));
-    expect(ball()).toBeNull();
-    act(() => setReducedMotion(false));
-    expect(ball()).toBeNull();
-  });
-
-  test("there is no ball when there are apps from the start", async () => {
-    library.apps = [anApp("Gmail")];
-    renderPage();
-    await icon("Gmail");
-    expect(ball()).toBeNull();
   });
 });

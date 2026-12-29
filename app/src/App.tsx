@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import type { App as SiteApp } from "./bindings";
 import { AppGrid } from "./grid/AppGrid";
 import { AppMenu, type MenuPlace } from "./grid/AppMenu";
-import { Ball } from "./grid/Ball";
 import { FirstLaunch } from "./grid/FirstLaunch";
 import { LoadFailure } from "./grid/LoadFailure";
 import { useFocusReturn } from "./hooks/useFocusReturn";
@@ -91,7 +90,6 @@ export function App() {
               <FirstLaunch onNew={showNew} />
             )}
             {waiting > 0 && <p className="waiting">{t("updates.waiting", { count: waiting })}</p>}
-            <Ball apps={apps.length} />
           </div>
         )}
         {!library && failure && <LoadFailure failure={failure} onRetry={refresh} />}
