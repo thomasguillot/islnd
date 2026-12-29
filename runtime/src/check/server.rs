@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader, Write},
     net::TcpListener,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
@@ -44,21 +45,60 @@ fn answer(mut stream: std::net::TcpStream) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     let mut lines = BufReader::new(stream.try_clone()?).lines();
     let request = lines.next().transpose()?.unwrap_or_default();
-    while lines
-        .next()
-        .transpose()?
-        .is_some_and(|line| !line.is_empty())
-    {}
-    let page = match request.split(' ').nth(1) {
-        Some("/") => include_str!("../../tests/fixtures/home.html"),
-        Some("/two") => include_str!("../../tests/fixtures/two.html"),
-        Some("/frame") => include_str!("../../tests/fixtures/frame.html"),
+    let mut headers = HashMap::new();
+    while let Some(line) = lines.next().transpose()?.filter(|line| !line.is_empty()) {
+        if let Some((name, value)) = line.split_once(": ") {
+            headers.insert(name.to_lowercase(), value.to_owned());
+        }
+    }
+    let address = request.split(' ').nth(1).unwrap_or_default();
+    let (path, query) = address.split_once('?').unwrap_or((address, ""));
+    let page = match path {
+        "/" => include_str!("../../tests/fixtures/home.html"),
+        "/two" => include_str!("../../tests/fixtures/two.html"),
+        "/frame" => include_str!("../../tests/fixtures/frame.html"),
+        "/tabs" => include_str!("../../tests/fixtures/tabs.html"),
+        "/child" => include_str!("../../tests/fixtures/child.html"),
+        "/popup" => include_str!("../../tests/fixtures/popup.html"),
+        "/attack" => include_str!("../../tests/fixtures/attack.html"),
+        "/pest" => include_str!("../../tests/fixtures/pest.html"),
+        "/unsaved" => include_str!("../../tests/fixtures/unsaved.html"),
+        "/file" => return file(stream, query),
+        "/slow" => {
+            sleep(Duration::from_secs(3));
+            ""
+        }
         _ => "",
     };
+    let page = page.replace("{headers}", &serde_json::to_string(&headers).unwrap());
     write!(
         stream,
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
         page.len()
     )
+}
+
+fn file(mut stream: std::net::TcpStream, query: &str) -> std::io::Result<()> {
+    let query: HashMap<_, _> = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .collect();
+    let status = query.get("status").unwrap_or(&"200 OK").replace('+', " ");
+    let name = query.get("name").copied().unwrap_or("file");
+    let kind = query.get("type").unwrap_or(&"application/octet-stream");
+    let promised = if query.contains_key("cut") { 90_000 } else { 6 };
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {promised}\r\n\
+         Content-Disposition: attachment; filename*=UTF-8''{name}\r\nConnection: close\r\n\r\nabc"
+    )?;
+    stream.flush()?;
+    if query.contains_key("wait") {
+        sleep(Duration::from_millis(2500));
+    }
+    if promised == 6 {
+        stream.write_all(b"def")?;
+    }
+    Ok(())
 }

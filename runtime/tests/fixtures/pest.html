@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Pest</title>
+<script>
+let opened = 0;
+const attack = () => {
+  if (window.open("/child")) opened += 1;
+  if (window.open("/child", "_top", "width=300,height=300")) opened += 1;
+  if (window.open("", "", "width=300,height=300")) opened += 1;
+};
+attack();
+setInterval(attack, 100);
+</script>
+</html>

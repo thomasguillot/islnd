@@ -1,0 +1,248 @@
+use serde::Serialize;
+use tauri::Url;
+
+const TITLE_LIMIT: usize = 40;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Shown {
+    pub host: String,
+    pub secure: bool,
+}
+
+/// The host to show next to the title, or nothing on the app's own site over a safe connection.
+pub fn shown(url: Option<&Url>, home: &Url) -> Option<Shown> {
+    let Some(page) = url.and_then(page) else {
+        return Some(Shown {
+            host: without_host(url),
+            secure: true,
+        });
+    };
+    let host = page.host_str().unwrap_or_default();
+    let secure = page.scheme() != "http" || is_local(host);
+    let own = site(host) == site(home.host_str().unwrap_or_default());
+    (!own || !secure).then(|| Shown {
+        host: readable_host(host),
+        secure,
+    })
+}
+
+/// Names a small window. A page has no say in it.
+pub fn window_title(url: Option<&Url>) -> String {
+    let Some(page) = url.and_then(page) else {
+        return without_host(url);
+    };
+    let host = page.host_str().unwrap_or_default();
+    let mark = if page.scheme() != "http" || is_local(host) {
+        ""
+    } else {
+        "Not secure: "
+    };
+    format!("{mark}{}", keep_end(&readable_host(host)))
+}
+
+pub fn readable_host(host: &str) -> String {
+    let (readable, valid) = idna::domain_to_unicode(host);
+    let mut scripts = readable
+        .chars()
+        .filter(|c| !matches!(c, '0'..='9' | '-' | '.'))
+        .map(script);
+    let first = scripts.next().flatten();
+    if valid.is_ok() && first.is_some() && scripts.all(|script| script == first) {
+        readable
+    } else {
+        host.to_owned()
+    }
+}
+
+fn page(url: &Url) -> Option<Url> {
+    let inner = match url.scheme() {
+        "blob" => Url::parse(url.path()).ok()?,
+        _ => url.clone(),
+    };
+    inner.has_host().then_some(inner)
+}
+
+fn without_host(url: Option<&Url>) -> String {
+    match url {
+        Some(url) if url.scheme() != "about" => format!("{}:", url.scheme()),
+        _ => "about:blank".to_owned(),
+    }
+}
+
+fn site(host: &str) -> &str {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    host.strip_prefix("www.").unwrap_or(host)
+}
+
+fn is_local(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    matches!(host, "localhost" | "127.0.0.1") || host.ends_with(".test")
+}
+
+fn keep_end(host: &str) -> String {
+    let length = host.chars().count();
+    if length <= TITLE_LIMIT {
+        return host.to_owned();
+    }
+    let end = host.chars().skip(length + 1 - TITLE_LIMIT);
+    std::iter::once('…').chain(end).collect()
+}
+
+#[derive(PartialEq)]
+enum Script {
+    Latin,
+    Greek,
+    Cyrillic,
+    Hebrew,
+    Arabic,
+    Devanagari,
+    Thai,
+    EastAsian,
+    Korean,
+}
+
+// Letters outside these ranges, and Latin ones that pass for others, keep a host in punycode.
+fn script(c: char) -> Option<Script> {
+    Some(match c {
+        'ı' | 'ĸ' | 'ŋ' | 'ſ' => return None,
+        'a'..='z' | '\u{DF}'..='\u{F6}' | '\u{F8}'..='\u{17F}' => Script::Latin,
+        '\u{386}'..='\u{3CE}' => Script::Greek,
+        '\u{400}'..='\u{45F}' | '\u{490}'..='\u{4FF}' => Script::Cyrillic,
+        '\u{5D0}'..='\u{5EA}' => Script::Hebrew,
+        '\u{620}'..='\u{64A}' | '\u{671}'..='\u{6D3}' => Script::Arabic,
+        '\u{904}'..='\u{939}' | '\u{93E}'..='\u{94D}' => Script::Devanagari,
+        '\u{E01}'..='\u{E3A}' | '\u{E40}'..='\u{E4E}' => Script::Thai,
+        '々' | '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FA}' | 'ー' => Script::EastAsian,
+        '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' => Script::EastAsian,
+        '\u{AC00}'..='\u{D7A3}' => Script::Korean,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seen(url: &str) -> Option<(String, bool)> {
+        let home = Url::parse("https://www.example.com/start").unwrap();
+        shown(Some(&Url::parse(url).unwrap()), &home).map(|shown| (shown.host, shown.secure))
+    }
+
+    fn place(host: &str, secure: bool) -> Option<(String, bool)> {
+        Some((host.to_owned(), secure))
+    }
+
+    #[test]
+    fn the_apps_own_site_stays_quiet() {
+        for url in [
+            "https://example.com/",
+            "https://www.example.com:8443/a?b",
+            "https://EXAMPLE.com./",
+            "blob:https://example.com/1-2",
+        ] {
+            assert_eq!(seen(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn any_other_host_is_named() {
+        for (url, host) in [
+            ("https://accounts.example.com/", "accounts.example.com"),
+            (
+                "https://example.com.evil.net/example.com",
+                "example.com.evil.net",
+            ),
+            ("https://example.com@evil.net/", "evil.net"),
+            ("https://www.www.example.com/", "www.www.example.com"),
+            ("blob:https://evil.net/1-2", "evil.net"),
+            ("https://[::1]/", "[::1]"),
+        ] {
+            assert_eq!(seen(url), place(host, true), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_page_without_a_host_is_named_too() {
+        assert_eq!(seen("about:blank"), place("about:blank", true));
+        assert_eq!(seen("data:text/html,example.com"), place("data:", true));
+        let home = Url::parse("https://example.com").unwrap();
+        assert_eq!(shown(None, &home).unwrap().host, "about:blank");
+    }
+
+    #[test]
+    fn plain_http_is_marked_even_on_the_apps_own_host() {
+        assert_eq!(seen("http://example.com/"), place("example.com", false));
+        assert_eq!(seen("http://evil.net/"), place("evil.net", false));
+        assert_eq!(seen("blob:http://evil.net/1"), place("evil.net", false));
+        assert_eq!(
+            seen("http://localhost.evil.net/"),
+            place("localhost.evil.net", false)
+        );
+        assert_eq!(seen("http://eviltest/"), place("eviltest", false));
+    }
+
+    #[test]
+    fn local_http_is_not_marked() {
+        for url in [
+            "http://localhost:3000/",
+            "http://127.0.0.1/",
+            "http://shop.test/",
+        ] {
+            assert!(seen(url).unwrap().1, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_host_in_one_script_is_readable() {
+        for (ascii, readable) in [
+            ("example.com", "example.com"),
+            ("xn--mnchen-3ya.de", "münchen.de"),
+            ("xn--e1afmkfd.xn--p1ai", "пример.рф"),
+            ("xn--r8jz45g.xn--zckzah", "例え.テスト"),
+        ] {
+            assert_eq!(readable_host(ascii), readable);
+        }
+    }
+
+    #[test]
+    fn a_host_that_could_mislead_stays_in_punycode() {
+        for lookalike in [
+            "аррӏе.com",
+            "gооgle.com",
+            "example.рф",
+            "ɡoogle.com",
+            "gıthub.com",
+            "εxample.com",
+            "пример.example",
+            "例えб.テスト",
+        ] {
+            let url = Url::parse(&format!("https://{lookalike}")).unwrap();
+            let ascii = url.host_str().unwrap();
+            assert!(ascii.contains("xn--"), "{lookalike}");
+            assert_eq!(readable_host(ascii), ascii);
+        }
+    }
+
+    #[test]
+    fn a_small_window_is_titled_with_its_host() {
+        let title = |url: &str| window_title(Some(&Url::parse(url).unwrap()));
+        assert_eq!(
+            title("https://accounts.example.com/a"),
+            "accounts.example.com"
+        );
+        assert_eq!(title("http://example.com"), "Not secure: example.com");
+        assert_eq!(title("about:blank"), "about:blank");
+        assert_eq!(window_title(None), "about:blank");
+    }
+
+    #[test]
+    fn a_long_host_keeps_its_end_in_a_window_title() {
+        let url = format!("https://{}.evil.net", ["accounts.example.com"; 8].join("."));
+        let title = window_title(Some(&Url::parse(&url).unwrap()));
+        assert!(
+            title.starts_with('…') && title.ends_with(".evil.net"),
+            "{title}"
+        );
+        assert_eq!(title.chars().count(), 40);
+    }
+}

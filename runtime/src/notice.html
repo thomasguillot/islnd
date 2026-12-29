@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{title}</title>
+<style>
+{tokens}
+body {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-20);
+  min-height: 100vh;
+  margin: 0;
+  padding: var(--space-24);
+  box-sizing: border-box;
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--lead) / var(--lead-leading) var(--font);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+p {
+  max-width: 56ch;
+  margin: 0;
+}
+button {
+  height: 36px;
+  padding: 0 var(--space-16);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--soft);
+  color: var(--ink);
+  font: var(--weight-medium) var(--text) / var(--text-leading) var(--font);
+}
+button:hover {
+  background: var(--hover);
+}
+button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+</style>
+</head>
+<body><p role="alert">{text}</p>{reload}</body>
+</html>

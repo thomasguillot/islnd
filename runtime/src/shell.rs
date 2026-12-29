@@ -1,9 +1,13 @@
 use serde::Serialize;
 use tauri::Url;
 
+use crate::address::Shown;
+
 pub const TOOLBAR_HEIGHT: f64 = 44.0;
 const STRIP_HEIGHT: f64 = 28.0;
 const TITLE_LIMIT: usize = 200;
+const POPUP: (f64, f64) = (520.0, 640.0);
+const POPUP_MIN: (f64, f64) = (320.0, 240.0);
 const FALLBACK_SAFARI: &str = "18.6";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -14,7 +18,7 @@ pub struct Rect {
     pub height: f64,
 }
 
-fn rect(y: f64, width: f64, height: f64) -> Rect {
+pub fn rect(y: f64, width: f64, height: f64) -> Rect {
     Rect {
         x: 0.0,
         y,
@@ -36,6 +40,14 @@ pub enum LinkAction {
     Refuse,
 }
 
+#[derive(Debug, PartialEq)]
+pub enum NewWindow {
+    Tab,
+    Popup,
+    External(Url),
+    Refuse,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
@@ -43,6 +55,8 @@ pub struct Row {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub loading: bool,
+    pub progress: f64,
+    pub site: Option<Shown>,
 }
 
 #[derive(Serialize)]
@@ -85,6 +99,54 @@ pub fn classify(url: &Url) -> LinkAction {
     }
 }
 
+/// A sized window, or an empty one the page still has to fill, is a pop-up. The rest are tabs.
+pub fn new_window(url: &Url, sized: bool) -> NewWindow {
+    match classify(url) {
+        LinkAction::External(url) => NewWindow::External(url),
+        LinkAction::Refuse => NewWindow::Refuse,
+        LinkAction::Blank if url.path() == "srcdoc" => NewWindow::Refuse,
+        LinkAction::Blank if url.scheme() == "about" => NewWindow::Popup,
+        _ if sized => NewWindow::Popup,
+        _ => NewWindow::Tab,
+    }
+}
+
+/// Where a pop-up goes, counted from the top left. A page can't make it tiny, larger than the
+/// screen, or put it out of sight.
+pub fn popup_frame(
+    size: (Option<f64>, Option<f64>),
+    position: (Option<f64>, Option<f64>),
+    parent: Rect,
+    screen: Rect,
+) -> Rect {
+    let fit = |wanted: Option<f64>, usual: f64, least: f64, most: f64| {
+        let wanted = wanted.filter(|value| value.is_finite() && *value > 0.0);
+        wanted.unwrap_or(usual).max(least).min(most)
+    };
+    let width = fit(size.0, POPUP.0, POPUP_MIN.0, screen.width);
+    let height = fit(size.1, POPUP.1, POPUP_MIN.1, screen.height);
+    let place = |wanted: Option<f64>, center: f64, start: f64, room: f64| {
+        let wanted = wanted.filter(|value| value.is_finite()).unwrap_or(center);
+        wanted.min(start + room).max(start)
+    };
+    Rect {
+        x: place(
+            position.0,
+            parent.x + (parent.width - width) / 2.0,
+            screen.x,
+            screen.width - width,
+        ),
+        y: place(
+            position.1,
+            parent.y + (parent.height - height) / 2.0,
+            screen.y,
+            screen.height - height,
+        ),
+        width,
+        height,
+    }
+}
+
 pub fn render_script(row: &Row) -> String {
     let json = serde_json::to_string(row)
         .expect("a row is always valid JSON")
@@ -105,14 +167,40 @@ pub fn tab_title(page: &str, host: Option<&str>, app: &str) -> String {
 }
 
 pub fn unreachable_page(host: &str) -> String {
-    let host = host
-        .replace('&', "&amp;")
+    let text = format!("Can't reach {host}. Check your connection, then reload.");
+    notice(host, &text, false)
+}
+
+pub fn not_private_page(host: &str) -> String {
+    let text = format!(
+        "This connection isn't private. {host} has a problem with its certificate, so the page \
+         wasn't opened."
+    );
+    notice(host, &text, false)
+}
+
+pub fn stopped_page(host: &str) -> String {
+    notice(host, "This page stopped working.", true)
+}
+
+fn notice(title: &str, text: &str, can_reload: bool) -> String {
+    let reload = if can_reload {
+        "<button type=\"button\" onclick=\"location.reload()\">Reload</button>"
+    } else {
+        ""
+    };
+    include_str!("notice.html")
+        .replace("{tokens}", include_str!("../../packages/ui/tokens.css"))
+        .replace("{reload}", reload)
+        .replace("{title}", &escaped(title))
+        .replace("{text}", &escaped(text))
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
-        .replace('"', "&quot;");
-    include_str!("unreachable.html")
-        .replace("{tokens}", include_str!("../../packages/ui/tokens.css"))
-        .replace("{host}", &host)
+        .replace('"', "&quot;")
 }
 
 #[cfg(test)]
@@ -215,6 +303,11 @@ mod tests {
             can_go_back: true,
             can_go_forward: false,
             loading: false,
+            progress: 0.5,
+            site: Some(Shown {
+                host: "evil.net".into(),
+                secure: false,
+            }),
         };
         let script = render_script(&row);
         assert!(!script.contains(['<', '\u{2028}']));
@@ -227,6 +320,10 @@ mod tests {
         assert_eq!(value["canGoBack"], true);
         assert_eq!(value["canGoForward"], false);
         assert_eq!(value["loading"], false);
+        assert_eq!(
+            value["site"],
+            serde_json::json!({"host": "evil.net", "secure": false})
+        );
     }
 
     #[test]
@@ -244,7 +341,87 @@ mod tests {
         let text = "Can't reach &lt;b&gt;&amp;&quot;x. Check your connection, then reload.";
         assert!(page.contains(text));
         assert!(!page.contains("<b>"));
-        assert!(!page.contains("{host}") && !page.contains("{tokens}"));
+        assert!(!page.contains("{t") && !page.contains("{reload}"));
         assert!(page.contains("--bg:"));
+    }
+
+    #[test]
+    fn a_certificate_problem_has_its_own_text() {
+        let page = not_private_page("evil.net");
+        assert!(page.contains(
+            "This connection isn't private. evil.net has a problem with its certificate, so the \
+             page wasn't opened."
+        ));
+        assert!(!page.contains("<button"));
+    }
+
+    #[test]
+    fn a_stopped_page_can_be_reloaded() {
+        let page = stopped_page("example.com");
+        assert!(page.contains("This page stopped working."));
+        assert!(page.contains(">Reload</button>"));
+    }
+
+    fn window(url: &str, sized: bool) -> NewWindow {
+        new_window(&Url::parse(url).unwrap(), sized)
+    }
+
+    #[test]
+    fn new_windows_are_sorted_by_size_and_address() {
+        assert_eq!(window("https://example.com", false), NewWindow::Tab);
+        assert_eq!(window("https://example.com", true), NewWindow::Popup);
+        assert_eq!(window("about:blank", false), NewWindow::Popup);
+        assert_eq!(window("blob:https://example.com/1", false), NewWindow::Tab);
+        for url in [
+            "file:///etc/hosts",
+            "tauri://localhost",
+            "javascript:1",
+            "about:srcdoc",
+        ] {
+            assert_eq!(window(url, true), NewWindow::Refuse, "{url}");
+        }
+        assert!(matches!(
+            window("mailto:a@example.com", false),
+            NewWindow::External(_)
+        ));
+    }
+
+    const SCREEN: Rect = Rect {
+        x: 0.0,
+        y: 30.0,
+        width: 1440.0,
+        height: 850.0,
+    };
+    const PARENT: Rect = Rect {
+        x: 200.0,
+        y: 100.0,
+        width: 1000.0,
+        height: 700.0,
+    };
+
+    #[test]
+    fn a_popup_opens_where_it_asked_or_over_its_window() {
+        let asked = popup_frame(
+            (Some(400.0), Some(300.0)),
+            (Some(50.0), Some(60.0)),
+            PARENT,
+            SCREEN,
+        );
+        assert_eq!((asked.x, asked.y), (50.0, 60.0));
+        assert_eq!((asked.width, asked.height), (400.0, 300.0));
+        let centered = popup_frame((Some(400.0), Some(300.0)), (None, None), PARENT, SCREEN);
+        assert_eq!((centered.x, centered.y), (500.0, 300.0));
+    }
+
+    #[test]
+    fn a_popup_is_never_tiny_huge_or_out_of_sight() {
+        for wild in [-5000.0, 0.0, 1.0, 99999.0, f64::NAN, f64::INFINITY] {
+            let value = Some(wild);
+            let frame = popup_frame((value, value), (value, value), PARENT, SCREEN);
+            assert!(frame.width >= 320.0 && frame.height >= 240.0, "{wild}");
+            assert!(frame.x >= SCREEN.x && frame.y >= SCREEN.y, "{wild}");
+            assert!(frame.x + frame.width <= SCREEN.x + SCREEN.width, "{wild}");
+            assert!(frame.y + frame.height <= SCREEN.y + SCREEN.height, "{wild}");
+        }
     }
 }

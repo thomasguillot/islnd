@@ -1,11 +1,15 @@
+mod address;
 #[cfg(debug_assertions)]
 mod check;
 #[cfg(any(debug_assertions, test))]
 mod command_names;
 mod commands;
 mod delegate;
+mod dialogs;
 mod input;
+mod later;
 mod links;
+mod questions;
 mod shell;
 mod site;
 
@@ -16,7 +20,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSBundle, NSString};
 use tauri::{
-    App, LogicalPosition, LogicalSize, TitleBarStyle, Url, WebviewUrl,
+    App, LogicalPosition, LogicalSize, RunEvent, TitleBarStyle, Url, WebviewUrl,
     utils::config::{LogicalPosition as ConfigPosition, WindowConfig},
     webview::{PageLoadEvent, WebviewBuilder},
     window::WindowBuilder,
@@ -86,6 +90,9 @@ fn run(record: AppRecord) {
             commands::forward,
             commands::reload,
             commands::home,
+            commands::new_tab,
+            commands::select_tab,
+            commands::close_tab,
             commands::open_in_browser,
         ])
         .setup(move |app| {
@@ -95,10 +102,17 @@ fn run(record: AppRecord) {
             check::start(app);
             Ok(())
         })
-        .run(context);
-    if let Err(e) = result {
-        eprintln!("{e}");
-        std::process::exit(1);
+        .build(context);
+    match result {
+        Ok(app) => app.run(|_, event| {
+            if let RunEvent::Exit = event {
+                questions::abandon();
+            }
+        }),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
     }
 }
 
@@ -108,7 +122,7 @@ fn open_window(app: &mut App, record: &AppRecord) -> tauri::Result<()> {
         title: record.name.clone(),
         width: WIDTH,
         height: HEIGHT,
-        min_width: Some(480.0),
+        min_width: Some(640.0),
         min_height: Some(320.0),
         title_bar_style: TitleBarStyle::Overlay,
         hidden_title: true,
@@ -140,8 +154,7 @@ fn open_window(app: &mut App, record: &AppRecord) -> tauri::Result<()> {
         );
     })?;
 
-    site::start(app.handle(), &record.name, &record.url);
-    site::open(&window, 1, &record.url, layout.site)
+    site::start(&window, &record.name, &record.url, record.toolbar)
 }
 
 fn is_top_row(url: &Url) -> bool {

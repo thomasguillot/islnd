@@ -7,6 +7,9 @@
     "allow-forward",
     "allow-reload",
     "allow-home",
+    "allow-new-tab",
+    "allow-select-tab",
+    "allow-close-tab",
     "allow-open-in-browser",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"

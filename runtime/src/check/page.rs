@@ -1,4 +1,4 @@
-use std::{env, fs, path::PathBuf, sync::mpsc::channel, thread::sleep, time::Duration};
+use std::{env, sync::mpsc::channel, thread::sleep, time::Duration};
 
 use objc2_app_kit::{NSAppearance, NSApplication, NSEventType};
 use objc2_foundation::NSString;
@@ -6,8 +6,8 @@ use tauri::LogicalSize;
 
 use super::{
     OPENED, check,
-    driver::{Driver, js, main_thread, press_open},
-    expect, log, opened,
+    driver::{Driver, js, main_thread},
+    expect, opened,
 };
 use crate::{command_names::COMMANDS, input, shell::TOOLBAR_HEIGHT, site};
 
@@ -24,7 +24,6 @@ impl Driver {
         self.offline();
         self.keyboard();
         self.resizing();
-        self.pictures();
     }
 
     pub fn strip(&self) {
@@ -32,7 +31,18 @@ impl Driver {
             &self.toolbar,
             "innerHeight+' '+document.querySelector('header').offsetHeight",
         );
-        expect("a hidden top row leaves an empty strip", seen, "28 0");
+        expect("a hidden top row leaves a strip", seen, "28 28");
+        let shown = "[...document.querySelectorAll('header p,button,nav,#line')].filter(e=>e.offsetWidth).map(e=>e.textContent.trim()).join()";
+        expect("with nothing in it", js(&self.toolbar, shown), "");
+        let port = js(&self.site, "location.port");
+        js(
+            &self.site,
+            &format!("(location.href='http://localhost:{port}/two',1)"),
+        );
+        self.wait("but another site is still named", || {
+            js(&self.toolbar, shown).ends_with("localhost")
+        });
+        self.hold("strip");
         self.geometry("strip", 28.0);
     }
 
@@ -48,12 +58,12 @@ impl Driver {
         self.wait("the row shows the page", || self.row() == "true true false");
         let tab = js(
             &self.toolbar,
-            "document.querySelector('#tabs li').textContent",
+            "document.getElementById('title').textContent",
         );
         expect("the title is plain text", tab, title);
         let children = js(
             &self.toolbar,
-            "document.querySelectorAll('#tabs li *').length",
+            "document.querySelectorAll('#title *').length",
         );
         expect("the title adds no elements", children, "0");
     }
@@ -145,20 +155,10 @@ impl Driver {
         self.wait("Home works again", || {
             js(&self.site, "location.pathname") == "/"
         });
-        self.click(&self.site, "blank");
-        self.wait("a link for a new tab opens here", || {
-            self.title() == "Second page"
-        });
-        js(
-            &self.site,
-            "(window.w=window.open('file:///etc/hosts'),window.v=window.open('about:blank'),1)",
-        );
-        sleep(Duration::from_millis(300));
-        expect(
-            "other new windows are refused",
-            js(&self.site, "w+' '+v+' '+document.title"),
-            "null null Second page",
-        );
+        self.press_command("home");
+        self.wait("home again", || self.title().starts_with("Home"));
+        self.click(&self.site, "two");
+        self.wait("the second page", || self.title() == "Second page");
         self.click_command("open_in_browser");
         self.wait("Open in browser gets the page", || {
             opened().ends_with("/two")
@@ -182,7 +182,7 @@ impl Driver {
 
     fn links(&self) {
         OPENED.lock().unwrap().clear();
-        self.main(|_| input::take());
+        self.main(|_| input::take(1, input::Use::Question));
         js(
             &self.site,
             "(location.href='mailto:quiet@example.com',window.open('mailto:quiet@example.com'),1)",
@@ -218,7 +218,11 @@ impl Driver {
 
         self.click(&self.site, "mail");
         self.wait("a third click may ask", || !self.sheet().is_empty());
-        self.main(|window| press_open(&window.attachedSheet().unwrap().contentView().unwrap()));
+        self.press_in_sheet("Open");
+        sleep(Duration::from_millis(100));
+        expect("Open waits half a second", opened(), "");
+        sleep(Duration::from_millis(600));
+        self.press_in_sheet("Open");
         self.wait("Open opens the link", || opened() == "mailto:a@example.com");
 
         self.click(&self.site, "frame");
@@ -241,7 +245,7 @@ impl Driver {
         self.wait("the tab shows the host", || {
             js(
                 &self.toolbar,
-                "document.querySelector('#tabs li').textContent",
+                "document.getElementById('title').textContent",
             ) == "127.0.0.1"
         });
         self.click_command("reload");
@@ -288,7 +292,8 @@ impl Driver {
             });
         }
         let trail = trail.join(" ");
-        let complete = trail.contains(&COMMANDS[1..5].join(" ")) && trail.ends_with("site");
+        let complete = trail.contains("forward reload home new_tab open_in_browser")
+            && trail.ends_with("site");
         check("Tab goes through the top row and back", complete, trail);
         self.focus_site();
     }
@@ -333,25 +338,73 @@ impl Driver {
         check(&format!("no gaps at {name}"), fits, format!("{frames:?}"));
     }
 
-    fn pictures(&self) {
-        let Some(signal) = env::var_os("ISLND_CHECK_HOLD").map(PathBuf::from) else {
-            return;
-        };
-        self.click(&self.site, "two");
-        self.mouse(NSEventType::MouseMoved, 400.0, 20.0);
-        for name in ["NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"] {
+    pub fn pictures(&self) {
+        self.window
+            .set_size(LogicalSize::new(1000.0, 680.0))
+            .unwrap();
+        sleep(Duration::from_millis(500));
+        for (tab, title) in [("1", "Inbox"), ("2", "Quarterly report"), ("3", "Settings")] {
+            let tab = if tab == "1" {
+                self.clone()
+            } else {
+                self.open_tab()
+            };
+            tab.open("/two");
+            js(&tab.site, &format!("(document.title='{title}',1)"));
+            sleep(Duration::from_millis(300));
+        }
+        js(
+            &self.toolbar,
+            "(__TAURI_INTERNALS__.invoke('select_tab',{id:2}),1)",
+        );
+        self.until(|| self.front_title() == "Quarterly report");
+        self.mouse(NSEventType::MouseMoved, 700.0, 300.0);
+        for (name, look) in [
+            ("light", "NSAppearanceNameAqua"),
+            ("dark", "NSAppearanceNameDarkAqua"),
+        ] {
             self.main(move |_| {
-                let look = NSAppearance::appearanceNamed(&NSString::from_str(name));
+                let look = NSAppearance::appearanceNamed(&NSString::from_str(look));
                 NSApplication::sharedApplication(main_thread()).setAppearance(look.as_deref());
             });
             sleep(Duration::from_millis(500));
-            log(&format!("READY {name}"));
-            for _ in 0..600 {
-                if fs::remove_file(&signal).is_ok() {
-                    break;
-                }
-                sleep(Duration::from_millis(100));
-            }
+            self.hold(name);
         }
+    }
+
+    /// Needs a server with a certificate nobody vouches for, on the port in ISLND_CHECK_TLS.
+    pub fn certificate(&self) {
+        let port = env::var("ISLND_CHECK_TLS").unwrap();
+        js(
+            &self.site,
+            &format!("(location.href='https://localhost:{port}/',1)"),
+        );
+        let message = "This connection isn't private. localhost has a problem with its certificate, so the page wasn't opened.";
+        self.wait("a bad certificate has its own message", || {
+            self.failure() == message
+        });
+        expect(
+            "with no way around it",
+            js(&self.site, "document.querySelectorAll('a,button').length"),
+            "0",
+        );
+        self.click_command("reload");
+        sleep(Duration::from_millis(800));
+        expect("not even Reload", self.failure(), message);
+        self.click_command("back");
+        self.wait("Back leaves it", || self.title().starts_with("Home"));
+    }
+
+    pub fn plain_http(&self) {
+        expect(
+            "a .test page loads over plain http",
+            js(
+                &self.site,
+                "location.protocol+location.hostname+isSecureContext",
+            ),
+            "http:islnd-check.testfalse",
+        );
+        let hidden = js(&self.toolbar, "document.getElementById('site').hidden");
+        expect("and is not marked", hidden, "true");
     }
 }

@@ -1,3 +1,4 @@
+use objc2_foundation::{NSString, NSURL};
 use tauri::AppHandle;
 
 use crate::{links, site};
@@ -31,10 +32,26 @@ pub fn home(app: AppHandle) {
 #[tauri::command]
 pub fn open_in_browser(app: AppHandle) {
     site::on_active(&app, |webview| {
-        if let Some(url) = unsafe { webview.URL() }
+        let page = links::page(webview).map(|page| NSString::from_str(page.as_str()));
+        if let Some(url) = page.and_then(|page| NSURL::URLWithString(&page))
             && links::is_web(&url)
         {
             links::open(&url);
         }
     });
+}
+
+#[tauri::command]
+pub fn new_tab(app: AppHandle) {
+    site::on_main(&app, site::open_home);
+}
+
+#[tauri::command]
+pub fn select_tab(app: AppHandle, id: u32) {
+    site::on_main(&app, move || site::show(id));
+}
+
+#[tauri::command]
+pub fn close_tab(app: AppHandle, id: u32) {
+    site::on_main(&app, move || site::request_close(id));
 }

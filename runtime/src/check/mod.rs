@@ -2,16 +2,20 @@
 //! tests/fixtures on its own address, uses itself through real events, and quits.
 
 mod clipboard;
+mod dialogs;
 mod driver;
 mod page;
+mod popups;
 mod server;
+mod tabs;
 
 use std::{env, fs, io::Write, path::PathBuf, sync::Mutex, thread};
 
 use islnd_core::AppRecord;
 use objc2_foundation::NSURL;
 use tauri::{
-    ActivationPolicy, App, Manager, Wry, utils::config::WindowConfig, webview::WebviewBuilder,
+    ActivationPolicy, App, AppHandle, Wry, utils::config::WindowConfig, webview::WebviewBuilder,
+    window::WindowBuilder,
 };
 
 use driver::Driver;
@@ -63,6 +67,14 @@ pub fn adapt(builder: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
     }
 }
 
+pub fn adapt_popup(builder: WindowBuilder<Wry, AppHandle>) -> WindowBuilder<Wry, AppHandle> {
+    if on() {
+        builder.focused(false)
+    } else {
+        builder
+    }
+}
+
 pub fn adapt_window(app: &mut App, config: WindowConfig) -> WindowConfig {
     if !on() {
         return config;
@@ -89,19 +101,25 @@ pub fn start(app: &App) {
     if !on() {
         return;
     }
-    let driver = Driver {
-        app: app.handle().clone(),
-        window: app.get_window("main").unwrap(),
-        toolbar: app.get_webview("toolbar").unwrap(),
-        site: app.get_webview("site-1").unwrap(),
-    };
+    let driver = Driver::new(app.handle());
     thread::spawn(move || {
         let run = std::panic::AssertUnwindSafe(|| {
             driver.wait("the first page", || driver.title().starts_with("Home"));
-            if env::var_os("ISLND_CHECK_STRIP").is_some() {
-                driver.strip();
-            } else {
-                driver.everything();
+            let wanted = env::var("ISLND_CHECK_ONLY").unwrap_or("page".into());
+            for part in wanted.split(',') {
+                log(&format!("== {part}"));
+                match part {
+                    "strip" => driver.strip(),
+                    "page" => driver.everything(),
+                    "pictures" => driver.pictures(),
+                    "certificate" => driver.certificate(),
+                    "plain_http" => driver.plain_http(),
+                    "windows" => driver.windows(),
+                    "popups" => driver.small_windows(),
+                    "goodbye" => driver.goodbye(),
+                    "dialogs" => driver.dialogs(),
+                    _ => panic!("no check called {part}"),
+                }
             }
         });
         let result = std::panic::catch_unwind(run);
