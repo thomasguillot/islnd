@@ -6,7 +6,7 @@ use std::{
     process::{Child, Command},
     sync::mpsc,
     thread,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use islnd_core::{
@@ -816,4 +816,67 @@ fn leftover_previous_icons_are_removed_by_the_next_operation_on_their_record() {
         assert!(theirs.exists());
         assert!(s.copy_of(&record).is_file());
     }
+}
+
+fn set_aside_icon(s: &Setup, record: &AppRecord, tag: &str, bytes: &[u8], age: u64) -> PathBuf {
+    let file = s
+        .paths
+        .data
+        .join(format!("icons/{}.previous-{tag}.icns", record.id.as_str()));
+    fs::write(&file, bytes).unwrap();
+    File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(age))
+        .unwrap();
+    file
+}
+
+#[test]
+fn the_newest_set_aside_icon_is_put_back_when_the_icon_is_missing() {
+    let mut s = setup();
+    let (record, _) = s.custom("Mail");
+    let app = s.create(&record).unwrap();
+    fs::remove_file(s.copy_of(&record)).unwrap();
+    let older = set_aside_icon(&s, &record, "aaa", b"older", 600);
+    let newest = set_aside_icon(&s, &record, "bbb", OTHER_ICON, 60);
+    let oldest = set_aside_icon(&s, &record, "ccc", b"oldest", 6000);
+    s.template.version = "2.0.0".into();
+
+    assert_eq!(
+        s.refresh(&record, &Fake(false)).unwrap(),
+        Refreshed::Updated
+    );
+
+    assert_eq!(fs::read(s.copy_of(&record)).unwrap(), OTHER_ICON);
+    assert_eq!(bundled_icon(&app), OTHER_ICON);
+    assert!(!newest.exists());
+    assert!(older.exists() && oldest.exists());
+
+    s.refresh(&record, &Fake(false)).unwrap();
+    assert_eq!(s.icons(), 1);
+}
+
+#[test]
+fn set_aside_icons_of_a_preset_app_are_removed() {
+    let s = setup();
+    let record = record("Mail");
+    s.create(&record).unwrap();
+    fs::create_dir_all(s.paths.data.join("icons")).unwrap();
+    set_aside_icon(&s, &record, "aaa", ICON, 60);
+    s.refresh(&record, &Fake(false)).unwrap();
+    assert_eq!(s.icons(), 0);
+}
+
+#[test]
+fn set_aside_icons_are_kept_when_the_record_cannot_be_read() {
+    let s = setup();
+    let (record, _) = s.custom("Mail");
+    s.create(&record).unwrap();
+    let aside = set_aside_icon(&s, &record, "aaa", ICON, 60);
+    fs::write(Store::new(&s.paths).file(&record.id), "{").unwrap();
+    assert!(s.refresh(&record, &Fake(false)).is_err());
+    assert!(aside.exists());
+    assert!(s.copy_of(&record).exists());
 }

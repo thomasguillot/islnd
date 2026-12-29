@@ -92,7 +92,7 @@ pub fn create(
     paths: &Paths,
 ) -> Result<(PathBuf, AppRecord), Error> {
     let _lock = lock(&record.id, paths)?;
-    remove_previous_icons(&record.id, paths);
+    tidy_previous_icons(&record.id, paths)?;
     let fresh = find_installed(record, paths).is_none();
     record.validate()?;
     let icon = stage_icon(record, template, paths)?;
@@ -123,7 +123,7 @@ pub fn update(
     running: &dyn Running,
 ) -> Result<(PathBuf, AppRecord), Error> {
     let _lock = lock(&record.id, paths)?;
-    remove_previous_icons(&record.id, paths);
+    tidy_previous_icons(&record.id, paths)?;
     let store = Store::new(paths);
     let stored = store.load(&record.id)?;
     let mut record = record.clone();
@@ -162,7 +162,7 @@ pub fn refresh(
     running: &dyn Running,
 ) -> Result<Refreshed, Error> {
     let _lock = lock(&record.id, paths)?;
-    remove_previous_icons(&record.id, paths);
+    tidy_previous_icons(&record.id, paths)?;
     // The record passed in may date from before another operation we waited for.
     let record = Store::new(paths).load(&record.id)?;
     let app =
@@ -304,18 +304,38 @@ fn set_aside(copy: &Path, id: &AppId) -> io::Result<Option<PathBuf>> {
     }
 }
 
-// Only for the holder of the record's lock, as no other operation can then be using them.
-fn remove_previous_icons(id: &AppId, paths: &Paths) {
+// Only for the holder of the record's lock, as no other operation can then be using them. A
+// leftover may be the only copy of the icon, so they go only once nothing can need them.
+fn tidy_previous_icons(id: &AppId, paths: &Paths) -> io::Result<()> {
     let Ok(entries) = fs::read_dir(paths.data.join("icons")) else {
-        return;
+        return Ok(());
     };
     let prefix = previous_prefix(id);
-    for entry in entries.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(&prefix) {
-            // One left behind is never read, so failing to remove it is harmless.
-            let _ = fs::remove_file(entry.path());
+    let leftovers: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+        .collect();
+    let Some(newest) = leftovers
+        .iter()
+        .max_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).ok())
+    else {
+        return Ok(());
+    };
+    let copy = paths.icon(id);
+    let stored = Store::new(paths).load(id).map(|record| record.icon);
+    if !matches!(stored, Ok(IconSource::Preset(_))) {
+        match fs::symlink_metadata(&copy) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return fs::rename(newest.path(), copy),
+            Err(e) => return Err(e),
+            Ok(_) if stored.is_err() => return Ok(()),
+            Ok(_) => {}
         }
     }
+    for entry in leftovers {
+        // One left behind is never read, so failing to remove it is harmless.
+        let _ = fs::remove_file(entry.path());
+    }
+    Ok(())
 }
 
 // Held until the file is closed. The file stays, as removing it would split the lock in two.
