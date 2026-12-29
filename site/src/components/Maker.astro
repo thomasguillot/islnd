@@ -66,12 +66,12 @@ const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
         <Postcard />
       </div>
     </AppWindow>
-    <ul class="dock" aria-label="Dock">
-      <li><Icon src="/islnd-icon.svg" /></li>
-      {dock.map(([name, color], index) => <li class:list={{ "desktop-only": index > 2 }}><Icon src={picture(name, color)} /></li>)}
-      <li class="separator" aria-hidden="true"></li>
-      <li class="yours"><Icon src={yours} data-your-icon /></li>
-    </ul>
+    <div class="dock" role="img" aria-label="The Dock, with islnd, a few other apps and your new one">
+      <div><Icon src="/islnd-icon.svg" /></div>
+      {dock.map(([name, color], index) => <div class:list={{ "desktop-only": index > 2 }}><Icon src={picture(name, color)} /></div>)}
+      <div class="separator"></div>
+      <div class="yours"><Icon src={yours} data-your-icon /></div>
+    </div>
     <p class="result"><span data-app-name>{demo.name}</span> is in your Dock and your Applications folder, like any other Mac app.</p>
   </div>
 </section>

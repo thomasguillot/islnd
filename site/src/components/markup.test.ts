@@ -17,4 +17,9 @@ describe("the maker", () => {
     expect(radios.length).toBeGreaterThan(20);
     for (const radio of radios) expect(radio).toContain('autocomplete="off"');
   });
+
+  it("reads the Dock as one picture, not a list of empty items", () => {
+    expect(maker).toMatch(/<div class="dock" role="img" aria-label="[^"]+"/);
+    expect(maker.slice(maker.indexOf('class="dock"'), maker.indexOf('class="result"'))).not.toMatch(/<(ul|li)/);
+  });
 });

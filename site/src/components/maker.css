@@ -29,7 +29,7 @@ label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px }
 .preview { margin-top: clamp(40px, 4.4vw, 64px) }
 .preview .window { width: min(920px, 100%); height: clamp(400px, 29vw, 420px); margin: 0 auto }
 .dock { display: flex; align-items: flex-end; justify-content: center; gap: clamp(7px, 1vw, 13px); width: max-content; max-width: 100%; margin: 40px auto 0; padding: 11px 13px 14px; border-radius: 24px; background: #fbfaf8; box-shadow: 0 0 0 .5px var(--window-rim), 0 10px 26px -14px #5b431f66 }
-.dock li { position: relative; width: clamp(38px, 4vw, 56px) }
+.dock > * { position: relative; width: clamp(38px, 4vw, 56px) }
 .dock .separator { align-self: stretch; width: 1px; margin: 4px 2px; background: #dddad5 }
 .dock .yours::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--ink) }
 .dock .bounce { animation: bounce .7s var(--ease) }
@@ -47,6 +47,6 @@ label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px }
   .colors { display: grid; grid-template-columns: repeat(10, 1fr) }
   .colors label { width: auto }
   .preview .window { height: 390px }
-  .dock li:not(.separator) { width: 40px }
+  .dock > :not(.separator) { width: 40px }
   .dock .desktop-only { display: none }
 }
