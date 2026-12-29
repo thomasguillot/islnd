@@ -1,17 +1,24 @@
 use std::{
+    ffi::CString,
     fs,
     io::{self, ErrorKind},
-    os::unix::fs::PermissionsExt,
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     process::Command,
 };
 
 use plist::{Dictionary, Value};
+use tempfile::TempDir;
 
 use crate::{AppId, AppRecord, Error, IconSource, Paths};
 
 const EXECUTABLE: &str = "islnd-runtime";
 const ICON: &str = "icon.icns";
+const NEW: &str = "new.app";
+const OLD: &str = "old.app";
 
 pub struct Template {
     pub runtime: PathBuf,
@@ -23,34 +30,32 @@ pub fn install(record: &AppRecord, template: &Template, paths: &Paths) -> Result
     record.validate()?;
     let icon = icon_file(&record.icon, template)?;
     fs::create_dir_all(&paths.apps)?;
+    remove_leftovers(&record.id, &paths.apps);
     let target = paths.apps.join(format!("{}.app", record.name));
     if exists(&target)? && installed_id(&target).as_ref() != Some(&record.id) {
         return Err(Error::NameTaken(target));
     }
 
     let staging = tempfile::Builder::new()
-        .prefix(".islnd-")
+        .prefix(&staging_prefix(&record.id))
         .tempdir_in(&paths.apps)?;
-    let new = staging.path().join("new.app");
-    build(&new, record, template, &icon)?;
+    build(&staging.path().join(NEW), record, template, &icon)?;
 
-    let aside = staging.path().join("previous");
-    fs::create_dir(&aside)?;
-    let previous = installed(&record.id, paths)?;
-    if let Err(error) = swap(&new, &target, &previous, &aside, |from, to| {
-        fs::rename(from, to)
-    }) {
-        // Anything still set aside could not be put back, so it must outlive this call.
-        if fs::read_dir(&aside).is_ok_and(|mut left| left.next().is_some()) {
-            let _ = staging.keep();
-        }
-        return Err(error);
+    match place(staging.path(), &target, &record.id, rename) {
+        Ok(()) => Ok(target),
+        Err(Failure {
+            error,
+            stranded: None,
+        }) => Err(error),
+        Err(Failure {
+            error,
+            stranded: Some(held),
+        }) => Err(keep(staging, &held, error)),
     }
-    Ok(target)
 }
 
 pub fn find_installed(id: &AppId, paths: &Paths) -> Option<PathBuf> {
-    installed(id, paths).ok()?.into_iter().next()
+    installed(id, &paths.apps).ok()?.into_iter().next()
 }
 
 pub fn installed_version(app: &Path) -> Option<String> {
@@ -106,9 +111,9 @@ fn installed_id(app: &Path) -> Option<AppId> {
     AppId::from_bundle_id(info(app)?.get("CFBundleIdentifier")?.as_string()?)
 }
 
-fn installed(id: &AppId, paths: &Paths) -> io::Result<Vec<PathBuf>> {
+fn installed(id: &AppId, apps_dir: &Path) -> io::Result<Vec<PathBuf>> {
     let mut apps = Vec::new();
-    for entry in fs::read_dir(&paths.apps)? {
+    for entry in fs::read_dir(apps_dir)? {
         let path = entry?.path();
         let is_app = path
             .extension()
@@ -117,8 +122,53 @@ fn installed(id: &AppId, paths: &Paths) -> io::Result<Vec<PathBuf>> {
             apps.push(path);
         }
     }
-    apps.sort();
+    apps.sort_by_cached_key(|app| (!is_named_after_itself(app), app.clone()));
     Ok(apps)
+}
+
+fn is_named_after_itself(app: &Path) -> bool {
+    info(app).is_some_and(|info| {
+        info.get("CFBundleName")
+            .and_then(Value::as_string)
+            .is_some_and(|name| {
+                app.file_name()
+                    .is_some_and(|file| *file == *format!("{name}.app"))
+            })
+    })
+}
+
+fn staging_prefix(id: &AppId) -> String {
+    format!(".islnd-{}-", id.as_str())
+}
+
+fn remove_leftovers(id: &AppId, apps_dir: &Path) {
+    let prefix = staging_prefix(id);
+    let Ok(entries) = fs::read_dir(apps_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(&prefix)
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && holds_nothing_foreign(&entry.path(), id);
+        if ours {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+fn holds_nothing_foreign(folder: &Path, id: &AppId) -> bool {
+    let Ok(mut entries) = fs::read_dir(folder) else {
+        return false;
+    };
+    entries.all(|entry| {
+        entry.is_ok_and(|entry| {
+            info(&entry.path()).is_none_or(|info| {
+                info.get("CFBundleIdentifier")
+                    .and_then(Value::as_string)
+                    .is_none_or(|bundle_id| bundle_id == id.bundle_id())
+            })
+        })
+    })
 }
 
 fn build(app: &Path, record: &AppRecord, template: &Template, icon: &Path) -> Result<(), Error> {
@@ -181,75 +231,234 @@ fn run(tool: &str, args: &[&str], app: &Path) -> Result<(), Error> {
     })
 }
 
-// The previous bundles leave first, so that renaming only the case of a name takes effect.
-fn swap(
-    new: &Path,
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Rename {
+    Plain,
+    Exclusive,
+    Swap,
+}
+
+struct Failure {
+    error: Error,
+    stranded: Option<PathBuf>,
+}
+
+fn rename(from: &Path, to: &Path, mode: Rename) -> io::Result<()> {
+    let flags = match mode {
+        Rename::Plain => return fs::rename(from, to),
+        Rename::Exclusive => libc::RENAME_EXCL,
+        Rename::Swap => libc::RENAME_SWAP,
+    };
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both pointers come from CStrings that live until the call returns.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), flags) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+impl<E: Into<Error>> From<E> for Failure {
+    fn from(error: E) -> Self {
+        Self {
+            error: error.into(),
+            stranded: None,
+        }
+    }
+}
+
+// Every step leaves a working app behind: the new one arrives before the old one leaves.
+fn place(
+    staging: &Path,
     target: &Path,
-    previous: &[PathBuf],
-    aside: &Path,
-    rename: impl Fn(&Path, &Path) -> io::Result<()>,
-) -> Result<(), Error> {
-    let mut moved = Vec::new();
-    let result = (|| {
-        for (index, app) in previous.iter().enumerate() {
-            let held = aside.join(format!("{index}.app"));
-            rename(app, &held)?;
-            moved.push((held, app));
+    id: &AppId,
+    rename: impl Fn(&Path, &Path, Rename) -> io::Result<()>,
+) -> Result<(), Failure> {
+    let apps_dir = target.parent().unwrap_or(Path::new("."));
+    if exists(target)? {
+        replace(staging, target, apps_dir, id, rename)
+    } else {
+        move_in(staging, target, apps_dir, id, rename)
+    }
+}
+
+fn replace(
+    staging: &Path,
+    target: &Path,
+    apps_dir: &Path,
+    id: &AppId,
+    rename: impl Fn(&Path, &Path, Rename) -> io::Result<()>,
+) -> Result<(), Failure> {
+    let new = staging.join(NEW);
+    let taken = || Error::NameTaken(target.to_owned());
+    if installed_id(target).as_ref() != Some(id) {
+        return Err(taken().into());
+    }
+    // The disk may hold this name in another case or composition, which a swap keeps.
+    let at_target = fs::symlink_metadata(target)?;
+    let stored = installed(id, apps_dir)?.into_iter().find(|app| {
+        fs::symlink_metadata(app)
+            .is_ok_and(|meta| (meta.dev(), meta.ino()) == (at_target.dev(), at_target.ino()))
+    });
+
+    rename(&new, target, Rename::Swap)?;
+    // What came out may not be what was checked above.
+    if installed_id(&new).as_ref() != Some(id) {
+        return match rename(&new, target, Rename::Swap) {
+            Ok(()) => Err(taken().into()),
+            Err(e) => Err(Failure {
+                error: io::Error::other(format!(
+                    "Something else was at {} and couldn't be put back ({e})",
+                    target.display()
+                ))
+                .into(),
+                stranded: Some(NEW.into()),
+            }),
+        };
+    }
+
+    match stored {
+        Some(stored) if stored.file_name() != target.file_name() => {
+            rename(&stored, target, Rename::Plain).map_err(|e| {
+                io::Error::other(format!(
+                    "The app was updated, but couldn't be renamed to {}: {e}",
+                    target.display()
+                ))
+                .into()
+            })
         }
-        // rename would silently replace an empty folder that appeared during the build.
-        if exists(target)? {
-            return Err(Error::NameTaken(target.to_owned()));
-        }
-        Ok(rename(new, target)?)
-    })();
-    let Err(error) = result else {
+        _ => Ok(()),
+    }
+}
+
+fn move_in(
+    staging: &Path,
+    target: &Path,
+    apps_dir: &Path,
+    id: &AppId,
+    rename: impl Fn(&Path, &Path, Rename) -> io::Result<()>,
+) -> Result<(), Failure> {
+    let old = installed(id, apps_dir)?.into_iter().next();
+    rename(&staging.join(NEW), target, Rename::Exclusive).map_err(|e| match e.kind() {
+        ErrorKind::AlreadyExists => Error::NameTaken(target.to_owned()),
+        _ => e.into(),
+    })?;
+    let Some(old) = old else {
         return Ok(());
     };
 
-    let mut stranded = Vec::new();
-    for (held, app) in moved {
-        if let Err(e) = rename(&held, app) {
-            stranded.push(format!(
-                "{} could not be put back ({e}) and is now at {}",
-                app.display(),
-                held.display()
-            ));
+    let not_removed = |e: io::Error| {
+        io::Error::other(format!(
+            "The app is now at {}, but the old one at {} couldn't be removed: {e}",
+            target.display(),
+            old.display()
+        ))
+    };
+    let held = staging.join(OLD);
+    match rename(&old, &held, Rename::Exclusive) {
+        Ok(()) if installed_id(&held).as_ref() != Some(id) => {
+            rename(&held, &old, Rename::Exclusive).map_err(|e| Failure {
+                error: not_removed(e).into(),
+                stranded: Some(OLD.into()),
+            })
         }
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(not_removed(e).into()),
+        _ => Ok(()),
     }
-    if stranded.is_empty() {
-        Err(error)
-    } else {
-        Err(io::Error::other(format!("{error}. {}", stranded.join(". "))).into())
-    }
+}
+
+// The folder is renamed out of the leftover prefix, so no later install deletes it.
+fn keep(staging: TempDir, held: &Path, error: Error) -> Error {
+    let folder = staging.keep();
+    let suffix = folder.file_name().unwrap_or_default().to_string_lossy();
+    let kept = folder.with_file_name(format!(".islnd-kept-{}", suffix.trim_start_matches('.')));
+    let folder = match fs::rename(&folder, &kept) {
+        Ok(()) => kept,
+        Err(_) => folder,
+    };
+    io::Error::other(format!(
+        "{error}. It is now at {}",
+        folder.join(held).display()
+    ))
+    .into()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
-    struct Swap {
+    struct Setup {
         dir: tempfile::TempDir,
-        new: PathBuf,
-        old: PathBuf,
-        target: PathBuf,
-        aside: PathBuf,
+        staging: PathBuf,
+        id: AppId,
     }
 
-    fn setup() -> Swap {
+    impl Setup {
+        fn path(&self, name: &str) -> PathBuf {
+            self.dir.path().join(name)
+        }
+
+        fn place(
+            &self,
+            name: &str,
+            rename: impl Fn(&Path, &Path, Rename) -> io::Result<()>,
+        ) -> Result<(), Failure> {
+            place(&self.staging, &self.path(name), &self.id, rename)
+        }
+
+        fn apps(&self) -> Vec<(String, String)> {
+            let mut apps: Vec<_> = fs::read_dir(self.dir.path())
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|e| e == "app"))
+                .map(|p| {
+                    let name = p.file_name().unwrap().to_str().unwrap().to_owned();
+                    (name, marker(&p))
+                })
+                .collect();
+            apps.sort();
+            apps
+        }
+
+        // Fails the test if any step leaves the folder without an app of ours.
+        fn checked(&self, from: &Path, to: &Path, mode: Rename) -> io::Result<()> {
+            let result = rename(from, to, mode);
+            let left = installed(&self.id, self.dir.path()).unwrap();
+            assert!(!left.is_empty(), "no app after {mode:?}");
+            result
+        }
+    }
+
+    fn app(path: &Path, bundle_id: &str, marker: &str) {
+        fs::create_dir_all(path.join("Contents")).unwrap();
+        let mut info = Dictionary::new();
+        info.insert("CFBundleIdentifier".into(), bundle_id.into());
+        Value::Dictionary(info)
+            .to_file_xml(path.join("Contents/Info.plist"))
+            .unwrap();
+        fs::write(path.join("marker"), marker).unwrap();
+    }
+
+    fn marker(app: &Path) -> String {
+        fs::read_to_string(app.join("marker")).unwrap_or_default()
+    }
+
+    fn setup(old: &str) -> Setup {
         let dir = tempfile::tempdir().unwrap();
-        let [new, old, target, aside] =
-            ["staged.app", "Old.app", "Target.app", "aside"].map(|name| dir.path().join(name));
-        for folder in [&new, &old, &aside] {
-            fs::create_dir(folder).unwrap();
-        }
-        fs::write(old.join("marker"), "old").unwrap();
-        Swap {
-            dir,
-            new,
-            old,
-            target,
-            aside,
-        }
+        let staging = dir.path().join(".islnd-staging");
+        let id = AppId::random();
+        app(&staging.join("new.app"), &id.bundle_id(), "new");
+        app(&dir.path().join(old), &id.bundle_id(), "old");
+        Setup { dir, staging, id }
+    }
+
+    fn owned(apps: &[(&str, &str)]) -> Vec<(String, String)> {
+        apps.iter()
+            .map(|(name, marker)| (name.to_string(), marker.to_string()))
+            .collect()
     }
 
     fn denied() -> io::Error {
@@ -257,79 +466,185 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_swap_puts_the_previous_app_back() {
-        let s = setup();
-        let result = swap(
-            &s.new,
-            &s.target,
-            std::slice::from_ref(&s.old),
-            &s.aside,
-            |from, to| {
-                if from == s.new {
+    fn exclusive_rename_replaces_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+        fs::create_dir(&from).unwrap();
+        fs::create_dir(&to).unwrap();
+        let error = rename(&from, &to, Rename::Exclusive).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert!(from.exists());
+    }
+
+    #[test]
+    fn swap_exchanges_two_folders() {
+        let s = setup("Mail.app");
+        rename(
+            &s.staging.join("new.app"),
+            &s.path("Mail.app"),
+            Rename::Swap,
+        )
+        .unwrap();
+        assert_eq!(marker(&s.path("Mail.app")), "new");
+        assert_eq!(marker(&s.staging.join("new.app")), "old");
+    }
+
+    #[test]
+    fn the_same_name_is_exchanged_without_a_gap() {
+        let s = setup("Mail.app");
+        let result = s.place("Mail.app", |f, t, m| s.checked(f, t, m));
+        assert!(result.is_ok());
+        assert_eq!(s.apps(), owned(&[("Mail.app", "new")]));
+    }
+
+    #[test]
+    fn a_new_name_is_in_place_before_the_old_one_leaves() {
+        let s = setup("Mail.app");
+        let result = s.place("Work.app", |f, t, m| s.checked(f, t, m));
+        assert!(result.is_ok());
+        assert_eq!(s.apps(), owned(&[("Work.app", "new")]));
+    }
+
+    #[test]
+    fn a_change_of_case_has_no_gap() {
+        let s = setup("gmail.app");
+        let result = s.place("Gmail.app", |f, t, m| s.checked(f, t, m));
+        assert!(result.is_ok());
+        assert_eq!(s.apps(), owned(&[("Gmail.app", "new")]));
+    }
+
+    #[test]
+    fn a_failed_change_of_case_leaves_the_new_app_and_says_so() {
+        let s = setup("gmail.app");
+        let failure = s
+            .place("Gmail.app", |f, t, m| {
+                if m == Rename::Plain {
                     Err(denied())
                 } else {
-                    fs::rename(from, to)
+                    s.checked(f, t, m)
                 }
-            },
-        );
-        assert!(
-            matches!(&result, Err(Error::Io(e)) if e.kind() == ErrorKind::PermissionDenied),
-            "{result:?}"
-        );
-        assert_eq!(fs::read_to_string(s.old.join("marker")).unwrap(), "old");
-        assert!(!s.target.exists());
+            })
+            .err()
+            .unwrap();
+        assert!(failure.error.to_string().contains("Gmail.app"));
+        assert!(failure.stranded.is_none());
+        assert_eq!(s.apps(), owned(&[("gmail.app", "new")]));
     }
 
     #[test]
-    fn a_failure_setting_apps_aside_puts_the_earlier_ones_back() {
-        let s = setup();
-        let second = s.dir.path().join("Second.app");
-        let previous = [s.old.clone(), second.clone()];
-        let result = swap(&s.new, &s.target, &previous, &s.aside, |from, to| {
-            fs::rename(from, to)
-        });
-        assert!(matches!(result, Err(Error::Io(_))), "{result:?}");
-        assert_eq!(fs::read_to_string(s.old.join("marker")).unwrap(), "old");
-        assert!(!s.target.exists());
-    }
-
-    #[test]
-    fn a_target_that_appears_during_the_build_is_kept() {
-        let s = setup();
-        fs::create_dir(&s.target).unwrap();
-        let result = swap(
-            &s.new,
-            &s.target,
-            std::slice::from_ref(&s.old),
-            &s.aside,
-            |from, to| fs::rename(from, to),
-        );
-        assert!(matches!(result, Err(Error::NameTaken(_))), "{result:?}");
-        assert_eq!(fs::read_dir(&s.target).unwrap().count(), 0);
-        assert!(s.old.join("marker").exists());
-        assert!(s.new.exists());
-    }
-
-    #[test]
-    fn an_app_that_cannot_be_put_back_is_reported() {
-        let s = setup();
-        let result = swap(
-            &s.new,
-            &s.target,
-            std::slice::from_ref(&s.old),
-            &s.aside,
-            |from, to| {
-                if from == s.old {
-                    fs::rename(from, to)
-                } else {
-                    Err(denied())
+    fn something_appearing_at_a_new_name_is_not_overwritten() {
+        let s = setup("Mail.app");
+        let target = s.path("Work.app");
+        let failure = s
+            .place("Work.app", |f, t, m| {
+                if t == target {
+                    fs::create_dir(t).unwrap();
                 }
-            },
-        );
-        let held = s.aside.join("0.app");
-        let message = result.unwrap_err().to_string();
+                s.checked(f, t, m)
+            })
+            .err()
+            .unwrap();
+        assert!(matches!(failure.error, Error::NameTaken(_)));
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+        assert_eq!(marker(&s.path("Mail.app")), "old");
+    }
+
+    #[test]
+    fn a_foreign_app_swapped_out_is_swapped_back() {
+        let s = setup("Mail.app");
+        let target = s.path("Mail.app");
+        let calls = Cell::new(0);
+        let failure = s
+            .place("Mail.app", |f, t, m| {
+                if calls.replace(calls.get() + 1) == 0 {
+                    fs::remove_dir_all(&target).unwrap();
+                    app(&target, "com.example.mail", "foreign");
+                }
+                rename(f, t, m)
+            })
+            .err()
+            .unwrap();
+        assert!(matches!(failure.error, Error::NameTaken(_)));
+        assert!(failure.stranded.is_none());
+        assert_eq!(marker(&target), "foreign");
+    }
+
+    #[test]
+    fn a_foreign_app_that_cannot_be_swapped_back_is_reported_as_stranded() {
+        let s = setup("Mail.app");
+        let target = s.path("Mail.app");
+        let calls = Cell::new(0);
+        let failure = s
+            .place("Mail.app", |f, t, m| {
+                if calls.replace(calls.get() + 1) > 0 {
+                    return Err(denied());
+                }
+                fs::remove_dir_all(&target).unwrap();
+                app(&target, "com.example.mail", "foreign");
+                rename(f, t, m)
+            })
+            .err()
+            .unwrap();
+        let held = failure.stranded.unwrap();
+        assert_eq!(marker(&s.staging.join(held)), "foreign");
+    }
+
+    #[test]
+    fn what_is_stranded_is_kept_out_of_the_way_of_later_cleanups() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = AppId::random();
+        let staging = tempfile::Builder::new()
+            .prefix(&staging_prefix(&id))
+            .tempdir_in(dir.path())
+            .unwrap();
+        fs::create_dir(staging.path().join(NEW)).unwrap();
+        let message = keep(staging, Path::new(NEW), denied().into()).to_string();
+        remove_leftovers(&id, dir.path());
+        let kept = fs::read_dir(dir.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let name = kept.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with(".islnd-kept-"), "{name}");
+        let held = kept.join(NEW);
+        assert!(held.exists());
         assert!(message.contains(held.to_str().unwrap()), "{message}");
-        assert!(message.contains(s.old.to_str().unwrap()), "{message}");
-        assert!(held.join("marker").exists());
+    }
+
+    #[test]
+    fn an_old_app_that_cannot_be_removed_is_reported_and_the_new_one_works() {
+        let s = setup("Mail.app");
+        let old = s.path("Mail.app");
+        let failure = s
+            .place("Work.app", |f, t, m| {
+                if f == old {
+                    Err(denied())
+                } else {
+                    s.checked(f, t, m)
+                }
+            })
+            .err()
+            .unwrap();
+        let message = failure.error.to_string();
+        assert!(message.contains(old.to_str().unwrap()), "{message}");
+        assert!(message.contains("Work.app"), "{message}");
+        assert_eq!(s.apps(), owned(&[("Mail.app", "old"), ("Work.app", "new")]));
+    }
+
+    #[test]
+    fn a_disk_without_these_calls_is_left_alone() {
+        for name in ["Mail.app", "Work.app"] {
+            let s = setup("Mail.app");
+            let failure = s
+                .place(name, |_, _, _| {
+                    Err(io::Error::from_raw_os_error(libc::ENOTSUP))
+                })
+                .err()
+                .unwrap();
+            assert!(matches!(failure.error, Error::Io(_)));
+            assert_eq!(s.apps(), owned(&[("Mail.app", "old")]));
+        }
     }
 }

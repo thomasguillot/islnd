@@ -15,6 +15,17 @@ fn accepts_names() {
 }
 
 #[test]
+fn names_fit_in_a_file_name() {
+    assert!(parse_name(&"📬".repeat(60)).is_ok());
+    for bad in ["📬".repeat(61), "📬".repeat(64)] {
+        assert!(
+            matches!(parse_name(&bad), Err(Error::InvalidName(_))),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
 fn rejects_names() {
     for bad in [
         "",

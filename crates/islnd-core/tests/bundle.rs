@@ -419,3 +419,110 @@ fn no_temporary_folders_remain() {
     assert!(s.install(&record).is_err());
     assert_eq!(s.entries(), ["Work.app"]);
 }
+
+fn copy_app(from: &Path, to: &Path) {
+    let status = Command::new("/bin/cp")
+        .arg("-R")
+        .args([from, to])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn named_app(app: &Path, bundle_id: &str, name: &str) {
+    fake_app(app, bundle_id);
+    let file = app.join("Contents/Info.plist");
+    let mut info = plist::Value::from_file(&file).unwrap();
+    info.as_dictionary_mut()
+        .unwrap()
+        .insert("CFBundleName".into(), name.into());
+    info.to_file_xml(file).unwrap();
+}
+
+#[test]
+fn a_copy_the_user_made_is_never_touched() {
+    let s = setup();
+    let mut record = record("Mail");
+    let app = s.install(&record).unwrap();
+    let copy = s.paths.apps.join("Aaa copy.app");
+    copy_app(&app, &copy);
+    let before = snapshot(&copy);
+
+    s.install(&record).unwrap();
+    assert_eq!(snapshot(&copy), before);
+
+    record.name = "Work".into();
+    s.install(&record).unwrap();
+    assert_eq!(snapshot(&copy), before);
+    assert_eq!(s.entries(), ["Aaa copy.app", "Work.app"]);
+}
+
+#[test]
+fn renaming_onto_our_own_copy_replaces_only_that_copy() {
+    let s = setup();
+    let mut record = record("Mail");
+    let app = s.install(&record).unwrap();
+    let copy = s.paths.apps.join("Work.app");
+    copy_app(&app, &copy);
+    let before = snapshot(&app);
+    record.name = "Work".into();
+    s.install(&record).unwrap();
+    assert_eq!(snapshot(&app), before);
+    assert_eq!(plist(&copy, "CFBundleName"), "Work");
+}
+
+#[test]
+fn find_installed_prefers_the_app_named_after_itself() {
+    let s = setup();
+    let id = AppId::random();
+    named_app(&s.paths.apps.join("B copy.app"), &id.bundle_id(), "Mail");
+    named_app(&s.paths.apps.join("A copy.app"), &id.bundle_id(), "Mail");
+    let first = s.paths.apps.join("A copy.app");
+    assert_eq!(find_installed(&id, &s.paths), Some(first));
+    let original = s.paths.apps.join("Mail.app");
+    named_app(&original, &id.bundle_id(), "Mail");
+    assert_eq!(find_installed(&id, &s.paths), Some(original));
+}
+
+#[test]
+fn a_name_of_the_longest_length_installs() {
+    let s = setup();
+    let app = s.install(&record(&"📬".repeat(60))).unwrap();
+    assert!(codesign_verify(&app));
+}
+
+#[test]
+fn leftover_build_folders_of_this_record_are_removed() {
+    let s = setup();
+    let record = record("Mail");
+    let id = record.id.as_str();
+    let apps = &s.paths.apps;
+    fs::create_dir_all(apps.join(format!(".islnd-{id}-partial/new.app/Contents"))).unwrap();
+    fake_app(
+        &apps.join(format!(".islnd-{id}-old/new.app")),
+        &record.id.bundle_id(),
+    );
+    fake_app(
+        &apps.join(format!(".islnd-{id}-foreign/new.app")),
+        "com.example.mail",
+    );
+    fs::create_dir(apps.join(".islnd-abcd2345-other")).unwrap();
+    fs::create_dir(apps.join(".islnd-kept-x")).unwrap();
+    let outside = s.dir.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("file"), "keep").unwrap();
+    symlink(&outside, apps.join(format!(".islnd-{id}-link"))).unwrap();
+
+    s.install(&record).unwrap();
+
+    let mut expected = vec![
+        format!(".islnd-{id}-foreign"),
+        format!(".islnd-{id}-link"),
+        ".islnd-abcd2345-other".to_owned(),
+        ".islnd-kept-x".to_owned(),
+        "Mail.app".to_owned(),
+    ];
+    expected.sort();
+    assert_eq!(s.entries(), expected);
+    assert!(outside.join("file").exists());
+}

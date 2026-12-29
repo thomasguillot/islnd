@@ -10,6 +10,8 @@ pub const BUNDLE_PREFIX: &str = "com.thomasguillot.islnd.site.";
 const ID_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 const ID_LENGTH: usize = 8;
 const NAME_LIMIT: usize = 64;
+// A file name holds 255 bytes, and the app's also needs ".app".
+const NAME_BYTE_LIMIT: usize = 240;
 const SCHEMA: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -131,6 +133,7 @@ pub fn parse_name(input: &str) -> Result<String, Error> {
     let name = input.trim();
     let valid = !name.is_empty()
         && name.chars().count() <= NAME_LIMIT
+        && name.len() <= NAME_BYTE_LIMIT
         && !name.starts_with('.')
         && !name.chars().any(is_forbidden)
         && name.chars().any(|c| !c.is_whitespace() && !is_invisible(c));
