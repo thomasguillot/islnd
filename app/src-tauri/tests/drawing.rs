@@ -1,0 +1,670 @@
+//! Draws real files, so it needs a Mac with someone logged in and 2 seconds that aren't spent on
+//! something else: `cargo test -p islnd-app --test drawing -- --ignored --nocapture`
+//! `ISLND_PROGRAM` takes the place of the debug build, and `ISLND_DRAWN` is a folder to keep the
+//! pictures in.
+
+use std::{
+    collections::BTreeSet,
+    env,
+    fs::{self, Permissions},
+    io::{Cursor, Read, Write},
+    net::{TcpListener, TcpStream},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{self, Command, Stdio},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use islnd_app::{ErrorCode, draw_picture};
+
+const WHITE: [u8; 4] = [255; 4];
+const CLEAR: [u8; 4] = [0; 4];
+// White in the middle, clear in the corners.
+const LOGO: &str = "<rect x='10' y='10' width='80' height='80' rx='18' fill='#0a7f5a'/>\
+    <path d='M30 65L50 30 70 65Z' fill='#fff'/>";
+
+// Its name, what is in it, and what should come of it.
+type File = (&'static str, Vec<u8>, Expect);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Expect {
+    Drawn(u32, u32),
+    Refused,
+    // Whichever this version of WebKit manages, as long as it ends in time.
+    Either,
+}
+use Expect::{Drawn, Either, Refused};
+
+fn svg(attributes: &str, inside: &str) -> String {
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' \
+         {attributes}>{inside}</svg>"
+    )
+}
+
+fn square(inside: &str) -> String {
+    svg("viewBox='0 0 100 100'", inside)
+}
+
+fn many(count: usize, one: impl Fn(usize) -> String) -> String {
+    (0..count).map(one).collect()
+}
+
+fn plain() -> Vec<File> {
+    let rich = "<defs><linearGradient id='g' x2='1' y2='1'><stop stop-color='#f09'/>\
+        <stop offset='1' stop-color='#30f'/></linearGradient>\
+        <filter id='s' x='-20%' y='-20%' width='140%' height='140%'>\
+        <feDropShadow dx='0' dy='3' stdDeviation='3' flood-opacity='.5'/></filter>\
+        <mask id='m'><rect width='100' height='100' fill='#fff'/><circle cx='70' cy='35' r='13'/>\
+        </mask></defs><g filter='url(#s)'><rect x='12' y='10' width='75' height='75' rx='17' \
+        fill='url(#g)' mask='url(#m)'/></g><text x='50' y='70' font-family='Helvetica' \
+        font-weight='700' font-size='24' text-anchor='middle' fill='#fff'>Abc</text>";
+    let circle = "<circle cx='32' cy='32' r='30' fill='#f60' fill-opacity='.5'/>";
+    let fill = "<rect width='210' height='100' fill='#639'/>";
+    let files: Vec<(_, String, _)> = vec![
+        (
+            "plain",
+            svg("width='100' height='100' viewBox='0 0 100 100'", LOGO),
+            Drawn(824, 824),
+        ),
+        (
+            "viewBox only",
+            svg("viewBox='0 0 100 50'", LOGO),
+            Drawn(824, 412),
+        ),
+        (
+            "size only",
+            svg("width='50px' height='100px'", fill),
+            Drawn(412, 824),
+        ),
+        (
+            "see-through",
+            svg("viewBox='0 0 64 64'", circle),
+            Drawn(824, 824),
+        ),
+        (
+            "gradient, shadow, mask, text",
+            square(rich),
+            Drawn(824, 824),
+        ),
+        ("20:1", svg("viewBox='0 0 200 10'", fill), Drawn(824, 41)),
+        ("21:1", svg("viewBox='0 0 210 10'", fill), Refused),
+        ("no size", svg("", fill), Refused),
+        ("empty", square(""), Refused),
+    ];
+    files
+        .into_iter()
+        .map(|(name, text, expected)| (name, text.into_bytes(), expected))
+        .collect()
+}
+
+fn hostile(server: &str) -> Vec<File> {
+    let uses = many(11, |i| {
+        let one = format!("<use xlink:href='#a{i}'/>");
+        format!("<g id='a{}'>{}</g>", i + 1, one.repeat(10))
+    });
+    let turbulence = many(400, |i| {
+        format!(
+            "<filter id='t{i}' x='0' y='0' width='1' height='1'><feTurbulence seed='{i}' \
+             baseFrequency='.3' numOctaves='9'/></filter>\
+             <rect width='800' height='800' filter='url(#t{i})'/>"
+        )
+    });
+    let blur = "<rect width='100' height='100' fill='red' filter='url(#b)'/>".repeat(50);
+    let points = many(40_000, |i| format!("{},{} ", i * 37 % 100, i * 91 % 100));
+    let entities = many(11, |i| {
+        let one = format!("&a{i};");
+        format!("<!ENTITY a{} \"{}\">", i + 1, one.repeat(10))
+    });
+    let link = |kind: &str| format!("{server}/{kind}");
+    let html = format!(
+        "{LOGO}<foreignObject width='100' height='100'><body \
+         xmlns='http://www.w3.org/1999/xhtml'><iframe src='{}'></iframe><img src='{}'/>\
+         <object data='{}'></object><video autoplay='autoplay' src='{}'></video>\
+         <script src='{}'></script></body></foreignObject>",
+        link("iframe"),
+        link("img"),
+        link("object"),
+        link("video"),
+        link("html-script")
+    );
+    let script = format!(
+        "{LOGO}<script>fetch('{0}/fetch');window.open('{0}/open');location='{0}/go';\
+         document.documentElement.innerHTML='';for(;;);</script><script href='{0}/script'/>\
+         <image href='x' onerror=\"fetch('{0}/onerror')\"/>\
+         <animate attributeName='x' dur='1s' onbegin=\"fetch('{0}/onbegin')\"/>",
+        server
+    );
+    let external = format!(
+        "<style>@import url('{0}/import.css');@font-face{{font-family:x;src:url('{0}/font')}}\
+         text{{font-family:x}}svg{{background:url('{0}/background')}}</style>{LOGO}\
+         <image href='{0}/image' width='50' height='50'/><use href='{0}/use.svg#a'/>\
+         <image href='file:///etc/hosts' width='50' height='50'/>\
+         <filter id='f'><feImage href='{0}/feimage'/></filter>\
+         <rect width='9' height='9' filter='url(#f)'/><text y='50'>T</text>\
+         <link xmlns='http://www.w3.org/1999/xhtml' rel='stylesheet' href='{0}/link.css'/>",
+        server
+    );
+    let files: Vec<(_, String, _)> = vec![
+        (
+            "nested use, 10^11",
+            square(&format!(
+                "<defs><path id='a0' d='M0 0L9 9 3 7z'/>{uses}</defs><use xlink:href='#a11'/>"
+            )),
+            Refused,
+        ),
+        (
+            "endless use",
+            square("<g id='a'><use xlink:href='#b'/></g><g id='b'><use xlink:href='#a'/></g>"),
+            Refused,
+        ),
+        (
+            "400 turbulence filters",
+            svg("viewBox='0 0 800 800'", &turbulence),
+            Refused,
+        ),
+        (
+            "huge blurs",
+            square(&format!(
+                "<filter id='b' x='-10' y='-10' width='21' height='21'>\
+                 <feGaussianBlur stdDeviation='5000'/></filter>{blur}"
+            )),
+            Either,
+        ),
+        (
+            "marker on 40,000 points",
+            square(&format!(
+                "<marker id='m' markerWidth='99' markerHeight='99' overflow='visible'>\
+                 <circle r='50' fill='red' opacity='.1'/></marker><polyline points='{points}' \
+                 fill='none' stroke='#000' marker-mid='url(#m)'/>"
+            )),
+            Either,
+        ),
+        ("HTML inside", square(&html), Drawn(824, 824)),
+        (
+            "scripts",
+            svg(
+                &format!("viewBox='0 0 100 100' onload=\"fetch('{server}/onload')\""),
+                &script,
+            ),
+            Drawn(824, 824),
+        ),
+        (
+            "external files",
+            format!(
+                "<?xml-stylesheet href='{server}/sheet.css' type='text/css'?>{}",
+                square(&external)
+            ),
+            Drawn(824, 824),
+        ),
+        (
+            "entity expansion",
+            format!(
+                "<!DOCTYPE svg [<!ENTITY a0 'aaaaaaaaaa'>{entities}]>{}",
+                square("<text>&a11;</text>")
+            ),
+            Refused,
+        ),
+        (
+            "external entities",
+            format!(
+                "<!DOCTYPE svg SYSTEM '{server}/svg.dtd' [<!ENTITY x SYSTEM \
+                 'file:///etc/hosts'><!ENTITY y SYSTEM '{server}/entity'>]>{}",
+                square(&format!("{LOGO}<text>&x;&y;</text>"))
+            ),
+            Either,
+        ),
+        (
+            "1,000,000 px",
+            svg(
+                "width='1000000' height='1000000' viewBox='0 0 100 100'",
+                LOGO,
+            ),
+            Drawn(824, 824),
+        ),
+        (
+            "broken XML",
+            square(LOGO).replace("</svg>", "<g><rect"),
+            Either,
+        ),
+        (
+            "30 vast pictures inside",
+            square(&pictures(30, 8000)),
+            Refused,
+        ),
+        ("over 1 MB", square(&" ".repeat(1 << 20)), Refused),
+    ];
+    files
+        .into_iter()
+        .map(|(name, text, expected)| (name, text.into_bytes(), expected))
+        .collect()
+}
+
+fn pictures(count: usize, side: u32) -> String {
+    many(count, |i| {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, side, side);
+        encoder.set_depth(png::BitDepth::One);
+        encoder.set_compression(png::Compression::High);
+        let mut writer = encoder.write_header().unwrap();
+        let mut pixels = vec![0xFF; (side.div_ceil(8) * side) as usize];
+        // Each a little different, so that none is decoded for two.
+        pixels[0] = i as u8;
+        writer.write_image_data(&pixels).unwrap();
+        writer.finish().unwrap();
+        let png = STANDARD.encode(png);
+        format!("<image width='100' height='100' href='data:image/png;base64,{png}'/>")
+    })
+}
+
+// A picture of one color, the way an ICO holds it: 32 bits a pixel, blue first, then a mask.
+fn dib(side: u32, [red, green, blue, alpha]: [u8; 4]) -> Vec<u8> {
+    let mut dib = Vec::new();
+    for number in [40, side, side * 2, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
+        dib.extend(number.to_le_bytes());
+    }
+    dib.extend([blue, green, red, alpha].repeat((side * side) as usize));
+    dib.extend(vec![0; (side.div_ceil(32) * 4 * side) as usize]);
+    dib
+}
+
+fn png(width: u32, height: u32, color: [u8; 4]) -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    let pixels = color.repeat((width * height) as usize);
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    png
+}
+
+fn ico(images: &[Vec<u8>]) -> Vec<u8> {
+    let mut ico = [[0, 0], [1, 0], (images.len() as u16).to_le_bytes()].concat();
+    let mut at = 6 + 16 * images.len();
+    for image in images {
+        // What the list says of the sides is wrong on purpose: the image itself decides.
+        ico.extend([16, 16, 0, 0, 1, 0, 32, 0]);
+        ico.extend((image.len() as u32).to_le_bytes());
+        ico.extend((at as u32).to_le_bytes());
+        at += image.len();
+    }
+    [ico, images.concat()].concat()
+}
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const GREEN: [u8; 4] = [10, 127, 90, 255];
+
+fn icos() -> Vec<File> {
+    // Says it is as large as can be, and has nothing to show for it.
+    let mut vast_png = png(8, 8, RED);
+    vast_png[16..24].copy_from_slice(&[0x7F, 0xFF, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0xFF]);
+    let mut vast_dib = dib(8, RED);
+    vast_dib[4..12].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0xFF, 0x7F]);
+    let vast = [vast_png, vast_dib];
+    let classic = ico(&[dib(16, RED), dib(48, GREEN), dib(32, RED)]);
+    let cut = classic[..classic.len() / 3].to_vec();
+    vec![
+        ("classic.ico", classic, Drawn(48, 48)),
+        (
+            "PNG inside.ico",
+            ico(&[dib(32, RED), png(256, 256, GREEN)]),
+            Drawn(256, 256),
+        ),
+        (
+            "large PNG inside.ico",
+            ico(&[png(1648, 824, GREEN)]),
+            Drawn(824, 412),
+        ),
+        ("21 to 1.ico", ico(&[png(210, 10, RED)]), Refused),
+        ("cut short.ico", cut, Drawn(16, 16)),
+        ("only absurd sizes.ico", ico(&vast), Refused),
+        (
+            "absurd sizes and a good one.ico",
+            ico(&[&vast[..], &[dib(32, GREEN)]].concat()),
+            Drawn(32, 32),
+        ),
+        ("nothing inside.ico", ico(&[]), Refused),
+        (
+            "garbage inside.ico",
+            ico(&[[dib(32, RED)[..40].to_vec(), vec![7; 99]].concat()]),
+            Refused,
+        ),
+    ]
+}
+
+// Answers every request with 404 and keeps its path.
+fn server() -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::<Mutex<Vec<String>>>::default();
+    let log = seen.clone();
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut request = [0; 1024];
+            let length = stream.read(&mut request).unwrap_or(0);
+            let request = String::from_utf8_lossy(&request[..length]).into_owned();
+            log.lock().unwrap().push(request);
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n");
+        }
+    });
+    (address, seen)
+}
+
+fn output(program: &str, args: &[&str]) -> String {
+    let output = Command::new(program).args(args).output().unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+// The process that draws, and those WebKit started for it, which launchd lists under it.
+fn drawing_processes() -> Vec<String> {
+    let children = output(
+        "/usr/bin/pgrep",
+        &["-P", &process::id().to_string(), "islnd"],
+    );
+    let mut found = Vec::new();
+    for child in children.lines() {
+        let services = output("/bin/launchctl", &["print", &format!("pid/{child}")]);
+        found.extend(
+            services
+                .lines()
+                .filter(|line| line.contains("com.apple.WebKit."))
+                .filter_map(|line| line.split_whitespace().next())
+                .filter(|id| id.parse().is_ok_and(|id: u32| id > 0))
+                .map(str::to_owned),
+        );
+        found.push(child.to_owned());
+    }
+    found
+}
+
+fn islnd() -> PathBuf {
+    env::var_os("ISLND_PROGRAM").map_or_else(|| env!("CARGO_BIN_EXE_islnd").into(), PathBuf::from)
+}
+
+fn draw(picture: Vec<u8>) -> (Result<Vec<u8>, ErrorCode>, Duration) {
+    let start = Instant::now();
+    let drawn =
+        draw_picture(&islnd(), &picture, &AtomicBool::new(false)).map_err(|failure| failure.code);
+    (drawn, start.elapsed())
+}
+
+// Also gives the processes it took, and those of them that are still there afterwards.
+fn watched(picture: Vec<u8>) -> (Result<Vec<u8>, ErrorCode>, Duration, usize, Vec<String>) {
+    let drawing = AtomicBool::new(true);
+    let used = Mutex::new(BTreeSet::new());
+    let (drawn, time) = thread::scope(|scope| {
+        scope.spawn(|| {
+            while drawing.load(Ordering::SeqCst) {
+                // Now and then launchctl gives no answer until the process it was asked about
+                // is gone, so no look waits for the one before.
+                scope.spawn(|| {
+                    let found = drawing_processes();
+                    used.lock().unwrap().extend(found);
+                });
+                thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let result = draw(picture);
+        drawing.store(false, Ordering::SeqCst);
+        result
+    });
+    let used = used.into_inner().unwrap();
+    let ended = Instant::now();
+    let left = loop {
+        let left: Vec<_> = used
+            .iter()
+            .filter(|id| !output("/bin/ps", &["-o", "pid=", "-p", id]).is_empty())
+            .cloned()
+            .collect();
+        if left.is_empty() || ended.elapsed() > Duration::from_millis(500) {
+            break left;
+        }
+    };
+    (drawn, time, used.len(), left)
+}
+
+// The size, and the color at the middle and at the top left corner.
+fn seen_in(png: &[u8]) -> (u32, u32, [u8; 4], [u8; 4]) {
+    let mut reader = png::Decoder::new(Cursor::new(png)).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!(info.color_type, png::ColorType::Rgba);
+    let at = |x: u32, y: u32| {
+        let start = (y * info.width + x) as usize * 4;
+        *pixels[start..].first_chunk().unwrap()
+    };
+    let (width, height) = (info.width, info.height);
+    (width, height, at(width / 2, height / 2), at(0, 0))
+}
+
+// Drawings take turns, so tests that time them can't run side by side.
+fn alone() -> MutexGuard<'static, ()> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    ALONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+// Stands in for Islnd. Notes its process ID, so that a test can see it go.
+fn stand_in(folder: &Path, script: &str) -> PathBuf {
+    let program = folder.join("program");
+    let id = folder.join("id");
+    let script = format!("#!/bin/sh\necho $$ >> '{}'\n{script}\n", id.display());
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+fn assert_gone(folder: &Path) {
+    for id in fs::read_to_string(folder.join("id")).unwrap().lines() {
+        assert_eq!(output("/bin/ps", &["-o", "pid=", "-p", id]), "");
+    }
+}
+
+// As much of a PNG as Islnd looks at: the mark, and the sides.
+fn png_header(side: u16) -> Vec<u8> {
+    let [high, low] = side.to_be_bytes();
+    let sides = [0, 0, high, low, 0, 0, high, low];
+    [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", &sides[..]].concat()
+}
+
+fn printed(side: u16) -> String {
+    let bytes = png_header(side);
+    let octal: String = bytes.iter().map(|byte| format!("\\{byte:03o}")).collect();
+    format!("printf '{octal}'")
+}
+
+fn timed(script: &str) -> (Result<Vec<u8>, ErrorCode>, u64) {
+    let folder = tempfile::tempdir().unwrap();
+    let program = stand_in(folder.path(), script);
+    let start = Instant::now();
+    let drawn = draw_picture(&program, square(LOGO).as_bytes(), &AtomicBool::new(false));
+    let seconds = start.elapsed().as_secs();
+    assert_gone(folder.path());
+    (drawn.map_err(|failure| failure.code), seconds)
+}
+
+#[test]
+fn a_slow_start_costs_nothing_but_a_slow_drawing_is_ended() {
+    let _alone = alone();
+    let refused = Err(ErrorCode::PictureUnsupported);
+    let drawn = printed(824);
+    let png = png_header(824);
+    assert_eq!(
+        timed(&format!("sleep 1.5; printf R; sleep 1; {drawn}")),
+        (Ok(png), 2)
+    );
+    assert_eq!(timed("printf R; exec sleep 60"), (refused.clone(), 2));
+    assert_eq!(timed("exec sleep 60"), (refused.clone(), 4));
+    assert_eq!(
+        timed("sleep 3; printf R; exec sleep 60"),
+        (refused.clone(), 4)
+    );
+    // A picture before it is ready can't be one it drew.
+    assert_eq!(timed(&drawn), (refused.clone(), 0));
+    // Nor can one of another size be the one that was asked for.
+    assert_eq!(timed(&format!("printf R; {}", printed(823))), (refused, 0));
+}
+
+#[test]
+fn a_program_that_reads_nothing_is_ended_and_the_next_one_waits_for_that() {
+    let _alone = alone();
+    let folder = tempfile::tempdir().unwrap();
+    let stuck = stand_in(folder.path(), "exec sleep 60");
+    let never = AtomicBool::new(false);
+    let start = Instant::now();
+    thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                // Too long for a pipe nobody reads.
+                let long = square(&" ".repeat(900_000));
+                let failure = draw_picture(&stuck, long.as_bytes(), &never);
+                assert_eq!(failure.unwrap_err().code, ErrorCode::PictureUnsupported);
+            });
+        }
+    });
+    let time = start.elapsed();
+    assert!(time >= Duration::from_secs(8) && time < Duration::from_secs(10));
+    assert_gone(folder.path());
+}
+
+#[test]
+fn a_drawing_nobody_waits_for_any_more_ends_at_once() {
+    let _alone = alone();
+    let folder = tempfile::tempdir().unwrap();
+    let stuck = stand_in(folder.path(), "printf R; exec sleep 60");
+    let stop = AtomicBool::new(false);
+    let start = Instant::now();
+    thread::scope(|scope| {
+        // One that is being drawn, and one that waits for its turn.
+        for _ in 0..2 {
+            scope.spawn(|| {
+                let failure = draw_picture(&stuck, square(LOGO).as_bytes(), &stop);
+                assert_eq!(failure.unwrap_err().code, ErrorCode::LookUpCancelled);
+            });
+        }
+        thread::sleep(Duration::from_millis(500));
+        stop.store(true, Ordering::SeqCst);
+    });
+    assert!(start.elapsed() < Duration::from_millis(1500));
+    let ids = fs::read_to_string(folder.path().join("id")).unwrap();
+    assert_eq!(ids.lines().count(), 1);
+    assert_gone(folder.path());
+}
+
+// Inside another sandbox it can't enter its own.
+#[test]
+fn it_draws_nothing_when_it_cannot_lock_itself_down() {
+    let mut child = Command::new("/usr/bin/sandbox-exec")
+        .args(["-p", "(version 1)(allow default)"])
+        .arg(islnd())
+        .args(["--draw-picture", "824", "824"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _ = child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(square(LOGO).as_bytes());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!((output.status.code(), output.stdout), (Some(1), Vec::new()));
+}
+
+// Anyone can start it like this, so it must do no more than draw.
+#[test]
+fn started_by_hand_it_refuses_all_but_a_picture_and_its_size() {
+    let logo = square(LOGO).into_bytes();
+    let long = vec![b' '; (1 << 20) + 1];
+    let cases: [(&[&str], &[u8]); 9] = [
+        (&[], &logo),
+        (&["824"], &logo),
+        (&["824", "824", "/etc/hosts"], &logo),
+        (&["825", "824"], &logo),
+        (&["0", "824"], &logo),
+        (&["4294967295", "4294967295"], &logo),
+        (&["-1", "x"], &logo),
+        (&["824", "824"], b""),
+        (&["824", "824"], &long),
+    ];
+    for (args, input) in cases {
+        let home = tempfile::tempdir().unwrap();
+        let mut child = Command::new(islnd())
+            .arg("--draw-picture")
+            .args(args)
+            .env("HOME", home.path())
+            .env("ISLND_DATA", home.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all(input);
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(output.stdout, b"", "{args:?}");
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0, "{args:?}");
+    }
+}
+
+// One test, so that nothing else draws or starts processes meanwhile.
+#[test]
+#[ignore = "draws for real and depends on time"]
+fn real_files_are_drawn_or_refused_in_time_and_leave_nothing_behind() {
+    let _alone = alone();
+    let (address, seen) = server();
+    let out = tempfile::tempdir().unwrap();
+    let folder = env::var_os("ISLND_DRAWN").map_or(out.path().to_owned(), Into::into);
+    let mut wrong = Vec::new();
+    let mut slowest_after = Duration::ZERO;
+    for (hostile, files) in [(false, plain()), (false, icos()), (true, hostile(&address))] {
+        for (name, picture, expected) in files {
+            fs::write(folder.join(name.replace(':', "-")), &picture).unwrap();
+            let (drawn, time, used, left) = watched(picture);
+            let result = match &drawn {
+                Ok(png) => {
+                    let file = format!("{name}.png").replace(':', "-");
+                    fs::write(folder.join(file), png).unwrap();
+                    let (width, height, middle, corner) = seen_in(png);
+                    println!("{name}: middle {middle:?}, corner {corner:?}");
+                    Drawn(width, height)
+                }
+                Err(_) => Refused,
+            };
+            println!(
+                "{name} | {result:?} {:?} | {time:?} | {used} processes",
+                drawn.err()
+            );
+            let in_time = time < Duration::from_millis(4200);
+            if !(expected == Either || result == expected) || !in_time || !left.is_empty() {
+                wrong.push(format!("{name}: {result:?}, {time:?}, left {left:?}"));
+            }
+            // Without this, seeing nothing left would prove nothing.
+            if time > Duration::from_secs(2) && used < 4 {
+                wrong.push(format!("{name}: saw only {used} processes"));
+            }
+            if hostile {
+                let (after, time) = draw(square(LOGO).into());
+                slowest_after = slowest_after.max(time);
+                if after.map(|png| seen_in(&png)) != Ok((824, 824, WHITE, CLEAR)) {
+                    wrong.push(format!("a plain logo after {name}"));
+                }
+            }
+        }
+    }
+    println!("slowest plain logo after a hostile file: {slowest_after:?}");
+    assert_eq!(wrong, Vec::<String>::new());
+    assert_eq!(*seen.lock().unwrap(), Vec::<String>::new());
+    // The server does hear what reaches it.
+    let mut stream = TcpStream::connect(address.strip_prefix("http://").unwrap()).unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+    stream.read_to_end(&mut Vec::new()).unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}

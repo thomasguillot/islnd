@@ -14,8 +14,12 @@ pub fn data_url(mime: &str, bytes: &[u8]) -> String {
     format!("data:{mime};base64,{}", STANDARD.encode(bytes))
 }
 
-/// Reads a picture the person chose. Its contents decide what it is, not its name.
-pub fn read(path: &Path) -> Result<String, Failure> {
+/// Reads a picture the person chose. Its contents decide what it is, not its name. An SVG
+/// comes back as the PNG that `draw` makes of it.
+pub fn read(
+    path: &Path,
+    draw: impl FnOnce(&[u8]) -> Result<Vec<u8>, Failure>,
+) -> Result<String, Failure> {
     // Asked before opening, which would wait for ever on a pipe.
     if !fs::metadata(path)?.is_file() {
         return Err(ErrorCode::PictureUnsupported.into());
@@ -24,6 +28,9 @@ pub fn read(path: &Path) -> Result<String, Failure> {
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LIMIT {
         return Err(ErrorCode::PictureTooLarge.into());
+    }
+    if is_svg(&bytes) {
+        return Ok(data_url("image/png", &draw(&bytes)?));
     }
     let mime = kind(&bytes).ok_or(ErrorCode::PictureUnsupported)?;
     Ok(data_url(mime, &bytes))
@@ -37,8 +44,6 @@ fn kind(bytes: &[u8]) -> Option<&'static str> {
         Some("image/jpeg")
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         Some("image/webp")
-    } else if is_svg(bytes) {
-        Some("image/svg+xml")
     } else {
         None
     }

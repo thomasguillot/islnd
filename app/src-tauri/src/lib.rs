@@ -1,6 +1,7 @@
 mod changes;
 mod command_names;
 mod commands;
+mod drawing;
 mod dto;
 mod error;
 mod icons;
@@ -26,8 +27,9 @@ use tauri::{
 };
 
 pub use command_names::COMMANDS;
+pub use drawing::draw_picture;
 pub use dto::Refreshed;
-pub use error::ErrorCode;
+pub use error::{ErrorCode, Failure};
 pub use maker::{Maker, Setup, System};
 
 const QUIT_WAIT: Duration = Duration::from_secs(10);
@@ -102,6 +104,7 @@ fn places() -> Places {
 }
 
 pub fn run() {
+    drawing::run_if_asked();
     let places = places();
     let _lock = match only_one::claim(&places.paths.data) {
         Claim::Ours(lock) => Some(lock),
