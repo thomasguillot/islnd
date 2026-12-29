@@ -22,8 +22,6 @@ export function Dialog({ canClose = true, onClose, ...rest }: Props) {
       {...rest}
       ref={dialog}
       onKeyDown={(event) => {
-        // A Return that is still held was meant for what was here before.
-        if (event.key === "Enter" && event.repeat) event.preventDefault();
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();

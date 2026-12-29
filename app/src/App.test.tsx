@@ -86,6 +86,18 @@ describe("waiting for the apps", () => {
   });
 });
 
+describe("a Return that is held", () => {
+  const held = (element: HTMLElement) => fireEvent.keyDown(element, { key: "Enter", repeat: true });
+
+  test("doesn't open the app or the menu that focus has moved to", async () => {
+    renderPage();
+    for (const button of [await icon("Gmail"), await options("Gmail")]) {
+      expect(held(button)).toBe(false);
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+    }
+  });
+});
+
 describe("refreshing", () => {
   test("happens when the window gets focus and after an update", async () => {
     renderPage();

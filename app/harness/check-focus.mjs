@@ -1,4 +1,4 @@
-// jsdom has no layout, so it can't show where WebKit really puts focus. Run with: pnpm check:focus
+// jsdom can't show where WebKit really puts focus, or what a held key does there. Run with: pnpm check:focus
 import { fileURLToPath } from "node:url";
 import { webkit } from "playwright-core";
 import { createServer } from "vite";
@@ -22,6 +22,8 @@ async function check(what, scene, expected, steps) {
   await steps({ page, button, settings, press: (key) => page.keyboard.press(key) });
   await page.waitForTimeout(700);
   const found = await page.evaluate(() => {
+    if (document.querySelector("[role=menu]")) return "an open menu";
+    if (document.documentElement.dataset.opened) return "an app that was opened";
     const focused = document.activeElement;
     if (focused === document.body) return "nothing";
     return focused.getAttribute("aria-label") ?? focused.labels?.[0]?.innerText ?? focused.innerText.trim();
@@ -87,6 +89,28 @@ await check("app deleted from the menu", "scene=4", "Docs", async ({ page, butto
 await check("app repaired", "scene=problems", "Work Docs", async ({ page, button }) => {
   await button("Work Docs Not found").click();
   await button("Repair").click();
+});
+// A key that is down and pressed again repeats, as one that is held does.
+const hold = async (page) => {
+  for (let time = 0; time < 40; time += 1) {
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+};
+await check("Return held on Make app", "scene=4&late=0", "Example Site", async ({ page, button, press }) => {
+  await button("New app").click();
+  await page.keyboard.type("example.com");
+  await press("Enter");
+  await page.waitForTimeout(settle);
+  await button("Make app").focus();
+  await hold(page);
+});
+await check("Return held on Save", "scene=4", "Options for Mail", async ({ page, button, settings }) => {
+  await settings("Gmail");
+  await page.getByLabel("Name").fill("Mail");
+  await page.waitForTimeout(settle);
+  await button("Save").focus();
+  await hold(page);
 });
 await check("icon picked", "scene=4", "Change icon", async ({ button, settings, press }) => {
   await settings("Gmail");

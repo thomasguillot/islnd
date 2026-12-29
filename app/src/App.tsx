@@ -1,5 +1,5 @@
 import type { Preset } from "@islnd/ui";
-import { useCallback, useState, type DragEvent, type MouseEvent } from "react";
+import { useCallback, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { App as SiteApp } from "./bindings";
 import { AppGrid } from "./grid/AppGrid";
@@ -29,6 +29,11 @@ function refuseFiles(event: DragEvent) {
   if (!event.dataTransfer.types.includes("Files")) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = "none";
+}
+
+/** A Return that is still held was meant for what had focus before. */
+function ignoreHeldReturn(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
 }
 
 function keepPageMenuAway(event: MouseEvent) {
@@ -98,7 +103,13 @@ export function App() {
   }
 
   return (
-    <div className="window" onContextMenu={keepPageMenuAway} onDragOver={refuseFiles} onDrop={refuseFiles}>
+    <div
+      className="window"
+      onKeyDownCapture={ignoreHeldReturn}
+      onContextMenu={keepPageMenuAway}
+      onDragOver={refuseFiles}
+      onDrop={refuseFiles}
+    >
       <header className="title-bar" data-tauri-drag-region>
         <span>{t("app.name")}</span>
       </header>

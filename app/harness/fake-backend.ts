@@ -126,7 +126,10 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
   },
   choose_picture: () => siteIcon(wanted.get("picture") ?? "logo"),
   list_apps: () => ({ iconSet: set, apps }),
-  open_app: () => null,
+  open_app: ({ id }) => {
+    document.documentElement.dataset.opened = id;
+    return null;
+  },
   quit_app: () => null,
   repair_app: ({ id }) => {
     apps = apps.map((app) => (app.id === id ? { ...app, status: "ok" } : app));
