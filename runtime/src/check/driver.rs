@@ -16,7 +16,7 @@ use objc2_app_kit::{NSApplication, NSButton, NSTextField, NSView, NSWindow};
 use objc2_web_kit::WKWebView;
 use tauri::{AppHandle, Manager, Webview, Window};
 
-use super::{check, server};
+use super::{check, expect, server};
 use crate::{geometry::TOOLBAR_HEIGHT, site, window};
 
 thread_local! {
@@ -224,12 +224,16 @@ impl Driver {
     pub fn cannot_call(&self, name: &str) {
         js(
             &self.site,
-            "(window.a='',__TAURI_INTERNALS__.invoke('home').then(()=>a='ALLOWED',e=>a=String(e)),1)",
+            "(window.a=[],__TAURI_INTERNALS__.invoke('home').then(()=>a.push('ALLOWED'),()=>{}),\
+             ['ipc://localhost/home','tauri://localhost/index.html'].forEach(u=>fetch(u,{method:'POST'}).then(()=>a.push('reached '+u),()=>a.push('closed'))),1)",
         );
-        self.until(|| !js(&self.site, "a").is_empty());
-        let answer = js(&self.site, "a");
-        let refused = answer.contains("not allowed");
-        check(&format!("{name} can't call commands"), refused, answer);
+        self.until(|| js(&self.site, "a.length") == "2");
+        sleep(Duration::from_millis(300));
+        expect(
+            &format!("{name} has no way to call commands"),
+            js(&self.site, "a+' '+typeof webkit.messageHandlers.ipc"),
+            "closed,closed undefined",
+        );
     }
 
     pub fn failure(&self) -> String {

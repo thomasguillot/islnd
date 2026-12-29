@@ -65,6 +65,7 @@ impl Driver {
             headers,
         );
         popup.cannot_call("a pop-up");
+        self.cannot_call("the page that opened it");
         js(&popup.site, "(document.cookie='from=popup',1)");
         let cookie = js(&self.site, "document.cookie");
         check("it shares the login", cookie.contains("from=popup"), cookie);

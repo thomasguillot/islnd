@@ -7,6 +7,7 @@ mod downloads;
 mod driver;
 mod events;
 mod fullscreen;
+mod hostile;
 mod notifications;
 mod page;
 mod popups;
@@ -158,6 +159,7 @@ pub fn start(app: &App) {
                     "dialogs" => driver.dialogs(),
                     "downloads" => driver.downloads(),
                     "notifications" => driver.notifications(),
+                    "hostile" => driver.hostile(),
                     "refused" => driver.still_refused(),
                     "unread" => driver.unread(),
                     _ => panic!("no check called {part}"),

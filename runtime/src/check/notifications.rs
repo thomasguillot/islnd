@@ -14,7 +14,6 @@ use super::{
 };
 use crate::{
     center::{Center, Then},
-    command_names::COMMANDS,
     notifications::Mac,
     notifier, site,
 };
@@ -117,7 +116,7 @@ impl Driver {
     }
 
     /// Has a frame do something, and gives back the last thing it said.
-    fn frame(&self, name: &str, act: &str) -> String {
+    pub fn frame(&self, name: &str, act: &str) -> String {
         js(
             &self.site,
             &format!("(said.{name}.length=0,tell({name},'{act}'),1)"),
@@ -429,36 +428,18 @@ impl Driver {
         });
         expect("the session is kept as before", kept.to_string(), "true");
         expect(
-            "a page can reach two handlers",
+            "a page can reach one handler",
             js(
                 &self.site,
                 "['ipc','islndNotifications','islnd','external'].filter(n=>webkit.messageHandlers[n]).join()",
             ),
-            "ipc,islndNotifications",
+            "islndNotifications",
         );
-        let commands = serde_json::to_string(&COMMANDS).unwrap();
-        js(
-            &self.site,
-            &format!(
-                "(window.answers=[],{commands}.forEach(c=>__TAURI_INTERNALS__.invoke(c,{{id:1,text:'',address:''}}).then(()=>answers.push('ALLOWED'),e=>answers.push(String(e)))),1)"
-            ),
-        );
-        let refused = format!("{} of {0}", COMMANDS.len());
-        let answers = || {
-            js(
-                &self.site,
-                "answers.filter(a=>a.includes('not allowed')).length+' of '+answers.length",
-            )
-        };
-        self.until(|| answers() == refused);
-        expect("and no command at all", answers(), &refused);
         expect(
-            "a frame doesn't even have the function",
+            "a frame no more than that",
             self.frame("other", "command"),
-            "sent, undefined",
+            "undefined undefined",
         );
-        sleep(Duration::from_millis(500));
-        expect("and its command does nothing", self.title(), "Notify");
     }
 
     fn refused(&self) {

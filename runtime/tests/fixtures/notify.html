@@ -2,11 +2,13 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Notify</title>
+<iframe id="own" title="Same site" width="200" height="60" src="/notify-frame"></iframe>
 <iframe id="other" title="Other site" width="200" height="60"></iframe>
 <iframe id="boxed" title="Sandboxed" width="200" height="60" sandbox="allow-scripts" src="/notify-frame"></iframe>
+<script nonce="check" src="/junk.js"></script>
 <script nonce="check">
 const log = [];
-const said = { other: [], boxed: [] };
+const said = { own: [], other: [], boxed: [] };
 let rested = false;
 setInterval(() => { if (!navigator.userActivation.isActive) rested = true; }, 100);
 const notify = (title, options) => {
@@ -19,11 +21,12 @@ const notify = (title, options) => {
   };
   return made;
 };
+const own = document.getElementById("own");
 const other = document.getElementById("other");
 const boxed = document.getElementById("boxed");
 const tell = (frame, message) => frame.contentWindow.postMessage(message, "*");
 addEventListener("message", (event) => {
-  const name = event.source === other.contentWindow ? "other" : "boxed";
+  const name = Object.keys(said).find((id) => document.getElementById(id).contentWindow === event.source);
   said[name].push(event.data);
 });
 other.src = `http://localhost:${location.port}/notify-frame`;

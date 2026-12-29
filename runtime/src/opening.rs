@@ -11,6 +11,7 @@ use crate::{
     delegate::Attached,
     field,
     geometry::Rect,
+    isolation,
     leaving::Stage,
     pages,
     row::push_row,
@@ -112,6 +113,7 @@ pub fn build(
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
+        isolation::remove_ipc(&webview);
         let preferences = unsafe { webview.configuration().preferences() };
         unsafe { preferences.setJavaScriptCanOpenWindowsAutomatically(false) };
         unsafe { webview.setPageZoom(zoom::now()) };

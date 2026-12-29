@@ -17,7 +17,8 @@ use objc2_web_kit::{
 };
 
 use crate::{
-    links,
+    border::guarded,
+    isolation, links,
     notifier::{self, Reply},
     site,
 };
@@ -42,10 +43,11 @@ define_class!(
             message: &WKScriptMessage,
             reply: &DynBlock<dyn Fn(*mut AnyObject, *mut NSString)>,
         ) {
-            let answer: Retained<AnyObject> = match notifier::received(message) {
-                Reply::Permission(permission) => NSString::from_str(permission).into(),
-                Reply::Done(done) => NSNumber::new_bool(done).into(),
-            };
+            let answer: Retained<AnyObject> =
+                match guarded(Reply::Done(false), || notifier::received(message)) {
+                    Reply::Permission(permission) => NSString::from_str(permission).into(),
+                    Reply::Done(done) => NSNumber::new_bool(done).into(),
+                };
             reply.call((Retained::as_ptr(&answer).cast_mut(), std::ptr::null_mut()));
         }
     }
@@ -72,6 +74,7 @@ pub fn configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> 
         );
         controller.addUserScript(&script(mtm));
     }
+    isolation::close_schemes(&configuration, mtm);
     if works_in_background() {
         keep_awake(&configuration);
     }

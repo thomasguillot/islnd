@@ -19,6 +19,7 @@ use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 use serde::Serialize;
 
 use crate::{
+    border::guarded,
     landing::{Landing, name, quarantine, remove_partial},
     later::later,
     row::push_row,
@@ -202,7 +203,7 @@ define_class!(
             let refused = response
                 .downcast_ref::<NSHTTPURLResponse>()
                 .is_some_and(|response| response.statusCode() >= 400);
-            let file = begin(download, &suggested.to_string(), refused);
+            let file = guarded(None, || begin(download, &suggested.to_string(), refused));
             let given = file.is_some();
             let url = file.as_deref().map(file_url);
             let url = url
@@ -222,12 +223,12 @@ define_class!(
 
         #[unsafe(method(downloadDidFinish:))]
         fn finished(&self, download: &WKDownload) {
-            end(download, true);
+            guarded((), || end(download, true));
         }
 
         #[unsafe(method(download:didFailWithError:resumeData:))]
         fn failed(&self, download: &WKDownload, _error: &NSError, _resume: Option<&NSData>) {
-            end(download, false);
+            guarded((), || end(download, false));
         }
     }
 );

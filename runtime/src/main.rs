@@ -1,5 +1,6 @@
 mod actions;
 mod address;
+mod border;
 mod center;
 #[cfg(debug_assertions)]
 mod check;
@@ -16,6 +17,7 @@ mod field;
 mod fullscreen;
 mod geometry;
 mod input;
+mod isolation;
 mod landing;
 mod later;
 mod leaving;

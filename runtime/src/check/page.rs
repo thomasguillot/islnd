@@ -56,15 +56,16 @@ impl Driver {
             &self.site,
             &format!(
                 "({calls}.forEach(c=>__TAURI_INTERNALS__.invoke(c).then(()=>answers[c]='ALLOWED',\
-                 e=>answers[c]=String(e))),1)"
+                 ()=>{{}})),1)"
             ),
         );
         sleep(Duration::from_millis(800));
-        for command in commands {
-            let answer = js(&self.site, &format!("answers['{command}']"));
-            let refused = answer.contains("not allowed");
-            check(&format!("a site can't call {command}"), refused, answer);
-        }
+        expect(
+            "no command answers a site",
+            js(&self.site, "Object.keys(answers).join()"),
+            "",
+        );
+        self.cannot_call("a site");
 
         js(
             &self.site,

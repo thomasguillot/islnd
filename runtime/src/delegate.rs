@@ -24,6 +24,7 @@ use tauri::Url;
 
 use crate::{
     address::readable_host,
+    border::guarded,
     closing,
     dialogs::{self, Patience, Turn},
     downloads, failure,
@@ -101,7 +102,7 @@ define_class!(
         #[unsafe(method(pushRow))]
         fn push_row(&self) {
             self.ivars().push_planned.set(false);
-            row::changed(self.ivars().id);
+            guarded((), || row::changed(self.ivars().id));
         }
 
         // Not public. Without it, the web engine leaves pages without asking.
@@ -113,7 +114,13 @@ define_class!(
             frame: &WKFrameInfo,
             handler: &DynBlock<dyn Fn(Bool)>,
         ) {
-            dialogs::leave(self.ivars().id, frame, handler);
+            let asked = guarded(false, || {
+                dialogs::leave(self.ivars().id, frame, handler);
+                true
+            });
+            if !asked {
+                handler.call((Bool::NO,));
+            }
         }
     }
 
@@ -127,27 +134,10 @@ define_class!(
             action: &WKNavigationAction,
             handler: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
-            let request = unsafe { action.request() };
-            let Some(url) = request.URL().and_then(|url| links::parse(&url)) else {
-                return handler.call((WKNavigationActionPolicy::Cancel,));
-            };
-            if unsafe { action.shouldPerformDownload() } {
-                let host = links::frame_host(unsafe { action.sourceFrame() }.as_deref());
-                let handler = handler.copy();
-                return self.allow_download(&url, host, move |yes| {
-                    handler.call((if yes {
-                        WKNavigationActionPolicy::Download
-                    } else {
-                        WKNavigationActionPolicy::Cancel
-                    },));
-                });
+            let cancel = Some(WKNavigationActionPolicy::Cancel);
+            if let Some(policy) = guarded(cancel, || self.policy(webview, action, handler)) {
+                handler.call((policy,));
             }
-            let allowed = self.allows(action, &url) && !new_window::open_as_tab(self.ivars().id, webview, action, &url);
-            handler.call((if allowed {
-                WKNavigationActionPolicy::Allow
-            } else {
-                WKNavigationActionPolicy::Cancel
-            },));
         }
 
         #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
@@ -157,29 +147,11 @@ define_class!(
             response: &WKNavigationResponse,
             handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
-            let answer = unsafe { response.response() };
-            let attached = answer
-                .downcast_ref::<NSHTTPURLResponse>()
-                .is_some_and(is_attachment);
-            if unsafe { response.canShowMIMEType() } && !attached {
-                return handler.call((WKNavigationResponsePolicy::Allow,));
+            let cancel = Some(WKNavigationResponsePolicy::Cancel);
+            let policy = guarded(cancel, || self.response_policy(webview, response, handler));
+            if let Some(policy) = policy {
+                handler.call((policy,));
             }
-            let Some(url) = answer.URL().and_then(|url| links::parse(&url)) else {
-                return handler.call((WKNavigationResponsePolicy::Cancel,));
-            };
-            // A frame's file is named after where it comes from, not after the page around it.
-            let page = links::page(webview)
-                .filter(|_| unsafe { response.isForMainFrame() })
-                .filter(Url::has_host);
-            let host = page.as_ref().unwrap_or(&url).host_str().map(readable_host);
-            let handler = handler.copy();
-            self.allow_download(&url, host, move |yes| {
-                handler.call((if yes {
-                    WKNavigationResponsePolicy::Download
-                } else {
-                    WKNavigationResponsePolicy::Cancel
-                },));
-            });
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
@@ -191,8 +163,10 @@ define_class!(
                 let _: () =
                     unsafe { msg_send![&wry, webView: webview, didCommitNavigation: navigation] };
             }
-            notifier::left(self.ivars().id);
-            row::changed(self.ivars().id);
+            guarded((), || {
+                notifier::left(self.ivars().id);
+                row::changed(self.ivars().id);
+            });
         }
 
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
@@ -202,7 +176,7 @@ define_class!(
             _action: &WKNavigationAction,
             download: &WKDownload,
         ) {
-            self.follow(download);
+            guarded((), || self.follow(download));
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
@@ -212,18 +186,12 @@ define_class!(
             _response: &WKNavigationResponse,
             download: &WKDownload,
         ) {
-            self.follow(download);
+            guarded((), || self.follow(download));
         }
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn crashed(&self, webview: &WKWebView) {
-            questions::forget(self.ivars().id);
-            let before = self.ivars().crashed_at.replace(Some(Instant::now()));
-            if before.is_none_or(|at| at.elapsed() >= CRASHED_AGAIN) {
-                unsafe { webview.reload() };
-            } else if let Some(url) = links::page(webview).as_ref().and_then(links::native) {
-                failure::show_instead(webview, &url, failure::stopped_page);
-            }
+            guarded((), || self.recover(webview));
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -233,7 +201,7 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
-            failure::report(webview, error);
+            guarded((), || failure::report(webview, error));
         }
     }
 
@@ -246,7 +214,9 @@ define_class!(
             action: &WKNavigationAction,
             features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            new_window::open(self.ivars().id, webview, configuration, action, features)
+            guarded(None, || {
+                new_window::open(self.ivars().id, webview, configuration, action, features)
+            })
         }
 
         #[unsafe(method(webViewDidClose:))]
@@ -263,7 +233,13 @@ define_class!(
             frame: &WKFrameInfo,
             handler: &DynBlock<dyn Fn()>,
         ) {
-            dialogs::alert(self.ivars().id, frame, message, handler);
+            let asked = guarded(false, || {
+                dialogs::alert(self.ivars().id, frame, message, handler);
+                true
+            });
+            if !asked {
+                handler.call(());
+            }
         }
 
         #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
@@ -274,7 +250,13 @@ define_class!(
             frame: &WKFrameInfo,
             handler: &DynBlock<dyn Fn(Bool)>,
         ) {
-            dialogs::confirm(self.ivars().id, frame, message, handler);
+            let asked = guarded(false, || {
+                dialogs::confirm(self.ivars().id, frame, message, handler);
+                true
+            });
+            if !asked {
+                handler.call((Bool::NO,));
+            }
         }
 
         #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
@@ -286,7 +268,13 @@ define_class!(
             frame: &WKFrameInfo,
             handler: &DynBlock<dyn Fn(*mut NSString)>,
         ) {
-            dialogs::prompt(self.ivars().id, frame, message, text, handler);
+            let asked = guarded(false, || {
+                dialogs::prompt(self.ivars().id, frame, message, text, handler);
+                true
+            });
+            if !asked {
+                handler.call((std::ptr::null_mut(),));
+            }
         }
     }
 );
@@ -297,6 +285,81 @@ impl SiteDelegate {
             .into_iter()
             .filter_map(Weak::load)
             .find(|delegate| responds(delegate, selector))
+    }
+
+    /// Nothing if the answer comes later.
+    fn policy(
+        &self,
+        webview: &WKWebView,
+        action: &WKNavigationAction,
+        handler: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+    ) -> Option<WKNavigationActionPolicy> {
+        let request = unsafe { action.request() };
+        let Some(url) = request.URL().and_then(|url| links::parse(&url)) else {
+            return Some(WKNavigationActionPolicy::Cancel);
+        };
+        if unsafe { action.shouldPerformDownload() } {
+            let host = links::frame_host(unsafe { action.sourceFrame() }.as_deref());
+            let handler = handler.copy();
+            self.allow_download(&url, host, move |yes| {
+                handler.call((if yes {
+                    WKNavigationActionPolicy::Download
+                } else {
+                    WKNavigationActionPolicy::Cancel
+                },));
+            });
+            return None;
+        }
+        let allowed = self.allows(action, &url)
+            && !new_window::open_as_tab(self.ivars().id, webview, action, &url);
+        Some(if allowed {
+            WKNavigationActionPolicy::Allow
+        } else {
+            WKNavigationActionPolicy::Cancel
+        })
+    }
+
+    /// Nothing if the answer comes later.
+    fn response_policy(
+        &self,
+        webview: &WKWebView,
+        response: &WKNavigationResponse,
+        handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
+    ) -> Option<WKNavigationResponsePolicy> {
+        let answer = unsafe { response.response() };
+        let attached = answer
+            .downcast_ref::<NSHTTPURLResponse>()
+            .is_some_and(is_attachment);
+        if unsafe { response.canShowMIMEType() } && !attached {
+            return Some(WKNavigationResponsePolicy::Allow);
+        }
+        let Some(url) = answer.URL().and_then(|url| links::parse(&url)) else {
+            return Some(WKNavigationResponsePolicy::Cancel);
+        };
+        // A frame's file is named after where it comes from, not after the page around it.
+        let page = links::page(webview)
+            .filter(|_| unsafe { response.isForMainFrame() })
+            .filter(Url::has_host);
+        let host = page.as_ref().unwrap_or(&url).host_str().map(readable_host);
+        let handler = handler.copy();
+        self.allow_download(&url, host, move |yes| {
+            handler.call((if yes {
+                WKNavigationResponsePolicy::Download
+            } else {
+                WKNavigationResponsePolicy::Cancel
+            },));
+        });
+        None
+    }
+
+    fn recover(&self, webview: &WKWebView) {
+        questions::forget(self.ivars().id);
+        let before = self.ivars().crashed_at.replace(Some(Instant::now()));
+        if before.is_none_or(|at| at.elapsed() >= CRASHED_AGAIN) {
+            unsafe { webview.reload() };
+        } else if let Some(url) = links::page(webview).as_ref().and_then(links::native) {
+            failure::show_instead(webview, &url, failure::stopped_page);
+        }
     }
 
     fn allows(&self, action: &WKNavigationAction, url: &Url) -> bool {

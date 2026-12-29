@@ -3,7 +3,7 @@
 use std::{cell::RefCell, collections::HashMap, ptr::NonNull, rc::Rc, time::Instant};
 
 use block2::RcBlock;
-use objc2::{MainThreadMarker, Message as _, rc::Retained};
+use objc2::{MainThreadMarker, Message as _, msg_send, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{NSApplication, NSApplicationDidBecomeActiveNotification};
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSString, NSURL};
 use objc2_web_kit::{WKFrameInfo, WKScriptMessage};
@@ -242,7 +242,9 @@ fn open_settings() {
 
 /// Answers a message from a page. Who sent it comes from the web engine, never from the message.
 pub fn received(message: &WKScriptMessage) -> Reply {
-    let body = unsafe { message.body() }.downcast::<NSString>().ok();
+    // Nothing for undefined or a symbol, which the binding doesn't expect.
+    let body: Option<Retained<AnyObject>> = unsafe { msg_send![message, body] };
+    let body = body.and_then(|body| body.downcast::<NSString>().ok());
     let site = unsafe { message.webView() }.and_then(|view| site::id_of(&view));
     let said = body.and_then(|body| Message::read(&body));
     let (Some(site), Some(said)) = (site, said) else {

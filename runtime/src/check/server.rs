@@ -84,6 +84,7 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
         "/shop" => include_str!("../../tests/fixtures/shop.html"),
         "/words" => include_str!("../../tests/fixtures/words.html"),
         "/unsaved" => include_str!("../../tests/fixtures/unsaved.html"),
+        "/junk.js" => include_str!("../../tests/fixtures/junk.js"),
         "/notify" => include_str!("../../tests/fixtures/notify.html"),
         "/notify-frame" => include_str!("../../tests/fixtures/notify-frame.html"),
         "/file" => return file(stream, query),
@@ -93,6 +94,11 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
         }
         _ => "",
     };
+    let kind = if path.ends_with(".js") {
+        "text/javascript"
+    } else {
+        "text/html"
+    };
     let page = page.replace("{headers}", &serde_json::to_string(&headers).unwrap());
     let policy = if path.starts_with("/notify") {
         STRICT
@@ -101,7 +107,7 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
     };
     write!(
         stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\n{policy}\
+        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\n{policy}\
          Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
         page.len()
     )
