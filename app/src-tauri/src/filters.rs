@@ -56,6 +56,29 @@ impl Refresh {
         self.filters.folder.join(STAGING)
     }
 
+    fn start(self, sources: Vec<Source>, limits: Limits, mtm: MainThreadMarker) {
+        if let Err(e) = discard(&self.staging()) {
+            return self.end(not_saved(e));
+        }
+        if let Err(e) = self.filters.note_try(self.now) {
+            return self.end(not_saved(e));
+        }
+        let before = self.filters.current().map(|current| current.lists);
+        let now = self.now;
+        let refresh = MainThreadBound::new(self, mtm);
+        thread::spawn(move || {
+            let parts = download(&sources, &limits, &before.unwrap_or_default(), now);
+            DispatchQueue::main().exec_async(move || {
+                let mtm = MainThreadMarker::new().expect("this is the main queue");
+                let refresh = refresh.into_inner(mtm);
+                match parts {
+                    Ok(parts) => refresh.install(parts),
+                    Err(e) => refresh.end(Outcome::Failed(e.into())),
+                }
+            });
+        });
+    }
+
     // A part's name changes with its content. So one that opens is left alone, as an app may be
     // using it.
     fn install(self, parts: Vec<Part>) {
@@ -173,10 +196,6 @@ pub fn update_within(
         Ok(None) => return then(Outcome::Busy),
         Err(e) => return then(not_saved(e)),
     };
-    // Someone else may have refreshed while this one was getting here.
-    if !filters.is_due(now) {
-        return then(Outcome::Current);
-    }
     let refresh = Refresh {
         filters: Filters {
             folder: filters.folder.clone(),
@@ -185,26 +204,27 @@ pub fn update_within(
         turn,
         then: Box::new(then),
     };
-    if let Err(e) = discard(&refresh.staging()) {
-        return refresh.end(not_saved(e));
-    }
-    if let Err(e) = filters.note_try(now) {
-        return refresh.end(not_saved(e));
-    }
-    let before = filters.current().map(|current| current.lists);
     let (sources, limits) = (sources.to_vec(), *limits);
-    let refresh = MainThreadBound::new(refresh, mtm);
-    thread::spawn(move || {
-        let parts = download(&sources, &limits, &before.unwrap_or_default(), now);
-        DispatchQueue::main().exec_async(move || {
-            let mtm = MainThreadMarker::new().expect("this is the main queue");
-            let refresh = refresh.into_inner(mtm);
-            match parts {
-                Ok(parts) => refresh.install(parts),
-                Err(e) => refresh.end(Outcome::Failed(e.into())),
+    // Asked with the lock held, as someone else may have refreshed while this one got here.
+    if filters.is_due(now) {
+        return refresh.start(sources, limits, mtm);
+    }
+    // Not due, but an app may have found a part that no longer opens.
+    let Some(current) = filters.current().filter(|_| !filters.tried_lately(now)) else {
+        return refresh.end(Outcome::Current);
+    };
+    not_open(
+        filters.compiled(),
+        current.lists.into_iter(),
+        Vec::new(),
+        move |damaged| {
+            if damaged.is_empty() {
+                refresh.end(Outcome::Current);
+            } else {
+                refresh.start(sources, limits, mtm);
             }
-        });
-    });
+        },
+    );
 }
 
 fn download(
@@ -284,10 +304,6 @@ fn now() -> u64 {
     since.map_or(0, |since| since.as_secs())
 }
 
-fn is_wanted(filters: &Filters, paths: &Paths) -> bool {
-    filters.is_due(now()) && wants_filters(paths)
-}
-
 // None for test folders without test lists, which must not reach the real ones.
 fn lists() -> Option<Vec<Source>> {
     #[cfg(debug_assertions)]
@@ -333,7 +349,7 @@ pub fn run_if_asked(paths: &Paths) {
         return;
     }
     let filters = Filters::new(paths);
-    if !is_wanted(&filters, paths) {
+    if !wants_filters(paths) {
         exit(0);
     }
     let Some(sources) = lists() else {
@@ -373,7 +389,7 @@ pub fn check_soon<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Refreshes the lists when they are due: now, every hour and whenever it is woken.
+/// Refreshes the lists when they need it, looking now, every hour and whenever it is woken.
 pub fn keep_fresh<R: Runtime>(app: AppHandle<R>, paths: Paths) {
     let woken = wakes(&app);
     let Some(sources) = lists() else {
@@ -382,7 +398,7 @@ pub fn keep_fresh<R: Runtime>(app: AppHandle<R>, paths: Paths) {
     let filters = Filters::new(&paths);
     thread::spawn(move || {
         every(PAUSE, &woken, || {
-            if !is_wanted(&filters, &paths) {
+            if !wants_filters(&paths) {
                 return;
             }
             let folder = filters.folder.clone();

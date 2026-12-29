@@ -250,6 +250,28 @@ fn a_damaged_file_is_compiled_again() {
     assert_eq!(data.compiled()[1], whole);
 }
 
+// An app that can't open a part starts a refresh well before the week is over.
+fn a_part_that_no_longer_opens_is_made_again_within_the_week() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let later = NOW + 2 * 60 * 60;
+    assert_eq!(data.refresh(&server, later), Outcome::Current);
+    assert_eq!(server.asked(), 2);
+    assert_eq!(data.filters.tried(), Some(NOW));
+
+    let compiled = data.filters.compiled();
+    let files = data.files("compiled");
+    fs::write(compiled.join(&files[0]), "no rules").unwrap();
+    assert_eq!(data.refresh(&server, NOW + 60), Outcome::Current);
+    assert_eq!(server.asked(), 2);
+    assert_eq!(data.refresh(&server, later), Outcome::Updated);
+    assert!(data.lists().iter().all(|id| data.opens(id)));
+
+    fs::remove_file(compiled.join(&files[1])).unwrap();
+    assert_eq!(data.refresh(&server, later + 2 * 60 * 60), Outcome::Updated);
+    assert!(data.lists().iter().all(|id| data.opens(id)));
+}
+
 fn new_versions_replace_the_old_ones() {
     let (server, data) = (Server::with_lists(), Data::new());
     data.refresh(&server, NOW);
@@ -504,6 +526,18 @@ fn the_program_refreshes_without_a_window() {
     assert_eq!(server.asked(), 2);
 }
 
+fn the_program_makes_a_damaged_part_again() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    an_app(&data);
+    assert_eq!(program(&data, &server, |_| {}).code(), Some(0));
+    data.filters.note_try(now() - 2 * 60 * 60).unwrap();
+    let file = data.filters.compiled().join(&data.files("compiled")[0]);
+    fs::write(file, "no rules").unwrap();
+    assert_eq!(program(&data, &server, |_| {}).code(), Some(0));
+    assert_eq!(server.asked(), 4);
+    assert!(data.lists().iter().all(|id| data.opens(id)));
+}
+
 fn the_program_leaves_at_once_when_no_app_blocks() {
     let (server, data) = (Server::with_lists(), Data::new());
     assert_eq!(program(&data, &server, |_| {}).code(), Some(0));
@@ -547,7 +581,7 @@ fn the_program_says_when_it_failed() {
 
 // WebKit answers on the main thread, which the usual test runner doesn't give a test.
 fn main() {
-    let tests: [(&str, fn()); 18] = [
+    let tests: [(&str, fn()); 20] = [
         (
             "a first run compiles every part",
             a_first_run_compiles_every_part,
@@ -559,6 +593,10 @@ fn main() {
         (
             "a damaged file is compiled again",
             a_damaged_file_is_compiled_again,
+        ),
+        (
+            "a part that no longer opens is made again",
+            a_part_that_no_longer_opens_is_made_again_within_the_week,
         ),
         (
             "new versions replace the old ones",
@@ -597,6 +635,10 @@ fn main() {
         (
             "the program refreshes without a window",
             the_program_refreshes_without_a_window,
+        ),
+        (
+            "the program makes a damaged part again",
+            the_program_makes_a_damaged_part_again,
         ),
         (
             "the program leaves at once when no app blocks",

@@ -66,16 +66,32 @@ impl Filters {
     }
 
     pub fn is_due(&self, now: u64) -> bool {
-        let current = self.current();
+        let current = self.current().filter(|current| self.has_files(current));
         let wait = if current.is_some() {
             RETRY
         } else {
             RETRY_WITHOUT_LISTS
         };
-        // A time in the future, left by a wrong clock, holds nothing back.
-        let within = |then: u64, span| now.checked_sub(then).is_some_and(|age| age < span);
-        !self.tried().is_some_and(|tried| within(tried, wait))
-            && !current.is_some_and(|current| within(current.checked, WEEK))
+        !self.tried().is_some_and(|tried| within(now, tried, wait))
+            && !current.is_some_and(|current| within(now, current.checked, WEEK))
+    }
+
+    /// Whether the last try is too recent for another one, even with no usable lists.
+    pub fn tried_lately(&self, now: u64) -> bool {
+        self.tried()
+            .is_some_and(|tried| within(now, tried, RETRY_WITHOUT_LISTS))
+    }
+
+    fn has_files(&self, current: &Current) -> bool {
+        // WebKit's file names end in the part's name.
+        let names: Vec<_> = fs::read_dir(self.compiled())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|file| file.file_name().to_string_lossy().into_owned())
+            .collect();
+        let there = |id: &String| names.iter().any(|name| name.ends_with(id.as_str()));
+        current.lists.iter().all(there)
     }
 
     /// None while someone else is refreshing. The turn lasts until the file is closed.
@@ -100,6 +116,11 @@ impl Filters {
     fn tried_file(&self) -> PathBuf {
         self.folder.join("tried")
     }
+}
+
+// A time in the future, left by a wrong clock, holds nothing back.
+fn within(now: u64, then: u64, span: u64) -> bool {
+    now.checked_sub(then).is_some_and(|age| age < span)
 }
 
 pub fn wants_filters(paths: &Paths) -> bool {

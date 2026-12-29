@@ -28,6 +28,15 @@ fn checked(checked: u64) -> Current {
     }
 }
 
+// The lists, with the files their names promise.
+fn keep(filters: &Filters, current: &Current) {
+    filters.save(current).unwrap();
+    fs::create_dir_all(filters.compiled()).unwrap();
+    for id in &current.lists {
+        fs::write(filters.compiled().join(format!("ContentRuleList-{id}")), "").unwrap();
+    }
+}
+
 fn write(filters: &Filters, json: &str) {
     fs::create_dir_all(&filters.folder).unwrap();
     fs::write(filters.folder.join("current.json"), json).unwrap();
@@ -123,13 +132,26 @@ fn lists_are_due_after_a_week_and_not_tried_too_often() {
     for (age, since, due) in cases {
         let (_dir, _paths, filters) = setup();
         if let Some(age) = age {
-            filters.save(&checked(NOW - age)).unwrap();
+            keep(&filters, &checked(NOW - age));
         }
         if let Some(since) = since {
             filters.note_try(NOW - since).unwrap();
         }
         assert_eq!(filters.is_due(NOW), due, "{age:?} {since:?}");
     }
+}
+
+#[test]
+fn lists_with_a_missing_file_count_as_none() {
+    let (_dir, _paths, filters) = setup();
+    keep(&filters, &checked(NOW));
+    filters.note_try(NOW).unwrap();
+    assert!(!filters.is_due(NOW + 61 * MINUTE));
+    fs::remove_file(filters.compiled().join("ContentRuleList-easyprivacy-12")).unwrap();
+    assert!(!filters.is_due(NOW + 59 * MINUTE));
+    assert!(filters.is_due(NOW + 61 * MINUTE));
+    fs::remove_dir_all(filters.compiled()).unwrap();
+    assert!(filters.is_due(NOW + 61 * MINUTE));
 }
 
 #[test]
