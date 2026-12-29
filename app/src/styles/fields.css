@@ -52,7 +52,7 @@
   margin-top: 0.25rem;
 }
 
-.switch-row {
+.switch-line {
   position: relative;
   min-height: 1.375rem;
   padding-right: 4rem;
@@ -64,7 +64,7 @@
   padding-block: 0.25rem;
 }
 
-.switch-row p {
+.switch-line p {
   color: var(--sub);
   font-size: var(--small);
   line-height: var(--small-leading);
@@ -109,6 +109,11 @@
 }
 
 .switch:disabled {
-  background: var(--sub);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--sub);
   opacity: var(--faded);
+}
+
+.switch:disabled::before {
+  background: var(--sub);
 }

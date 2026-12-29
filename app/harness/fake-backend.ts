@@ -91,10 +91,10 @@ function siteIcon(look: string): string {
 const designs = new Map<string, Draft["iconDesign"]>();
 const cleared = new Set<string>();
 
-function saved(app: App, { name, url, icon, iconDesign, token, ...switches }: Draft): App {
+function saved(app: App, { name, url, icon, iconDesign, token, blocking, ...switches }: Draft): App {
   const picture = typeof icon === "object" && "png" in icon ? `data:image/png;base64,${icon.png.at(-2)}` : app.icon;
   if (icon !== "keep") designs.set(app.id, iconDesign);
-  return { ...app, ...switches, name, url: url.includes("://") ? url : `https://${url}/`, icon: picture };
+  return { ...app, ...switches, blocking: blocking ?? app.blocking, name, url: url.includes("://") ? url : `https://${url}/`, icon: picture };
 }
 
 type Args = { id: string; url: string; draft: Draft; picture: string };

@@ -36,8 +36,10 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
   const wanted = { ...before, ...edits };
   const { address, toolbar, tabs, blocking } = wanted;
   const supports = supportsAt(address);
+  const isSameSite = readAddress(address)?.hostname === readAddress(app?.url ?? "")?.hostname;
   /** A feature that is already on can always be turned off. */
-  const works = (feature: Feature) => Boolean(supports[feature] || app?.detected[feature] || app?.[feature]);
+  const works = (feature: Feature) =>
+    Boolean(supports[feature] || app?.[feature] || (isSameSite && app?.detected[feature]));
   const notifications = works("notifications") && wanted.notifications;
   const unreadCount = works("unreadCount") && wanted.unreadCount;
   const host = hostOf(address);
@@ -83,7 +85,15 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
     /** A new name or icon, which an app can only get while it is closed. */
     changesLooks,
     hasChanges: changesLooks || changesRest || touchesNew,
-    edit: (more: Edits) => setEdits((all) => ({ ...all, ...more })),
+    edit: (more: Edits) =>
+      setEdits((all) => {
+        const next = { ...all, ...more };
+        // What is as stored again follows the app from here on.
+        for (const key of Object.keys(more) as (keyof typeof before)[]) {
+          if (next[key] === before[key]) delete next[key];
+        }
+        return next;
+      }),
     pickIcon: setPicked,
     /** Asks a new site for its name and icon, unless both are known. */
     lookUp(at: string) {
@@ -97,6 +107,7 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
         url: address,
         ...(await toDraft(icon, iconSet)),
         ...switches,
+        blocking: blocking === before.blocking ? null : blocking,
       };
     },
   };

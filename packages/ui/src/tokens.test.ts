@@ -109,3 +109,10 @@ test.each([
   const asked = [...all.matchAll(/var\((--[\w-]+)\s*[),]/g)].map(([, name]) => name!);
   expect(asked.filter((name) => !defined.has(name) && !setByScripts.includes(name))).toEqual([]);
 });
+
+test.each(Object.entries(themes))("%s: a hollow switch is seen, and told from one that is off", (_, colors) => {
+  const [bg, edge, sub] = [colors.bg!, colors.edge!, colors.sub!].map(toRgb);
+  const hollow = fade(sub!, bg!, faded);
+  expect(apca(hollow, bg!)).toBeGreaterThanOrEqual(uses.disabled.lc);
+  expect(apca(edge!, bg!)).toBeGreaterThanOrEqual(uses.shape.lc);
+});

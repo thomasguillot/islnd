@@ -184,7 +184,7 @@ describe("making the app", () => {
       tabs: false,
       notifications: false,
       unreadCount: false,
-      blocking: true,
+      blocking: null,
     });
     expect(token).toMatch(/^\w{16,}$/);
     expect(icon).toEqual({ set: "default", png: ["aWNvbg=="] });
@@ -375,7 +375,13 @@ describe("notifications and the unread count of a new app", () => {
     ]);
     await user.click(toggle("Notifications"));
     await user.click(toggle("Unread count"));
-    expect(await make(user)).toMatchObject({ notifications: true, unreadCount: true, blocking: true });
+    expect(await make(user)).toMatchObject({ notifications: true, unreadCount: true, blocking: null });
+  });
+
+  test("can be made without blocking", async () => {
+    const { user } = await startWith("mail.google.com");
+    await user.click(toggle("Block ads and trackers"));
+    expect(await make(user)).toMatchObject({ blocking: false });
   });
 
   test("go by the site of the address, also further in", async () => {

@@ -490,5 +490,7 @@ fn apply(draft: &Draft, record: &mut AppRecord, state: &SessionState) {
     record.tabs = draft.tabs;
     record.notifications = draft.notifications;
     record.unread_count = draft.unread_count;
-    set_blocking(record, state, draft.blocking);
+    if let Some(on) = draft.blocking {
+        set_blocking(record, state, on);
+    }
 }

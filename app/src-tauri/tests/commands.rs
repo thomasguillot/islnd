@@ -1344,10 +1344,38 @@ fn an_app_blocks_until_it_is_turned_off_in_the_app() {
     assert_eq!(changed["blocking"], false);
     assert_eq!(f.asked(&id), 0);
 
+    let change = with(change, "blocking", Value::Null);
+    let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
+    assert_eq!(changed["blocking"], false);
+    assert_eq!(f.asked(&id), 0);
+
     let change = with(change, "blocking", true.into());
     let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
     assert_eq!(changed["blocking"], true);
     assert_eq!(f.asked(&id), 1);
+}
+
+#[test]
+fn a_save_that_leaves_blocking_alone_keeps_what_the_record_says() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.state(
+        &id,
+        SessionState {
+            blocking_refused: Some(0),
+            ..SessionState::default()
+        },
+    );
+    let change = with(draft("t", "Mail"), "icon", json!("keep"));
+    let change = with(change, "blocking", Value::Null);
+
+    f.ok("change_app", json!({ "id": id, "draft": change }));
+
+    let record: Value = serde_json::from_slice(&fs::read(f.record(&id)).unwrap()).unwrap();
+    assert_eq!(record["blocking"], true);
+    assert_eq!(record["blocking_asked"], 0);
+    let new = with(draft("o", "Other"), "blocking", Value::Null);
+    assert_eq!(f.ok("make_app", json!({ "draft": new }))["blocking"], true);
 }
 
 #[test]

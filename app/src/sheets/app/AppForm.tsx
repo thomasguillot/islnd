@@ -141,6 +141,11 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
           {app && <AppFacts app={app} about={draft.about} isBusy={isBusy} onClear={onClear} />}
         </div>
       </div>
+      {app && (
+        <p className="for-screen-readers" role="status">
+          {isRefused && t("switches.notificationsRefused")}
+        </p>
+      )}
       {at("form") && <FailureText failure={failure!} />}
       <div className="actions">
         {app && (

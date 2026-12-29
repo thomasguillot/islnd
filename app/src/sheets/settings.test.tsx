@@ -197,6 +197,36 @@ describe("blocking, notifications and the unread count", () => {
     expect(await save(user)).toMatchObject({ blocking: false, notifications: false, unreadCount: false });
   });
 
+  const readAgain = () => act(async () => void window.dispatchEvent(new Event("focus")));
+  const changed = (app: Partial<App>) => (library.apps = [{ ...library.apps[0]!, ...app }]);
+
+  test("blocking that was turned off in the app can be turned on again", async () => {
+    const { user } = await start({ blocking: false });
+    await user.click(toggle("Block ads and trackers"));
+    expect(await save(user)).toMatchObject({ blocking: true });
+  });
+
+  test("blocking that was taken back isn't sent, and follows the app", async () => {
+    const { user } = await start();
+    await user.click(toggle("Block ads and trackers"));
+    await user.click(toggle("Block ads and trackers"));
+    changed({ blocking: false });
+    await readAgain();
+    await waitFor(() => expect(toggle("Block ads and trackers").checked).toBe(false));
+    await user.click(toggle("Tabs"));
+    expect((await save(user)).blocking).toBeNull();
+  });
+
+  test("blocking nobody touched isn't sent while the list is still being read", async () => {
+    const { user } = await start();
+    backend.listApps.mockReturnValueOnce(new Promise(() => undefined));
+    await readAgain();
+    await user.click(toggle("Tabs"));
+    await user.click(button("Save"));
+    await waitFor(() => expect(backend.changeApp).toHaveBeenCalledOnce());
+    expect(backend.changeApp.mock.calls[0]![1].blocking).toBeNull();
+  });
+
   test("can't be turned on before the app was seen to have the feature", async () => {
     await start({ url: plain });
     for (const name of ["Notifications", "Unread count"]) {
@@ -210,6 +240,28 @@ describe("blocking, notifications and the unread count", () => {
     expect(state("Unread count")).toEqual([true, false]);
     await user.click(toggle("Notifications"));
     expect(await save(user)).toMatchObject({ notifications: true, unreadCount: false });
+  });
+
+  test("counts what was detected only for the site it was detected on", async () => {
+    const { user } = await start({ url: plain, detected: { notifications: true, unreadCount: true } });
+    const both = () => [toggle("Notifications").disabled, toggle("Unread count").disabled];
+    await user.type(field("Address"), "/inbox");
+    expect(both()).toEqual([false, false]);
+    await user.clear(field("Address"));
+    await user.type(field("Address"), "example.org");
+    expect(both()).toEqual([true, true]);
+    await user.clear(field("Address"));
+    await user.type(field("Address"), "example.com");
+    expect(both()).toEqual([false, false]);
+  });
+
+  test("keep the switch beside its words, apart from what stands below them", async () => {
+    await start({ notifications: true, notificationsRefused: true });
+    const line = toggle("Notifications").parentElement!;
+    expect(line.querySelector("label")).toBeTruthy();
+    expect(line.querySelector("p")).toBeTruthy();
+    expect(line.querySelector("button")).toBeNull();
+    expect(line.parentElement!.querySelector("button")).toBeTruthy();
   });
 
   test("can always be turned off, and on again", async () => {
@@ -243,6 +295,28 @@ describe("blocking, notifications and the unread count", () => {
       const { user } = await start(refused);
       await user.click(settingsButton()!);
       expect((await sheet().findByRole("alert")).textContent).toContain("Something went wrong.");
+    });
+
+    test("is announced when it turns out, also by turning notifications on", async () => {
+      const { user } = await start({ notifications: true });
+      const announced = () => sheet().getByRole("status").textContent;
+      expect(announced()).toBe("");
+      library.apps = [{ ...library.apps[0]!, notificationsRefused: true }];
+      await act(async () => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(announced()).toBe("macOS is blocking these."));
+      await user.click(toggle("Notifications"));
+      expect(announced()).toBe("");
+      await user.click(toggle("Notifications"));
+      expect(announced()).toBe("macOS is blocking these.");
+    });
+
+    test("leaves focus on the switch when the button goes from under it", async () => {
+      await start(refused);
+      settingsButton()!.focus();
+      library.apps = [{ ...library.apps[0]!, notificationsRefused: false }];
+      await act(async () => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(settingsButton()).toBeNull());
+      expect(document.activeElement).toBe(toggle("Notifications"));
     });
 
     test("says nothing while notifications are off", async () => {

@@ -74,7 +74,8 @@ export interface Draft {
   tabs: boolean;
   notifications: boolean;
   unreadCount: boolean;
-  blocking: boolean;
+  /** Null unless the person changed it, as the app itself can turn it off. */
+  blocking: boolean | null;
   /** How a drawn icon was made, to draw it again later. 4 KB at most. */
   iconDesign: Record<string, unknown> | null;
 }

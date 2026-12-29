@@ -39,7 +39,7 @@ test("draws icons made for another macOS again, one after the other, and keeps t
     name: "Old",
     url: "https://example.com/",
     tabs: false,
-    blocking: false,
+    blocking: null,
     icon: { set: "default" },
     iconDesign: { kind: "symbol", name: "bell", color: "teal", set: "default" },
   });

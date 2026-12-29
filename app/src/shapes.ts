@@ -126,7 +126,7 @@ export const shapes = {
       "tabs": true,
       "notifications": false,
       "unreadCount": false,
-      "blocking": true,
+      "blocking": null,
       "iconDesign": null
     },
     {

@@ -13,7 +13,8 @@ pub struct Draft {
     pub tabs: bool,
     pub notifications: bool,
     pub unread_count: bool,
-    pub blocking: bool,
+    /// None leaves it as it is, as the app itself can turn it off.
+    pub blocking: Option<bool>,
     #[serde(default)]
     pub icon_design: Option<Value>,
 }
