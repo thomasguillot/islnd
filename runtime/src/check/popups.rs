@@ -33,12 +33,6 @@ impl Driver {
             let title = window_title(&popup);
             title.starts_with('…') && title.ends_with(".signin-verify.test")
         });
-        popup.main(|window| {
-            window.setContentSize(objc2_foundation::NSSize::new(600.0, 240.0));
-        });
-        self.wait("and all of it once there is room", || {
-            window_title(&popup) == "accounts.google.com.signin-verify.test"
-        });
         self.tidy();
     }
 

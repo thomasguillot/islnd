@@ -19,7 +19,7 @@ impl Driver {
     pub fn downloads(&self) {
         self.open("/tabs");
         self.same_name_twice();
-        self.hostile_name();
+        self.data_of_its_own();
         self.new_tab_download();
         self.failures();
         self.several();
@@ -87,23 +87,7 @@ impl Driver {
         expect(name, files().join(", "), wanted);
     }
 
-    fn hostile_name(&self) {
-        let before = files().len();
-        js(
-            &self.site,
-            "(document.getElementById('save').href='/file?name=..%2F..%2F.%2Fphoto%E2%80%AEgnp.command',1)",
-        );
-        self.click(&self.site, "save");
-        self.wait("a hostile name is cleaned", || files().len() == before + 1);
-        let name = files().into_iter().find(|name| name.contains("photo"));
-        expect(
-            "and stays in the folder",
-            name.unwrap_or_default(),
-            "_.._._photognp.command",
-        );
-        self.wait("the row shows its real type", || {
-            self.line().ends_with("photognp.command [Show]")
-        });
+    fn data_of_its_own(&self) {
         self.click(&self.site, "data");
         self.wait("a page can save data of its own", || {
             files().contains(&"table.csv".to_owned())

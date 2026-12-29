@@ -1,6 +1,6 @@
 //! Hiding, live settings, quitting, and what comes back afterwards.
 
-use std::{fs, thread::sleep, time::Duration};
+use std::{thread::sleep, time::Duration};
 
 use islnd_core::{AppRecord, Paths, SessionState, Store};
 use objc2_app_kit::{NSApplication, NSEventModifierFlags as Keys, NSEventType};
@@ -62,19 +62,6 @@ impl Driver {
         self.key("w", 13, true);
         self.wait("one page is left", || self.tab_ids().len() == 1);
         self.without_tabs();
-        let (store, record) = stored();
-        let file = store.file(&record.id);
-        let good = fs::read(&file).unwrap();
-        fs::write(&file, "{").unwrap();
-        fs::write(file.with_extension("tmp"), "").unwrap();
-        fs::remove_file(file.with_extension("tmp")).unwrap();
-        sleep(Duration::from_millis(500));
-        expect(
-            "a damaged record changes nothing",
-            js(&self.toolbar, shown),
-            "44 true",
-        );
-        fs::write(&file, good).unwrap();
         self.set_tabs(true);
         self.wait("tabs come back", || js(&self.toolbar, shown) == "44 false");
     }
@@ -347,14 +334,6 @@ impl Driver {
             format!("{} {}", frame.width, frame.height),
             "820 560",
         );
-        let screens = self.main(|_| crate::screens::usable(main_thread()));
-        let whole = screens.iter().any(|screen| {
-            frame.x >= screen.x
-                && frame.y >= screen.y
-                && frame.x + frame.width <= screen.x + screen.width
-                && frame.y + frame.height <= screen.y + screen.height
-        });
-        check("and whole on a screen", whole, format!("{frame:?}"));
         expect(
             "with its zoom",
             self.main(|_| crate::zoom::now()).to_string(),

@@ -255,10 +255,6 @@ impl Driver {
         receive.recv_timeout(Duration::from_secs(10)).unwrap()
     }
 
-    pub fn is_in_front(&self) -> bool {
-        self.main(|_| NSApplication::sharedApplication(main_thread()).isActive())
-    }
-
     pub fn sheet(&self) -> String {
         self.main(|window| {
             let mut texts = Vec::new();

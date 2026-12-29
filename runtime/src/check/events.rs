@@ -134,13 +134,15 @@ impl Driver {
     }
 
     fn send_key(&self, text: &str, code: u16, flags: NSEventModifierFlags) {
-        if !self.is_in_front() {
-            super::log("NOTE someone uses another app, so keys may go nowhere");
-        }
         let text = text.to_owned();
         self.main(move |window| {
             let sheet = window.attachedSheet();
             let window = sheet.as_deref().unwrap_or(window);
+            // While the person uses another app, a sheet leaves Return to nobody.
+            let away = !window.isKeyWindow();
+            if let Some(button) = window.defaultButtonCell().filter(|_| away && text == "\r") {
+                return unsafe { button.performClick(None) };
+            }
             for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
                 let event = key_event(window, kind, &text, code, flags);
                 // Through the queue, because a text field looks at the event being handled.

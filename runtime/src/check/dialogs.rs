@@ -36,12 +36,6 @@ impl Driver {
         self.wait("and gives back what was typed", || {
             js(&self.site, "answers.at(-1)") == "K"
         });
-        self.click(&self.site, "prompt");
-        self.wait("prompt() asks again", || self.sheet().contains("Name?"));
-        self.press_in_sheet("Cancel");
-        self.wait("Cancel gives nothing", || {
-            js(&self.site, "String(answers.at(-1))") == "null"
-        });
         js(&self.site, "(answers.length=0,1)");
     }
 

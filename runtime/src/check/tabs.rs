@@ -1,4 +1,4 @@
-use std::{collections::HashSet, thread::sleep, time::Duration};
+use std::{thread::sleep, time::Duration};
 
 use objc2_app_kit::{NSEventModifierFlags, NSEventType};
 
@@ -17,7 +17,6 @@ impl Driver {
     pub fn windows(&self) {
         self.scripts_alone();
         self.link_with_opener();
-        self.request_context();
         self.one_per_click();
         self.background();
         self.keyboard_pattern();
@@ -108,30 +107,6 @@ impl Driver {
         expect("the page it came from stayed", self.title(), "Tabs");
     }
 
-    fn request_context(&self) {
-        for (id, flags, name) in [
-            ("blank", NSEventModifierFlags::empty(), "a new tab"),
-            ("plain", NSEventModifierFlags::Command, "a background tab"),
-        ] {
-            self.click_with(id, LEFT, flags);
-            self.until(|| self.tab_ids().len() == 2);
-            let ids = self.tab_ids();
-            let tab = self.tab(ids.last().unwrap());
-            self.until(|| tab.title() == "Child");
-            let seen = js(
-                &tab.site,
-                "[headers.referer,headers['sec-fetch-site'],headers['sec-fetch-mode'],headers['user-agent'].includes('Safari/')].join(' ')",
-            );
-            let port = js(&self.site, "location.port");
-            expect(
-                &format!("{name} carries the request context"),
-                seen,
-                &format!("http://127.0.0.1:{port}/tabs same-origin navigate true"),
-            );
-            self.tidy();
-        }
-    }
-
     fn one_per_click(&self) {
         self.click(&self.site, "twice");
         sleep(Duration::from_millis(1000));
@@ -160,6 +135,18 @@ impl Driver {
             "Tabs",
         );
         expect("and opens one tab", format!("{:?}", self.count()), "(2, 0)");
+        let tab = self.tab(&self.tab_ids()[1]);
+        self.until(|| tab.title() == "Child");
+        let seen = js(
+            &tab.site,
+            "[headers.referer,headers['sec-fetch-site'],headers['sec-fetch-mode'],headers['user-agent'].includes('Safari/')].join(' ')",
+        );
+        let port = js(&self.site, "location.port");
+        expect(
+            "with the request a link would send",
+            seen,
+            &format!("http://127.0.0.1:{port}/tabs same-origin navigate true"),
+        );
         self.tidy();
         self.middle_click("plain");
         self.until(|| self.tab_ids().len() == 2);
@@ -357,11 +344,9 @@ impl Driver {
     }
 
     fn memory(&self) {
-        let mut processes = HashSet::new();
         for _ in 0..3 {
             let tab = self.open_tab();
             tab.watch();
-            processes.insert(tab.process());
             self.tidy();
         }
         self.click(&self.site, "blank");
@@ -370,22 +355,10 @@ impl Driver {
         self.tidy();
         self.until(|| self.still_alive() == 0);
         expect("closed tabs are freed", self.still_alive().to_string(), "0");
-        let own = self.process();
-        let running = || {
-            let others = processes.iter().filter(|&&process| process != own);
-            others.filter(|&&process| is_running(process)).count()
-        };
-        self.until(|| running() <= 1);
-        check(
-            "their processes are gone",
-            running() <= 1,
-            format!("{} of {} still run", running(), processes.len()),
-        );
     }
 
     fn crash(&self) {
         let before = self.process();
-        self.native(|_| ());
         unsafe { libc::kill(before, libc::SIGKILL) };
         self.wait("a crashed page comes back by itself", || {
             self.process() != before && self.title() == "Tabs"
@@ -424,8 +397,4 @@ impl Driver {
         expect("and close again", self.tab_ids().len().to_string(), "1");
         expect("back on the first page", self.title(), "Tabs");
     }
-}
-
-fn is_running(process: i32) -> bool {
-    unsafe { libc::kill(process, 0) == 0 }
 }

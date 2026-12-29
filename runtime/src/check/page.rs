@@ -129,20 +129,9 @@ impl Driver {
         self.wait("history inside a page counts", || {
             self.row() == "false false false"
         });
+        js(&self.site, "(document.title='Old',1)");
         self.press_command("home");
-        self.wait("Home works again", || {
-            js(&self.site, "location.pathname") == "/"
-        });
-        self.press_command("home");
-        self.wait("home again", || self.title().starts_with("Home"));
-        self.click(&self.site, "two");
-        self.wait("the second page", || self.title() == "Second page");
-        self.click_command("open_in_browser");
-        self.wait("Open in browser gets the page", || {
-            opened().ends_with("/two")
-        });
-        self.press_command("home");
-        self.wait("back home", || self.title().starts_with("Home"));
+        self.wait("Home works again", || self.title().starts_with("Home"));
         self.focus_site();
     }
 

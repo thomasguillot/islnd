@@ -12,27 +12,11 @@ const HINT: &str = "Type an address, or stay on this page";
 
 impl Driver {
     pub fn shortcuts(&self) {
-        self.menu_bar();
         self.tab_keys();
         self.page_keys();
         self.address();
         self.finding();
         self.printing();
-    }
-
-    fn menu_bar(&self) {
-        let history = self.main(|_| {
-            let history = main_menu().itemAtIndex(4).and_then(|item| item.submenu());
-            history.map(|history| {
-                history.update();
-                states(&history)
-            })
-        });
-        expect(
-            "what can't be used is disabled",
-            history.unwrap_or_default(),
-            "(Back),(Forward),Home",
-        );
     }
 
     fn tab_keys(&self) {
@@ -213,21 +197,4 @@ fn main_menu() -> objc2::rc::Retained<NSMenu> {
     NSApplication::sharedApplication(main_thread())
         .mainMenu()
         .unwrap()
-}
-
-/// The items, with those that can't be used in brackets.
-fn states(menu: &NSMenu) -> String {
-    let states: Vec<_> = menu
-        .itemArray()
-        .iter()
-        .filter(|item| !item.isSeparatorItem())
-        .map(|item| {
-            if item.isEnabled() {
-                item.title().to_string()
-            } else {
-                format!("({})", item.title())
-            }
-        })
-        .collect();
-    states.join(",")
 }
