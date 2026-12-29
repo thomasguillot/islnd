@@ -3,6 +3,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 sources="$root/packages/ui/icons"
+librsvg=2.63.4 # made the committed icons
 
 need() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -13,6 +14,11 @@ need() {
 
 need iconutil "It comes with macOS."
 need rsvg-convert "Install it with: brew install librsvg"
+
+found=$(rsvg-convert --version | awk 'NR == 1 { print $NF }')
+if [ "$found" != "$librsvg" ]; then
+  echo "build-icons: note: the committed icons were made with librsvg $librsvg, this is $found. They may come out different." >&2
+fi
 
 # macOS clears its own temporary folder, so nothing is deleted here.
 work=$(mktemp -d)
@@ -50,7 +56,7 @@ render() {
 }
 
 build() {
-  local name=$1 set=$2 out=$3
+  local name=$1 set=$2 out="$work/icons/$3"
   local iconset="$work/$name-$set.iconset"
   mkdir -p "$iconset" "$(dirname "$out")"
   local points
@@ -63,12 +69,20 @@ build() {
     render "$name" "$set" $((points * 2)) "$iconset/icon_${points}x${points}@2x.png"
   done
   iconutil --convert icns --output "$out" "$iconset"
-  echo "${out#"$root"/}"
 }
 
+icons=()
 for name in gmail docs; do
-  build "$name" default "$root/assets/presets/$name.icns"
-  build "$name" classic "$root/assets/presets/$name-classic.icns"
+  icons+=("assets/presets/$name.icns" "assets/presets/$name-classic.icns")
+  build "$name" default "assets/presets/$name.icns"
+  build "$name" classic "assets/presets/$name-classic.icns"
 done
-build islnd default "$root/assets/islnd.icns"
-build islnd classic "$root/assets/islnd-classic.icns"
+icons+=(assets/islnd.icns assets/islnd-classic.icns)
+build islnd default assets/islnd.icns
+build islnd classic assets/islnd-classic.icns
+
+for icon in "${icons[@]}"; do
+  mkdir -p "$(dirname "$root/$icon")"
+  cp "$work/icons/$icon" "$root/$icon"
+  echo "$icon"
+done
