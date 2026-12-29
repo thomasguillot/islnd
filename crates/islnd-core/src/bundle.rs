@@ -286,12 +286,20 @@ fn discard(staging: &Path) {
     let _ = fs::remove_dir(staging);
 }
 
-// Bundles with this ID that an earlier change couldn't remove.
-pub(crate) fn old_versions(id: &AppId, apps_dir: &Path) -> Vec<PathBuf> {
-    staging_folders(id, apps_dir)
-        .map(|staging| staging.join(OUT))
-        .filter(|out| has_bundle_id(out, id))
-        .collect()
+// What an earlier change couldn't remove: the bundles with this ID, and those that can't be told.
+pub(crate) fn old_versions(id: &AppId, apps_dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut ours, mut unknown) = (Vec::new(), Vec::new());
+    for out in staging_folders(id, apps_dir).map(|staging| staging.join(OUT)) {
+        if !exists(&out).unwrap_or(true) {
+            continue;
+        }
+        match bundle_id_of(&out) {
+            Some(found) if found == id.bundle_id() => ours.push(out),
+            Some(_) => {}
+            None => unknown.push(out),
+        }
+    }
+    (ours, unknown)
 }
 
 fn staging_folders(id: &AppId, apps_dir: &Path) -> impl Iterator<Item = PathBuf> {

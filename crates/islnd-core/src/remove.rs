@@ -16,6 +16,7 @@ use crate::{
 
 // Added to the file numbers once we have put the app in the Trash. No file has this number.
 const TRASHED: u64 = 0;
+const ATTEMPTS: usize = 3;
 
 pub struct SiteData {
     pub library: PathBuf,
@@ -112,12 +113,15 @@ pub fn delete(
         return Err(Error::Running);
     }
     let mut left = Vec::new();
+    let mut unreadable = Vec::new();
     remove_all(data.folders(id), &mut left);
     let icons = icons(id, paths, &mut left);
     remove_all(icons, &mut left);
     remove_all([state_file(id, paths)], &mut left);
     if left.is_empty() {
-        for old in old_versions(id, &paths.apps) {
+        let (ours, unknown) = old_versions(id, &paths.apps);
+        unreadable = unknown;
+        for old in ours {
             if let Err(e) = trash.trash(&old) {
                 left.push((old, io::Error::other(e.to_string())));
             }
@@ -130,6 +134,11 @@ pub fn delete(
     }
     if left.is_empty() {
         remove_all([Store::new(paths).file(id)], &mut left);
+    }
+    // These don't stop the delete: they may never become readable.
+    for path in unreadable {
+        let why = io::Error::other("its Info.plist can't be read, so it was left alone");
+        left.push((path, why));
     }
     report(left)
 }
@@ -225,40 +234,62 @@ fn remove_all(items: impl IntoIterator<Item = PathBuf>, left: &mut Vec<(PathBuf,
 // A link is removed as a link. remove_dir_all follows none inside a folder either. Links above
 // the item are followed, as the user may have moved a folder such as Caches.
 fn remove_item(path: &Path) -> io::Result<()> {
-    let removed = fs::symlink_metadata(path).and_then(|meta| {
-        let parent = path.parent().unwrap_or(Path::new("."));
-        if !is_only_on(path, fs::metadata(parent)?.dev())? {
-            return Err(io::Error::other("it holds another volume"));
+    until_gone(path, || remove_once(path, &|_| {}))
+}
+
+// Only the item's own absence counts: something inside it may vanish or appear while it is
+// being removed.
+fn until_gone(path: &Path, mut remove: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    for _ in 0..ATTEMPTS {
+        let removed = remove();
+        match fs::symlink_metadata(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+            Ok(_) => {}
         }
-        if meta.is_dir() {
-            fs::remove_dir_all(path)
-        } else {
-            fs::remove_file(path)
+        if let Err(e) = removed
+            && !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty)
+        {
+            return Err(e);
         }
-    });
-    match removed {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+    }
+    Err(io::Error::other("it kept changing while it was removed"))
+}
+
+fn remove_once(path: &Path, before_reading: &dyn Fn(&Path)) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    let parent = path.parent().unwrap_or(Path::new("."));
+    if !is_only_on(path, fs::metadata(parent)?.dev(), before_reading)? {
+        return Err(io::Error::other("it holds another volume"));
+    }
+    if meta.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
     }
 }
 
-fn is_only_on(path: &Path, volume: u64) -> io::Result<bool> {
-    let meta = match fs::symlink_metadata(path) {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(true),
-        Err(e) => return Err(e),
-    };
-    if meta.dev() != volume {
-        return Ok(false);
-    }
-    if meta.is_dir() {
-        for entry in fs::read_dir(path)? {
-            if !is_only_on(&entry?.path(), volume)? {
-                return Ok(false);
+// What has vanished holds nothing, so the walk carries on past it.
+fn is_only_on(path: &Path, volume: u64, before_reading: &dyn Fn(&Path)) -> io::Result<bool> {
+    let walk = || -> io::Result<bool> {
+        let meta = fs::symlink_metadata(path)?;
+        if meta.dev() != volume {
+            return Ok(false);
+        }
+        if meta.is_dir() {
+            before_reading(path);
+            for entry in fs::read_dir(path)? {
+                if !is_only_on(&entry?.path(), volume, before_reading)? {
+                    return Ok(false);
+                }
             }
         }
+        Ok(true)
+    };
+    match walk() {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(true),
+        result => result,
     }
-    Ok(true)
 }
 
 fn report(left: Vec<(PathBuf, io::Error)>) -> Result<(), Error> {
@@ -285,4 +316,114 @@ fn size_of_item(path: &Path) -> u64 {
             .map(|entry| size_of_item(&entry.path()))
             .sum()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        sync::atomic::{AtomicBool, Ordering},
+        thread,
+    };
+
+    use super::*;
+
+    fn item() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let item = dir.path().join("item");
+        fs::create_dir_all(item.join("passing")).unwrap();
+        fs::write(item.join("data"), "x").unwrap();
+        (dir, item)
+    }
+
+    #[test]
+    fn a_subfolder_that_vanishes_during_the_walk_does_not_end_the_removal() {
+        let (_dir, item) = item();
+        let vanish = |folder: &Path| {
+            if folder.ends_with("passing") {
+                fs::remove_dir(folder).unwrap();
+            }
+        };
+
+        until_gone(&item, || remove_once(&item, &vanish)).unwrap();
+
+        assert!(!item.exists());
+    }
+
+    #[test]
+    fn an_item_that_is_still_there_is_never_reported_as_removed() {
+        let claims: [fn() -> io::Result<()>; 3] = [
+            || Ok(()),
+            || Err(ErrorKind::NotFound.into()),
+            || Err(ErrorKind::DirectoryNotEmpty.into()),
+        ];
+        for claim in claims {
+            let (_dir, item) = item();
+            let mut attempts = 0;
+            let result = until_gone(&item, || {
+                attempts += 1;
+                claim()
+            });
+            assert!(result.is_err());
+            assert_eq!(attempts, 3);
+        }
+    }
+
+    #[test]
+    fn removing_is_tried_again_when_something_new_appeared() {
+        let (_dir, item) = item();
+        let mut attempts = 0;
+        until_gone(&item, || {
+            attempts += 1;
+            if attempts < 3 {
+                Err(ErrorKind::DirectoryNotEmpty.into())
+            } else {
+                remove_once(&item, &|_| {})
+            }
+        })
+        .unwrap();
+        assert_eq!(attempts, 3);
+    }
+
+    #[test]
+    fn a_lasting_failure_is_reported_at_once() {
+        let (_dir, item) = item();
+        let mut attempts = 0;
+        let error = until_gone(&item, || {
+            attempts += 1;
+            Err(ErrorKind::PermissionDenied.into())
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        assert_eq!(attempts, 1);
+    }
+
+    #[test]
+    fn success_means_gone_while_subfolders_come_and_go() {
+        let dir = tempfile::tempdir().unwrap();
+        for round in 0..200 {
+            let item = dir.path().join(round.to_string());
+            fs::create_dir(&item).unwrap();
+            for n in 0..20 {
+                fs::write(item.join(format!("file{n}")), "x").unwrap();
+            }
+            let done = AtomicBool::new(false);
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    // Never creates the item itself, so it can't bring it back.
+                    while !done.load(Ordering::Relaxed) {
+                        for n in 0..4 {
+                            let folder = item.join(format!("folder{n}"));
+                            let _ = fs::create_dir(&folder);
+                            let _ = fs::remove_dir(&folder);
+                        }
+                    }
+                });
+                let removed = remove_item(&item);
+                done.store(true, Ordering::Relaxed);
+                if removed.is_ok() {
+                    assert!(fs::symlink_metadata(&item).is_err(), "round {round}");
+                }
+            });
+        }
+    }
 }

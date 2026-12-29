@@ -591,7 +591,11 @@ fn delete_tidies_what_an_interrupted_change_left_beside_the_apps() {
         .unwrap();
     assert!(status.success());
     let strange = staging(id, "strange");
-    write(&strange.join("out.app/mine"), b"keep");
+    let theirs_inside = strange.join("out.app/Contents/Info.plist");
+    write(
+        &theirs_inside,
+        br#"<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>other</string></dict></plist>"#,
+    );
     let theirs = staging("abcd2345", "build");
     write(&theirs.join("build.app/Contents/file"), b"x");
 
@@ -599,7 +603,7 @@ fn delete_tidies_what_an_interrupted_change_left_beside_the_apps() {
 
     assert_eq!(*s.trash.taken.borrow(), [app, out.join("out.app")]);
     assert!(!there(&build) && !there(&out));
-    assert!(strange.join("out.app/mine").is_file());
+    assert!(theirs_inside.is_file());
     assert!(theirs.join("build.app").is_dir());
 }
 
@@ -760,4 +764,34 @@ fn an_app_left_open_after_its_bundle_moved_counts_as_running() {
     assert!(!other);
     assert!(matches!(deleted, Err(Error::Running)));
     assert_eq!(s.left(&record.id).len(), 7);
+}
+
+#[test]
+fn an_old_version_that_cant_be_identified_is_mentioned_and_left() {
+    let s = setup();
+    let (record, app) = s.app("Mail");
+    let staging = s
+        .paths
+        .apps
+        .join(format!(".islnd-{}-old", record.id.as_str()));
+    fs::create_dir_all(&staging).unwrap();
+    let out = staging.join("out.app");
+    let status = Command::new("/bin/cp")
+        .arg("-R")
+        .arg(&app)
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let info = out.join("Contents/Info.plist");
+    fs::set_permissions(&info, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let result = s.delete(&record.id);
+    fs::set_permissions(&info, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains(out.to_str().unwrap()), "{error}");
+    assert!(out.is_dir());
+    assert_eq!(*s.trash.taken.borrow(), [app]);
+    assert!(s.kept(&record.id).iter().all(|file| !there(file)));
 }
