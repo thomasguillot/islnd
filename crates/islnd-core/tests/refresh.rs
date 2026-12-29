@@ -1,6 +1,7 @@
 use std::{
     cell::Cell,
     fs::{self, File},
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
     sync::mpsc,
@@ -393,4 +394,169 @@ fn a_second_operation_on_a_record_waits_for_the_first() {
 fn an_app_that_was_never_launched_is_not_running() {
     let id = record("Mail").id.bundle_id();
     assert!(!SystemRunning.is_running(&id));
+}
+
+const OTHER_ICON: &[u8] = b"icns\0\0\0\x09!";
+
+impl Setup {
+    fn custom(&self, name: &str) -> (AppRecord, PathBuf) {
+        let source = self.dir.path().join("mine.icns");
+        fs::write(&source, ICON).unwrap();
+        let mut record = record(name);
+        record.icon = IconSource::File(source.clone());
+        (record, source)
+    }
+
+    fn copy_of(&self, record: &AppRecord) -> PathBuf {
+        self.paths
+            .data
+            .join(format!("icons/{}.icns", record.id.as_str()))
+    }
+
+    fn icons(&self) -> usize {
+        fs::read_dir(self.paths.data.join("icons")).map_or(0, Iterator::count)
+    }
+}
+
+fn bundled_icon(app: &Path) -> Vec<u8> {
+    fs::read(app.join("Contents/Resources/icon.icns")).unwrap()
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn create_keeps_a_copy_of_a_custom_icon() {
+    let s = setup();
+    let (record, _) = s.custom("Mail");
+    let app = s.create(&record).unwrap();
+    let copy = s.copy_of(&record);
+    assert_eq!(fs::read(&copy).unwrap(), ICON);
+    assert_eq!(s.stored(&record).icon, IconSource::File(copy));
+    assert_eq!(bundled_icon(&app), ICON);
+    assert_eq!(s.icons(), 1);
+}
+
+#[test]
+fn a_failed_create_keeps_no_icon() {
+    let s = setup();
+    s.create(&record("Mail")).unwrap();
+    let (taken, _) = s.custom("Mail");
+    assert!(matches!(s.create(&taken), Err(Error::NameTaken(_))));
+    assert_eq!(s.icons(), 0);
+
+    let apps = s.paths.data.join("apps");
+    let (unsaved, _) = s.custom("Work");
+    set_mode(&apps, 0o500);
+    let result = s.create(&unsaved);
+    set_mode(&apps, 0o755);
+    assert!(matches!(result, Err(Error::Io(_))), "{result:?}");
+    assert_eq!(s.icons(), 0);
+    assert_eq!(s.entries(), ["Mail.app"]);
+}
+
+#[test]
+fn refresh_and_rename_work_after_the_original_icon_is_deleted() {
+    let mut s = setup();
+    let (record, source) = s.custom("Mail");
+    s.create(&record).unwrap();
+    fs::remove_file(source).unwrap();
+    s.template.version = "2.0.0".into();
+    assert_eq!(
+        s.refresh(&record, &Fake(false)).unwrap(),
+        Refreshed::Updated
+    );
+    let mut renamed = s.stored(&record);
+    renamed.name = "Work".into();
+    let app = s.update(&renamed, &Fake(false)).unwrap();
+    assert_eq!(bundled_icon(&app), ICON);
+    assert_eq!(s.stored(&record), renamed);
+}
+
+#[test]
+fn an_unchanged_custom_icon_only_saves_even_while_running() {
+    let s = setup();
+    let (mut record, source) = s.custom("Mail");
+    s.create(&record).unwrap();
+    let before = (snapshot(&s.paths.apps), s.stored(&record).icon);
+
+    record.toolbar = false;
+    s.update(&record, &Fake(true)).unwrap();
+    assert_eq!(s.stored(&record).icon, before.1);
+
+    fs::remove_file(source).unwrap();
+    let mut stored = s.stored(&record);
+    stored.notifications = true;
+    s.update(&stored, &Fake(true)).unwrap();
+    assert_eq!(s.stored(&record), stored);
+    assert_eq!(snapshot(&s.paths.apps), before.0);
+    assert_eq!(fs::read(s.copy_of(&record)).unwrap(), ICON);
+}
+
+#[test]
+fn new_contents_at_the_original_path_are_a_new_icon() {
+    let s = setup();
+    let (record, source) = s.custom("Mail");
+    s.create(&record).unwrap();
+    fs::write(source, OTHER_ICON).unwrap();
+    assert!(matches!(
+        s.update(&record, &Fake(true)),
+        Err(Error::Running)
+    ));
+    let app = s.update(&record, &Fake(false)).unwrap();
+    assert_eq!(bundled_icon(&app), OTHER_ICON);
+    assert_eq!(fs::read(s.copy_of(&record)).unwrap(), OTHER_ICON);
+    assert_eq!(s.icons(), 1);
+}
+
+#[test]
+fn a_failed_update_keeps_the_previous_icon() {
+    let s = setup();
+    let (record, source) = s.custom("Mail");
+    s.create(&record).unwrap();
+    s.create(&self::record("Work")).unwrap();
+    let stored = s.stored(&record);
+    fs::write(&source, OTHER_ICON).unwrap();
+    let preset = IconSource::Preset("docs".into());
+
+    let mut taken = record.clone();
+    taken.name = "Work".into();
+    for icon in [record.icon.clone(), preset.clone()] {
+        taken.icon = icon;
+        assert!(matches!(
+            s.update(&taken, &Fake(false)),
+            Err(Error::NameTaken(_))
+        ));
+    }
+
+    let apps = s.paths.data.join("apps");
+    let mut unsaved = record.clone();
+    for icon in [record.icon.clone(), preset] {
+        unsaved.icon = icon;
+        set_mode(&apps, 0o500);
+        let result = s.update(&unsaved, &Fake(false));
+        set_mode(&apps, 0o755);
+        assert!(matches!(result, Err(Error::Io(_))), "{result:?}");
+    }
+
+    assert_eq!(s.stored(&record), stored);
+    assert_eq!(fs::read(s.copy_of(&record)).unwrap(), ICON);
+    assert_eq!(s.icons(), 1);
+}
+
+#[test]
+fn switching_to_a_preset_removes_the_copy() {
+    let s = setup();
+    let (mut record, source) = s.custom("Mail");
+    s.create(&record).unwrap();
+    record.icon = IconSource::Preset("docs".into());
+    s.update(&record, &Fake(false)).unwrap();
+    assert_eq!(s.icons(), 0);
+    assert!(source.is_file());
+    assert_eq!(s.stored(&record), record);
+
+    record.icon = IconSource::File(source);
+    s.update(&record, &Fake(false)).unwrap();
+    assert_eq!(s.stored(&record).icon, IconSource::File(s.copy_of(&record)));
 }
