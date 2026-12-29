@@ -88,6 +88,7 @@ impl From<Error> for Failure {
             Error::NameTaken(_) => ErrorCode::NameTaken,
             Error::Unidentified(_) => ErrorCode::AppUnidentified,
             Error::Running => ErrorCode::AppOpen,
+            Error::Changing => ErrorCode::Busy,
             Error::NotSaved { .. } => ErrorCode::NotSaved,
             Error::NotRenamed { .. } => ErrorCode::NotRenamed,
             Error::NotRemoved { .. } => ErrorCode::OldVersionLeft,

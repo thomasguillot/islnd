@@ -1,26 +1,64 @@
-use std::cell::Cell;
-
-use block2::RcBlock;
 use objc2::{MainThreadMarker, rc::Retained};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSEvent, NSEventType, NSWindow,
-    NSWorkspace,
-};
-use objc2_foundation::{NSString, NSURL};
-use objc2_web_kit::{WKNavigationAction, WKWebView};
+use objc2_app_kit::NSWorkspace;
+use objc2_foundation::{NSString, NSURL, NSURLRequest};
+use objc2_web_kit::{WKContentWorld, WKFrameInfo, WKNavigationAction, WKWebView};
 use tauri::Url;
 
 use crate::{
-    input,
+    address::readable_host,
+    dialogs::asker,
+    input::{self, Use},
+    private,
+    questions::{self, Question},
     shell::{LinkAction, classify},
 };
 
-thread_local! {
-    static ASKING: Cell<bool> = const { Cell::new(false) };
-}
-
 pub fn parse(url: &NSURL) -> Option<Url> {
     Url::parse(&url.absoluteString()?.to_string()).ok()
+}
+
+/// The address of the page on screen. WKWebView's own `URL` already names the next page while it
+/// loads, so a page could borrow the name of a site that never answers.
+pub fn page(webview: &WKWebView) -> Option<Url> {
+    let url = private::committed_url(webview).unwrap_or_else(|| {
+        let item = unsafe { webview.backForwardList().currentItem() };
+        item.map(|item| unsafe { item.URL() })
+    });
+    parse(&*url?)
+}
+
+/// Loads an address as if the person had typed it.
+pub fn load(webview: &WKWebView, url: &Url) {
+    if let Some(url) = native(url) {
+        unsafe { webview.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+    }
+}
+
+pub fn native(url: &Url) -> Option<Retained<NSURL>> {
+    NSURL::URLWithString(&NSString::from_str(url.as_str()))
+}
+
+pub fn is_on_web(webview: &WKWebView) -> bool {
+    page(webview).is_some_and(|url| classify(&url) == LinkAction::Web)
+}
+
+pub fn open_in_browser(webview: &WKWebView) {
+    let page = page(webview).filter(|url| classify(url) == LinkAction::Web);
+    if let Some(url) = page.as_ref().and_then(native) {
+        open(&url);
+    }
+}
+
+/// Runs a script of ours that the page can't see or change. Without a frame, in the page itself.
+pub fn run_in_frame(webview: &WKWebView, frame: Option<&WKFrameInfo>, script: &str) {
+    let script = NSString::from_str(script);
+    let mtm = MainThreadMarker::from(webview);
+    unsafe {
+        let world = WKContentWorld::worldWithName(&NSString::from_str("islnd"), mtm);
+        webview.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &script, frame, &world, None,
+        );
+    }
 }
 
 pub fn is_web(url: &NSURL) -> bool {
@@ -35,57 +73,29 @@ pub fn open(url: &NSURL) {
     NSWorkspace::sharedWorkspace().openURL(url);
 }
 
-pub fn ask(webview: &WKWebView, action: &WKNavigationAction, scheme: &str) {
-    let (Some(url), Some(window)) = (unsafe { action.request() }.URL(), webview.window()) else {
+pub fn ask(site: u32, action: &WKNavigationAction, scheme: &str) {
+    let Some(url) = (unsafe { action.request() }).URL() else {
         return;
     };
-    if ASKING.get() || !input::take() {
+    if questions::waiting(site) || input::take(site, Use::Question).is_none() {
         return;
     }
-    ASKING.set(true);
-
-    let mtm = MainThreadMarker::from(webview);
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str("Open this link in another app?"));
-    alert.setInformativeText(&NSString::from_str(&format!(
-        "{} wants to open a \"{scheme}\" link.",
-        asker(action)
-    )));
-    let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
-    cancel.setKeyEquivalent(&NSString::from_str("\r"));
-    alert.addButtonWithTitle(&NSString::from_str("Open"));
-
-    let done = RcBlock::new(move |answer| {
-        ASKING.set(false);
-        if answer == NSAlertSecondButtonReturn {
+    let asker = asker(unsafe { action.sourceFrame() }.as_deref());
+    let question = Question {
+        title: "Open this link in another app?".to_owned(),
+        text: format!("{asker} wants to open a \"{scheme}\" link."),
+        buttons: ["Cancel", "Open"],
+        careful: true,
+        ..Question::default()
+    };
+    questions::ask(site, question, move |answer| {
+        if answer.button == Some(1) {
             open(&url);
         }
     });
-    alert.beginSheetModalForWindow_completionHandler(&window, Some(&done));
 }
 
-/// Cancels the question when Escape is pressed in it. AppKit gives a button one key, and
-/// Cancel has Return.
-pub fn cancel_with_escape(event: &NSEvent, window: &NSWindow) {
-    const ESCAPE: u16 = 53;
-    if ASKING.get()
-        && event.r#type() == NSEventType::KeyDown
-        && event.keyCode() == ESCAPE
-        && let Some(parent) = window.sheetParent()
-    {
-        parent.endSheet_returnCode(window, NSAlertFirstButtonReturn);
-    }
-}
-
-// The frame that asked, not the page around it: an ad must not borrow the site's name.
-fn asker(action: &WKNavigationAction) -> String {
-    let host = unsafe { action.sourceFrame() }
-        .map(|frame| unsafe { frame.securityOrigin().host() })
-        .map(|host: Retained<NSString>| host.to_string())
-        .unwrap_or_default();
-    if host.is_empty() {
-        "This page".to_owned()
-    } else {
-        host
-    }
+pub fn frame_host(frame: Option<&WKFrameInfo>) -> Option<String> {
+    let host = unsafe { frame?.securityOrigin().host() }.to_string();
+    (!host.is_empty()).then(|| readable_host(&host))
 }

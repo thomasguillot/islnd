@@ -1,0 +1,154 @@
+//! Debug builds only. With ISLND_CHECK set to a log file, the app serves the pages in
+//! tests/fixtures on its own address, uses itself through real events, and quits.
+
+mod clipboard;
+mod dialogs;
+mod downloads;
+mod driver;
+mod events;
+mod fullscreen;
+mod page;
+mod popups;
+mod restart;
+mod server;
+mod shortcuts;
+mod signing_in;
+mod still;
+mod tabs;
+
+use std::{env, fs, io::Write, path::PathBuf, sync::Mutex, thread};
+
+use islnd_core::AppRecord;
+use objc2_foundation::NSURL;
+use tauri::{
+    ActivationPolicy, App, AppHandle, Wry, utils::config::WindowConfig, webview::WebviewBuilder,
+    window::WindowBuilder,
+};
+
+use driver::Driver;
+
+static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn log_file() -> Option<PathBuf> {
+    env::var_os("ISLND_CHECK").map(PathBuf::from)
+}
+
+pub fn on() -> bool {
+    log_file().is_some()
+}
+
+fn log(line: &str) {
+    let path = log_file().expect("only called during a check");
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap();
+    writeln!(file, "{line}").unwrap();
+}
+
+fn check(name: &str, passed: bool, seen: impl std::fmt::Display) {
+    let verdict = if passed { "PASS" } else { "FAIL" };
+    let seen = seen.to_string();
+    let seen = seen.lines().next().unwrap_or_default();
+    log(&format!("{verdict} {name}: {seen}"));
+}
+
+fn expect(name: &str, seen: String, wanted: &str) {
+    check(name, seen == wanted, seen);
+}
+
+pub fn intercepted(url: &NSURL) -> bool {
+    if on() {
+        let url = url.absoluteString().unwrap().to_string();
+        OPENED.lock().unwrap().push(url);
+    }
+    on()
+}
+
+pub fn adapt(builder: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
+    if on() {
+        builder.focused(false).accept_first_mouse(true)
+    } else {
+        builder
+    }
+}
+
+pub fn adapt_popup(builder: WindowBuilder<Wry, AppHandle>) -> WindowBuilder<Wry, AppHandle> {
+    if on() {
+        builder.focused(false)
+    } else {
+        builder
+    }
+}
+
+pub fn adapt_window(app: &mut App, config: WindowConfig) -> WindowConfig {
+    if !on() {
+        return config;
+    }
+    app.set_activation_policy(ActivationPolicy::Accessory);
+    let config = WindowConfig {
+        focus: false,
+        ..config
+    };
+    if config.x.is_some() {
+        return config;
+    }
+    WindowConfig {
+        width: 640.0,
+        height: 440.0,
+        x: Some(20.0),
+        y: Some(60.0),
+        ..config
+    }
+}
+
+pub fn prepare(record: &AppRecord) {
+    if on() {
+        clipboard::use_private();
+        server::start(record.url.port().unwrap());
+    }
+}
+
+pub fn start(app: &App) {
+    if !on() {
+        return;
+    }
+    let driver = Driver::new(app.handle());
+    thread::spawn(move || {
+        let run = std::panic::AssertUnwindSafe(|| {
+            let wanted = env::var("ISLND_CHECK_ONLY").unwrap_or("page".into());
+            driver.wait("the first page", || {
+                wanted.starts_with("restored") || driver.title().starts_with("Home")
+            });
+            for part in wanted.split(',') {
+                log(&format!("== {part}"));
+                match part {
+                    "page" => driver.everything(),
+                    "pictures" => driver.pictures(),
+                    "certificate" => driver.certificate(),
+                    "windows" => driver.windows(),
+                    "popups" => driver.small_windows(),
+                    "shortcuts" => driver.shortcuts(),
+                    "signing_in" => driver.signing_in(),
+                    "settings" => driver.settings(),
+                    "hiding" => driver.hiding(),
+                    "quitting" => driver.quitting(),
+                    "restored" => driver.restored(),
+                    "fullscreen" => driver.fullscreen(),
+                    "still" => driver.still(),
+                    "dialogs" => driver.dialogs(),
+                    "downloads" => driver.downloads(),
+                    _ => panic!("no check called {part}"),
+                }
+            }
+        });
+        let result = std::panic::catch_unwind(run);
+        check("the run finished", result.is_ok(), "");
+        driver.app.exit(0);
+    });
+}
+
+fn opened() -> String {
+    OPENED.lock().unwrap().join(" ")
+}

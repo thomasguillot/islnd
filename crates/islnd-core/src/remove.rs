@@ -3,6 +3,8 @@ use std::{
     io::{self, ErrorKind},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    thread::sleep,
+    time::{Duration, Instant},
 };
 
 use objc2_foundation::{NSFileManager, NSString, NSURL};
@@ -18,6 +20,7 @@ use crate::{
 };
 
 const ATTEMPTS: usize = 3;
+const RETRY: Duration = Duration::from_millis(100);
 
 pub struct SiteData {
     pub library: PathBuf,
@@ -153,13 +156,33 @@ fn left_at_its_name(id: &AppId, paths: &Paths) -> Option<PathBuf> {
     (exists(&app).unwrap_or(false) && !other).then_some(app)
 }
 
-// A running app holds this lock shared.
-fn open_lock(id: &AppId, paths: &Paths) -> Result<File, Error> {
-    let file = File::options()
+/// For an app to call when it opens and to keep until it quits, so that nothing deletes it or its
+/// data meanwhile. Waits as long as `patience` for a change that is under way.
+pub fn hold_open(id: &AppId, paths: &Paths, patience: Duration) -> Result<File, Error> {
+    let file = open_lock_file(id, paths)?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock_shared() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if start.elapsed() < patience => sleep(RETRY),
+            Err(TryLockError::WouldBlock) => return Err(Error::Changing),
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
+}
+
+fn open_lock_file(id: &AppId, paths: &Paths) -> io::Result<File> {
+    let dir = paths.data.join("locks");
+    fs::create_dir_all(&dir)?;
+    File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(paths.data.join(format!("locks/{}.open", id.as_str())))?;
+        .open(dir.join(format!("{}.open", id.as_str())))
+}
+
+fn open_lock(id: &AppId, paths: &Paths) -> Result<File, Error> {
+    let file = open_lock_file(id, paths)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => Err(Error::Running),

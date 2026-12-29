@@ -1,0 +1,127 @@
+//! The pages of our own that stand in for one that can't be shown.
+
+use objc2::rc::Retained;
+use objc2_foundation::{
+    NSError, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
+    NSURLErrorFailingURLPeerTrustErrorKey, NSURLErrorServerCertificateHasBadDate,
+    NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
+    NSURLErrorServerCertificateUntrusted, NSURLRequest,
+};
+use objc2_web_kit::WKWebView;
+
+use crate::{address::readable_host, links};
+
+fn failed_page(error: &NSError) -> Option<Retained<NSURL>> {
+    let network = unsafe { NSURLErrorDomain };
+    if *error.domain() != *network || error.code() == NSURLErrorCancelled {
+        return None;
+    }
+    let key = unsafe { NSURLErrorFailingURLErrorKey };
+    let url = error
+        .userInfo()
+        .objectForKey(key)?
+        .downcast::<NSURL>()
+        .ok()?;
+    links::is_web(&url).then_some(url)
+}
+
+fn is_certificate_problem(error: &NSError) -> bool {
+    let key = unsafe { NSURLErrorFailingURLPeerTrustErrorKey };
+    error.userInfo().objectForKey(key).is_some()
+        || [
+            NSURLErrorServerCertificateHasBadDate,
+            NSURLErrorServerCertificateHasUnknownRoot,
+            NSURLErrorServerCertificateNotYetValid,
+            NSURLErrorServerCertificateUntrusted,
+        ]
+        .contains(&error.code())
+}
+
+/// Says why a page failed to load, unless it was only given up for another one.
+pub fn report(webview: &WKWebView, error: &NSError) {
+    let Some(url) = failed_page(error) else {
+        return;
+    };
+    if is_certificate_problem(error) {
+        show_instead(webview, &url, not_private_page);
+    } else {
+        show_instead(webview, &url, unreachable_page);
+    }
+}
+
+/// Shows a page of ours at the address it stands in for, so Reload tries that address again.
+pub fn show_instead(webview: &WKWebView, url: &NSURL, page: fn(&str) -> String) {
+    let host = url.host().map(|host| readable_host(&host.to_string()));
+    let page = NSString::from_str(&page(&host.unwrap_or_default()));
+    let request = NSURLRequest::requestWithURL(url);
+    unsafe { webview.loadSimulatedRequest_responseHTMLString(&request, &page) };
+}
+
+pub fn unreachable_page(host: &str) -> String {
+    let text = format!("Can't reach {host}. Check your connection, then reload.");
+    notice(host, &text, false)
+}
+
+pub fn not_private_page(host: &str) -> String {
+    let text = format!(
+        "This connection isn't private. {host} has a problem with its certificate, so the page \
+         wasn't opened."
+    );
+    notice(host, &text, false)
+}
+
+pub fn stopped_page(host: &str) -> String {
+    notice(host, "This page stopped working.", true)
+}
+
+fn notice(title: &str, text: &str, can_reload: bool) -> String {
+    let reload = if can_reload {
+        "<button type=\"button\" onclick=\"location.reload()\">Reload</button>"
+    } else {
+        ""
+    };
+    include_str!("notice.html")
+        .replace("{tokens}", include_str!("../../packages/ui/tokens.css"))
+        .replace("{reload}", reload)
+        .replace("{title}", &escaped(title))
+        .replace("{text}", &escaped(text))
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_failure_page_names_the_host_as_text() {
+        let page = unreachable_page("<b>&\"x");
+        let text = "Can't reach &lt;b&gt;&amp;&quot;x. Check your connection, then reload.";
+        assert!(page.contains(text));
+        assert!(!page.contains("<b>"));
+        assert!(!page.contains("{t") && !page.contains("{reload}"));
+        assert!(page.contains("--bg:"));
+    }
+
+    #[test]
+    fn a_certificate_problem_has_its_own_text() {
+        let page = not_private_page("evil.net");
+        assert!(page.contains(
+            "This connection isn't private. evil.net has a problem with its certificate, so the \
+             page wasn't opened."
+        ));
+        assert!(!page.contains("<button"));
+    }
+
+    #[test]
+    fn a_stopped_page_can_be_reloaded() {
+        let page = stopped_page("example.com");
+        assert!(page.contains("This page stopped working."));
+        assert!(page.contains(">Reload</button>"));
+    }
+}

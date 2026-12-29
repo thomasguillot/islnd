@@ -4,11 +4,13 @@ import { apca, fade, toRgb, wcag } from "./contrast.fixture";
 
 const css = readFileSync(new URL("../tokens.css", import.meta.url), "utf8");
 const [light = "", dark = ""] = css.split("@media (prefers-color-scheme: dark)");
+const translucent = ["pill-light", "pill-shadow"];
 const isPlain = /^(?:-?[\d.]+(?:px|rem|em|%)?|"[^#]*|-apple-system.*)$/;
 
 function colorsIn(block: string) {
   const colors: Record<string, string> = {};
   for (const [, name, value] of block.matchAll(/--([\w-]+):\s*([^;]+);/g)) {
+    if (translucent.includes(name!)) continue;
     if (/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value!)) colors[name!] = value!;
     else if (!isPlain.test(value!)) throw new Error(`--${name} has a color this check can't read: ${value}`);
   }
@@ -24,6 +26,7 @@ const uses = {
   text: { lc: 75, ratio: 4.5 },
   shape: { lc: 45, ratio: 3 },
   disabled: { lc: 30, ratio: 1, opacity: faded },
+  grayed: { lc: 30, ratio: 1 },
 };
 
 const pairs: [front: string, ground: string, use: keyof typeof uses][] = [
@@ -48,8 +51,19 @@ const pairs: [front: string, ground: string, use: keyof typeof uses][] = [
   ["bad", "bg", "disabled"],
   ["on-accent", "accent", "disabled"],
   ["sub", "bg", "disabled"],
+  ["row-ink", "row", "body"],
+  ["row-ink", "bg", "body"],
+  ["row-ink", "track", "text"],
+  ["row-ink", "pill-top", "text"],
+  ["row-ink", "pill-bottom", "text"],
+  ["row-sub", "row", "text"],
+  ["row-sub", "bg", "text"],
+  ["row-sub", "track", "text"],
+  ["row-bad", "row", "text"],
+  ["row-edge", "row", "shape"],
+  ["edge", "row", "grayed"],
 ];
-const decorative = ["line"];
+const decorative = ["line", "track-edge"];
 
 describe.each(Object.entries(themes))("%s", (_, colors) => {
   test.each(pairs)("%s on %s, as %s", (front, ground, use) => {

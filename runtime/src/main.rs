@@ -1,47 +1,77 @@
+mod actions;
+mod address;
 #[cfg(debug_assertions)]
 mod check;
+mod closing;
+mod comfort;
+#[cfg(any(debug_assertions, test))]
+mod command_names;
 mod commands;
 mod delegate;
+mod dialogs;
+mod downloads;
+mod failure;
+mod field;
+mod fullscreen;
+mod geometry;
 mod input;
+mod landing;
+mod later;
+mod leaving;
+mod lights;
 mod links;
+mod menu;
+mod new_window;
+mod opening;
+mod permission;
+mod popup;
+mod private;
+mod questions;
+mod quit;
+mod row;
+mod screens;
+mod session;
+mod settings;
 mod shell;
 mod site;
+mod unsaved;
+mod window;
+mod zoom;
 
-use islnd_core::{AppId, AppRecord, Paths, Store};
+use std::{fs::File, time::Duration};
+
+use islnd_core::{AppId, AppRecord, Error, Paths, Store, hold_open};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{
-    NSAlert, NSApplication, NSApplicationActivationPolicy, NSAutoresizingMaskOptions,
-};
+use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy};
 use objc2_foundation::{NSBundle, NSString};
-use tauri::{
-    App, LogicalPosition, LogicalSize, TitleBarStyle, Url, WebviewUrl,
-    utils::config::{LogicalPosition as ConfigPosition, WindowConfig},
-    webview::{PageLoadEvent, WebviewBuilder},
-    window::WindowBuilder,
-};
+use tauri::{App, RunEvent};
 
-const WIDTH: f64 = 1000.0;
-const HEIGHT: f64 = 680.0;
+/// How long to wait for islnd to finish changing this app.
+const PATIENCE: Duration = Duration::from_secs(10);
+const MISSING: &str = "This app's settings are missing. Open islnd to repair it.";
 
 fn main() {
     let mtm = MainThreadMarker::new().expect("main runs on the main thread");
     match load() {
-        Ok(record) => run(record),
+        Ok((record, held)) => run(record, held),
         Err(reason) => {
             eprintln!("{reason}");
-            show_missing(mtm);
+            match reason {
+                Error::Changing => stop(&reason.to_string(), mtm),
+                _ => stop(MISSING, mtm),
+            }
         }
     }
 }
 
-fn load() -> Result<AppRecord, String> {
-    let bundle_id = NSBundle::mainBundle()
-        .bundleIdentifier()
-        .map(|id| id.to_string())
-        .unwrap_or_default();
-    let id = AppId::from_bundle_id(&bundle_id)
-        .ok_or_else(|| format!("\"{bundle_id}\" isn't an Islnd app."))?;
-    Store::new(&paths()).load(&id).map_err(|e| e.to_string())
+/// The record, and the lock that keeps islnd from deleting the app while it runs.
+fn load() -> Result<(AppRecord, File), Error> {
+    let bundle_id = NSBundle::mainBundle().bundleIdentifier();
+    let id = bundle_id.and_then(|id| AppId::from_bundle_id(&id.to_string()));
+    let id = id.ok_or(Error::InvalidId)?;
+    let paths = paths();
+    let held = hold_open(&id, &paths, PATIENCE)?;
+    Ok((Store::new(&paths).load(&id)?, held))
 }
 
 fn paths() -> Paths {
@@ -55,20 +85,18 @@ fn paths() -> Paths {
     Paths::data_only()
 }
 
-fn show_missing(mtm: MainThreadMarker) {
+fn stop(message: &str, mtm: MainThreadMarker) {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(
-        "This app's settings are missing. Open Islnd to repair it.",
-    ));
+    alert.setMessageText(&NSString::from_str(message));
     alert.addButtonWithTitle(&NSString::from_str("Quit"));
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
     alert.runModal();
 }
 
-fn run(record: AppRecord) {
+fn run(record: AppRecord, held: File) {
     let mut context = tauri::generate_context!();
     context.config_mut().identifier = record.id.bundle_id();
     context.config_mut().product_name = Some(record.name.clone());
@@ -79,72 +107,64 @@ fn run(record: AppRecord) {
     check::prepare(&record);
 
     let result = tauri::Builder::default()
+        .enable_macos_default_menu(false)
         .invoke_handler(tauri::generate_handler![
             commands::back,
             commands::forward,
             commands::reload,
             commands::home,
+            commands::new_tab,
+            commands::select_tab,
+            commands::close_tab,
+            commands::show_download,
             commands::open_in_browser,
+            commands::open_address,
+            commands::find,
+            commands::close_field,
         ])
         .setup(move |app| {
-            input::watch();
-            open_window(app, &record)?;
+            open(app, record)?;
             #[cfg(debug_assertions)]
             check::start(app);
             Ok(())
         })
-        .run(context);
-    if let Err(e) = result {
-        eprintln!("{e}");
-        std::process::exit(1);
+        .build(context);
+    match result {
+        Ok(app) => app.run(move |_, event| {
+            let _held = &held;
+            match event {
+                RunEvent::Reopen { .. } => window::show(),
+                RunEvent::Exit => {
+                    session::finish();
+                    questions::abandon();
+                    downloads::abandon();
+                }
+                _ => {}
+            }
+        }),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
     }
 }
 
-fn open_window(app: &mut App, record: &AppRecord) -> tauri::Result<()> {
-    let config = WindowConfig {
-        label: "main".to_owned(),
-        title: record.name.clone(),
-        width: WIDTH,
-        height: HEIGHT,
-        min_width: Some(480.0),
-        min_height: Some(320.0),
-        title_bar_style: TitleBarStyle::Overlay,
-        hidden_title: true,
-        traffic_light_position: record
-            .toolbar
-            .then_some(ConfigPosition { x: 20.0, y: 24.0 }),
-        ..WindowConfig::default()
-    };
-    #[cfg(debug_assertions)]
-    let config = check::adapt_window(app, config);
-    let layout = shell::layout(config.width, config.height, record.toolbar);
-    let window = WindowBuilder::from_config(app, &config)?.build()?;
-
-    let toolbar = WebviewBuilder::new("toolbar", WebviewUrl::App("index.html".into()))
-        .on_navigation(is_top_row)
-        .on_page_load(|_, page| {
-            if page.event() == PageLoadEvent::Finished {
-                site::push_row();
-            }
-        });
-    let toolbar = window.add_child(
-        site::common(toolbar),
-        LogicalPosition::new(layout.toolbar.x, layout.toolbar.y),
-        LogicalSize::new(layout.toolbar.width, layout.toolbar.height),
-    )?;
-    toolbar.with_webview(|platform| {
-        site::native(&platform).setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
-        );
-    })?;
-
-    site::start(app.handle(), &record.name, &record.url);
-    site::open(&window, 1, &record.url, layout.site)
-}
-
-fn is_top_row(url: &Url) -> bool {
-    // Tauri serves index.html at the bare address.
-    matches!(url.as_str(), "tauri://localhost" | "tauri://localhost/")
+fn open(app: &mut App, record: AppRecord) -> tauri::Result<()> {
+    let mtm = MainThreadMarker::new().expect("setup runs on the main thread");
+    let saved = session::start(paths(), record.id.clone());
+    downloads::tidy();
+    comfort::follow();
+    input::watch();
+    quit::watch(mtm);
+    menu::install(&record.name, record.tabs, mtm);
+    site::start(app.handle(), &record, &saved);
+    window::build(app, &record.name, saved.frame)?;
+    site::show_first();
+    for name in private::missing() {
+        eprintln!("this version of macOS lacks {name}");
+    }
+    settings::follow(app.handle().clone(), &paths(), record);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -152,16 +172,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_top_row_only_shows_its_own_page() {
-        assert!(is_top_row(&"tauri://localhost".parse().unwrap()));
-        for url in [
-            "tauri://localhost/other.html",
-            "tauri://evil/",
-            "https://localhost/",
-            "file:///index.html",
-            "about:blank",
-        ] {
-            assert!(!is_top_row(&url.parse().unwrap()), "{url}");
-        }
+    fn the_top_row_may_call_every_command_and_little_else() {
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/toolbar.json")).unwrap();
+        let mut wanted: Vec<_> = command_names::COMMANDS
+            .iter()
+            .map(|command| format!("allow-{}", command.replace('_', "-")))
+            .collect();
+        wanted.push("core:window:allow-start-dragging".into());
+        wanted.push("core:window:allow-internal-toggle-maximize".into());
+        assert_eq!(capability["permissions"], serde_json::json!(wanted));
+        assert_eq!(capability["webviews"], serde_json::json!(["toolbar"]));
     }
 }

@@ -1,0 +1,111 @@
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    thread::{self, sleep},
+    time::Duration,
+};
+
+use super::signing_in;
+
+pub static UP: AtomicBool = AtomicBool::new(true);
+static PORT: AtomicUsize = AtomicUsize::new(0);
+
+pub fn start(port: u16) {
+    PORT.store(port.into(), SeqCst);
+    let first = listen();
+    thread::spawn(move || serve(first));
+}
+
+fn listen() -> TcpListener {
+    let listener = TcpListener::bind(("127.0.0.1", PORT.load(SeqCst) as u16)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    listener
+}
+
+fn serve(first: TcpListener) {
+    let mut listener = Some(first);
+    loop {
+        if !UP.load(SeqCst) {
+            listener = None;
+        } else if listener.is_none() {
+            listener = Some(listen());
+        }
+        match listener.as_ref().map(TcpListener::accept) {
+            Some(Ok((stream, _))) => {
+                thread::spawn(move || {
+                    let _ = answer(stream);
+                });
+            }
+            _ => sleep(Duration::from_millis(5)),
+        }
+    }
+}
+
+fn answer(mut stream: std::net::TcpStream) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
+    let mut lines = BufReader::new(stream.try_clone()?).lines();
+    let request = lines.next().transpose()?.unwrap_or_default();
+    let mut headers = HashMap::new();
+    while let Some(line) = lines.next().transpose()?.filter(|line| !line.is_empty()) {
+        if let Some((name, value)) = line.split_once(": ") {
+            headers.insert(name.to_lowercase(), value.to_owned());
+        }
+    }
+    let address = request.split(' ').nth(1).unwrap_or_default();
+    let (path, query) = address.split_once('?').unwrap_or((address, ""));
+    if let Some(answer) = signing_in::answer(path, query, &headers) {
+        return stream.write_all(answer.as_bytes());
+    }
+    let page = match path {
+        "/" => include_str!("../../tests/fixtures/home.html"),
+        "/two" => include_str!("../../tests/fixtures/two.html"),
+        "/frame" => include_str!("../../tests/fixtures/frame.html"),
+        "/tabs" => include_str!("../../tests/fixtures/tabs.html"),
+        "/child" => include_str!("../../tests/fixtures/child.html"),
+        "/popup" => include_str!("../../tests/fixtures/popup.html"),
+        "/attack" => include_str!("../../tests/fixtures/attack.html"),
+        "/pest" => include_str!("../../tests/fixtures/pest.html"),
+        "/shop" => include_str!("../../tests/fixtures/shop.html"),
+        "/words" => include_str!("../../tests/fixtures/words.html"),
+        "/unsaved" => include_str!("../../tests/fixtures/unsaved.html"),
+        "/file" => return file(stream, query),
+        "/slow" => {
+            sleep(Duration::from_secs(3));
+            ""
+        }
+        _ => "",
+    };
+    let page = page.replace("{headers}", &serde_json::to_string(&headers).unwrap());
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
+        page.len()
+    )
+}
+
+fn file(mut stream: std::net::TcpStream, query: &str) -> std::io::Result<()> {
+    let query: HashMap<_, _> = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .collect();
+    let status = query.get("status").unwrap_or(&"200 OK").replace('+', " ");
+    let name = query.get("name").copied().unwrap_or("file");
+    let kind = query.get("type").unwrap_or(&"application/octet-stream");
+    let promised = if query.contains_key("cut") { 90_000 } else { 6 };
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {promised}\r\n\
+         Content-Disposition: attachment; filename*=UTF-8''{name}\r\nConnection: close\r\n\r\nabc"
+    )?;
+    stream.flush()?;
+    if query.contains_key("wait") {
+        sleep(Duration::from_millis(2500));
+    }
+    if promised == 6 {
+        stream.write_all(b"def")?;
+    }
+    Ok(())
+}

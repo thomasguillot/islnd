@@ -13,6 +13,7 @@ use crate::{AppId, Error, Paths, store::write_atomically};
 
 const SCHEMA: u32 = 1;
 const TAB_LIMIT: usize = 20;
+const ZOOM_LIMITS: RangeInclusive<f64> = 0.5..=3.0;
 const SIZE_LIMITS: RangeInclusive<f64> = 200.0..=20000.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -32,14 +33,22 @@ impl Frame {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedTab {
+    pub url: Url,
+    #[serde(default)]
+    pub title: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Stored")]
 pub struct SessionState {
     pub schema: u32,
     pub last_opened: Option<u64>,
     pub frame: Option<Frame>,
-    pub tabs: Vec<Url>,
+    pub tabs: Vec<SavedTab>,
     pub active: usize,
+    pub zoom: f64,
 }
 
 #[derive(Deserialize)]
@@ -52,16 +61,18 @@ struct Stored {
     tabs: Vec<Value>,
     #[serde(default)]
     active: Value,
+    #[serde(default)]
+    zoom: Value,
 }
 
 impl From<Stored> for SessionState {
     fn from(stored: Stored) -> Self {
         let wanted = stored.active.as_u64().unwrap_or_default() as usize;
-        let mut tabs: Vec<Url> = Vec::new();
+        let mut tabs: Vec<SavedTab> = Vec::new();
         let mut active = wanted;
         for (index, value) in stored.tabs.into_iter().enumerate() {
             match serde_json::from_value(value) {
-                Ok(url) => tabs.push(url),
+                Ok(tab) => tabs.push(tab),
                 Err(_) if index < wanted => active -= 1,
                 Err(_) if index == wanted => active = 0,
                 Err(_) => {}
@@ -73,6 +84,7 @@ impl From<Stored> for SessionState {
             frame: stored.frame,
             tabs,
             active,
+            zoom: usable_zoom(stored.zoom.as_f64()),
         }
     }
 }
@@ -85,6 +97,7 @@ impl Default for SessionState {
             frame: None,
             tabs: Vec::new(),
             active: 0,
+            zoom: 1.0,
         }
     }
 }
@@ -107,25 +120,30 @@ impl SessionState {
             frame: self.frame.filter(Frame::is_usable),
             tabs: self.tabs.iter().map(without_credentials).collect(),
             active: self.active,
+            zoom: usable_zoom(Some(self.zoom)),
         };
         let json = serde_json::to_vec_pretty(&state).map_err(|e| Error::Format(e.to_string()))?;
         write_atomically(&path, &json)?;
         Ok(())
     }
 
-    pub fn restorable(&self, home: &Url) -> (Vec<Url>, usize) {
+    pub fn restorable(&self, home: &Url) -> (Vec<SavedTab>, usize) {
         let mut tabs = Vec::new();
         let mut active = 0;
-        for (index, url) in self.tabs.iter().enumerate() {
-            if matches!(url.scheme(), "http" | "https") {
+        for (index, tab) in self.tabs.iter().enumerate() {
+            if matches!(tab.url.scheme(), "http" | "https") {
                 if index == self.active {
                     active = tabs.len();
                 }
-                tabs.push(without_credentials(url));
+                tabs.push(without_credentials(tab));
             }
         }
         if tabs.is_empty() {
-            return (vec![home.clone()], 0);
+            let home = SavedTab {
+                url: home.clone(),
+                title: String::new(),
+            };
+            return (vec![home], 0);
         }
         let start = active.saturating_sub(TAB_LIMIT - 1);
         let kept = tabs.into_iter().skip(start).take(TAB_LIMIT).collect();
@@ -153,12 +171,17 @@ fn refuse_newer(path: &Path) -> Result<(), Error> {
     }
 }
 
-fn without_credentials(url: &Url) -> Url {
-    let mut url = url.clone();
+fn without_credentials(tab: &SavedTab) -> SavedTab {
+    let mut tab = tab.clone();
     // Both fail only for addresses that can't hold credentials.
-    let _ = url.set_username("");
-    let _ = url.set_password(None);
-    url
+    let _ = tab.url.set_username("");
+    let _ = tab.url.set_password(None);
+    tab
+}
+
+fn usable_zoom(zoom: Option<f64>) -> f64 {
+    zoom.filter(|zoom| ZOOM_LIMITS.contains(zoom))
+        .unwrap_or(1.0)
 }
 
 fn usable_frame<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Frame>, D::Error> {

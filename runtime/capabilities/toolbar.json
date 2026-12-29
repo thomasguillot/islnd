@@ -7,7 +7,14 @@
     "allow-forward",
     "allow-reload",
     "allow-home",
+    "allow-new-tab",
+    "allow-select-tab",
+    "allow-close-tab",
+    "allow-show-download",
     "allow-open-in-browser",
+    "allow-open-address",
+    "allow-find",
+    "allow-close-field",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"
   ]

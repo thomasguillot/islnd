@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use islnd_core::{AppId, Error, Frame, Paths, SessionState};
+use islnd_core::{AppId, Error, Frame, Paths, SavedTab, SessionState};
 use tempfile::TempDir;
 use url::Url;
 
@@ -30,6 +30,17 @@ fn page(n: usize) -> Url {
     url(&format!("https://example.com/{n}"))
 }
 
+fn saved(url: Url) -> SavedTab {
+    SavedTab {
+        title: format!("Title of {}", url.path()),
+        url,
+    }
+}
+
+fn addresses(tabs: &[SavedTab]) -> Vec<Url> {
+    tabs.iter().map(|tab| tab.url.clone()).collect()
+}
+
 fn frame() -> Frame {
     Frame {
         x: -100.0,
@@ -41,7 +52,7 @@ fn frame() -> Frame {
 
 fn state(tabs: Vec<Url>, active: usize) -> SessionState {
     SessionState {
-        tabs,
+        tabs: tabs.into_iter().map(saved).collect(),
         active,
         ..SessionState::default()
     }
@@ -50,7 +61,7 @@ fn state(tabs: Vec<Url>, active: usize) -> SessionState {
 fn restorable(tabs: &[&str], active: usize) -> (Vec<String>, usize) {
     let home = url("https://home.test/");
     let (tabs, active) = state(tabs.iter().map(|t| url(t)).collect(), active).restorable(&home);
-    (tabs.iter().map(Url::to_string).collect(), active)
+    (tabs.iter().map(|tab| tab.url.to_string()).collect(), active)
 }
 
 #[test]
@@ -88,7 +99,7 @@ fn a_truncated_file_loads_as_the_default_and_can_be_replaced() {
     write(&paths, r#"{"schema":1,"tabs":["https://exa"#);
     assert_eq!(SessionState::load(&paths, &id), SessionState::default());
     state(vec![page(1)], 0).save(&paths, &id).unwrap();
-    assert_eq!(SessionState::load(&paths, &id).tabs, [page(1)]);
+    assert_eq!(addresses(&SessionState::load(&paths, &id).tabs), [page(1)]);
 }
 
 #[test]
@@ -140,7 +151,7 @@ fn a_bad_frame_is_dropped_without_the_rest() {
         saved.save(&paths, &id).unwrap();
         let loaded = SessionState::load(&paths, &id);
         assert_eq!(loaded.frame, None, "{x} {y} {width} {height}");
-        assert_eq!(loaded.tabs, [page(1)]);
+        assert_eq!(addresses(&loaded.tabs), [page(1)]);
     }
 }
 
@@ -157,13 +168,13 @@ fn a_bad_frame_in_the_file_is_dropped_without_the_rest() {
         write(
             &paths,
             &format!(
-                r#"{{"schema":1,"last_opened":5,"frame":{frame},"tabs":["https://example.com/1"],"active":0}}"#
+                r#"{{"schema":1,"last_opened":5,"frame":{frame},"tabs":[{{"url":"https://example.com/1"}}],"active":0}}"#
             ),
         );
         let loaded = SessionState::load(&paths, &id);
         assert_eq!(loaded.frame, None, "{frame}");
         assert_eq!(loaded.last_opened, Some(5));
-        assert_eq!(loaded.tabs, [page(1)]);
+        assert_eq!(addresses(&loaded.tabs), [page(1)]);
     }
 }
 
@@ -196,7 +207,10 @@ fn addresses_are_saved_without_credentials() {
     .unwrap();
     let written = fs::read_to_string(file(&paths)).unwrap();
     assert!(!written.contains("secret") && !written.contains("me@"));
-    assert_eq!(SessionState::load(&paths, &id).tabs, [page(1), page(2)]);
+    assert_eq!(
+        addresses(&SessionState::load(&paths, &id).tabs),
+        [page(1), page(2)]
+    );
 }
 
 #[test]
@@ -254,8 +268,8 @@ fn twenty_tabs_are_kept_and_the_active_one_is_among_them() {
     let all: Vec<Url> = (0..50).map(page).collect();
     for (active, first) in [(0, 0), (19, 0), (20, 1), (35, 16), (49, 30)] {
         let (tabs, kept) = state(all.clone(), active).restorable(&home);
-        assert_eq!(tabs, all[first..first + 20], "{active}");
-        assert_eq!(tabs[kept], page(active));
+        assert_eq!(addresses(&tabs), all[first..first + 20], "{active}");
+        assert_eq!(tabs[kept], saved(page(active)));
     }
 }
 
@@ -272,13 +286,14 @@ fn load_tabs(tabs_and_active: &str) -> SessionState {
     loaded
 }
 
-const MIXED: &str = r#""tabs":["nonsense","https://example.com/1",7,"https://example.com/2",null]"#;
+const MIXED: &str =
+    r#""tabs":["nonsense",{"url":"https://example.com/1"},7,{"url":"https://example.com/2"},null]"#;
 
 #[test]
 fn unreadable_tabs_are_dropped_and_the_same_page_stays_active() {
     for (active, expected) in [(1, 0), (3, 1), (0, 0), (2, 0), (4, 0)] {
         let loaded = load_tabs(&format!(r#"{MIXED},"active":{active}"#));
-        assert_eq!(loaded.tabs, [page(1), page(2)]);
+        assert_eq!(addresses(&loaded.tabs), [page(1), page(2)]);
         assert_eq!(loaded.active, expected, "{active}");
     }
 }
@@ -287,9 +302,39 @@ fn unreadable_tabs_are_dropped_and_the_same_page_stays_active() {
 fn a_missing_or_negative_active_tab_is_the_first() {
     for active in ["", r#","active":-1"#, r#","active":null"#] {
         let loaded = load_tabs(&format!(
-            r#""tabs":["https://example.com/1","https://example.com/2"]{active}"#
+            r#""tabs":[{{"url":"https://example.com/1"}},{{"url":"https://example.com/2"}}]{active}"#
         ));
-        assert_eq!(loaded.tabs, [page(1), page(2)]);
+        assert_eq!(addresses(&loaded.tabs), [page(1), page(2)]);
         assert_eq!(loaded.active, 0, "{active}");
+    }
+}
+
+#[test]
+fn a_tab_without_a_title_is_kept() {
+    let loaded = load_tabs(r#""tabs":[{"url":"https://example.com/1"}],"active":0"#);
+    assert_eq!(loaded.tabs[0].title, "");
+}
+
+#[test]
+fn the_zoom_is_kept_within_limits() {
+    let (_dir, paths, id) = setup();
+    assert_eq!(SessionState::default().zoom, 1.0);
+    for (zoom, expected) in [
+        (0.5, 0.5),
+        (1.25, 1.25),
+        (3.0, 3.0),
+        (0.49, 1.0),
+        (3.01, 1.0),
+        (f64::NAN, 1.0),
+    ] {
+        let state = SessionState {
+            zoom,
+            ..SessionState::default()
+        };
+        state.save(&paths, &id).unwrap();
+        assert_eq!(SessionState::load(&paths, &id).zoom, expected, "{zoom}");
+    }
+    for zoom in ["", r#","zoom":"big""#, r#","zoom":null"#, r#","zoom":9"#] {
+        assert_eq!(load_tabs(&format!(r#""tabs":[]{zoom}"#)).zoom, 1.0);
     }
 }

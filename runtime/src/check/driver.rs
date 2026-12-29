@@ -1,0 +1,334 @@
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    sync::{atomic::Ordering::SeqCst, mpsc::channel},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+use objc2::{
+    ClassType, MainThreadMarker, ffi, msg_send,
+    rc::{Retained, Weak},
+    runtime::{AnyClass, AnyObject, Imp, Sel},
+    sel,
+};
+use objc2_app_kit::{NSApplication, NSButton, NSTextField, NSView, NSWindow};
+use objc2_web_kit::WKWebView;
+use tauri::{AppHandle, Manager, Webview, Window};
+
+use super::{check, server};
+use crate::{geometry::TOOLBAR_HEIGHT, site, window};
+
+thread_local! {
+    static WATCHED: RefCell<Vec<Weak<WKWebView>>> = const { RefCell::new(Vec::new()) };
+}
+
+#[derive(Clone)]
+pub struct Driver {
+    pub app: AppHandle,
+    pub window: Window,
+    pub toolbar: Webview,
+    pub site: Webview,
+    /// How far down the window the page starts.
+    pub top: f64,
+}
+
+/// Someone else's app is in front during a check, and then no window of ours has the keyboard.
+/// The Edit menu needs one to know what it acts on.
+fn stand_in_as_key_window() {
+    unsafe extern "C-unwind" fn main(_: *const AnyObject, _: Sel) -> *mut NSWindow {
+        let window = window::native().filter(|window| window.attachedSheet().is_none());
+        window.map_or(std::ptr::null_mut(), Retained::autorelease_ptr)
+    }
+    let with = main as *const ();
+    unsafe { replace_method(NSApplication::class(), sel!(keyWindow), with) };
+}
+
+impl Driver {
+    pub fn new(app: &AppHandle) -> Self {
+        stand_in_as_key_window();
+        Self {
+            app: app.clone(),
+            window: app.get_window("main").unwrap(),
+            toolbar: app.get_webview("toolbar").unwrap(),
+            site: app
+                .get_webview(&format!("site-{}", site::active_id().unwrap()))
+                .unwrap(),
+            top: TOOLBAR_HEIGHT,
+        }
+    }
+
+    /// The same driver for the tab in front.
+    pub fn front(&self) -> Self {
+        let id = js(
+            &self.toolbar,
+            "document.querySelector('[data-active]')?.dataset.id??1",
+        );
+        self.tab(&id)
+    }
+
+    /// The title in the top row, which answers even while the page waits for an answer.
+    pub fn front_title(&self) -> String {
+        js(
+            &self.toolbar,
+            "(document.querySelector('[data-active] [role=tab]')??document.getElementById('title')).textContent",
+        )
+    }
+
+    pub fn open_tab(&self) -> Self {
+        let before = self.tab_ids().len();
+        self.click_command("new_tab");
+        self.until(|| {
+            self.tab_ids().len() == before + 1 && self.front().title().starts_with("Home")
+        });
+        self.key("\u{1b}", 53, false);
+        self.until(|| js(&self.toolbar, "field.hidden") == "true");
+        self.front()
+    }
+
+    pub fn tab(&self, id: &str) -> Self {
+        Self {
+            site: self.app.get_webview(&format!("site-{id}")).unwrap(),
+            ..self.clone()
+        }
+    }
+
+    pub fn popups(&self) -> Vec<Self> {
+        let mut labels: Vec<_> = self.app.windows().into_keys().collect();
+        labels.retain(|label| label.starts_with("popup-"));
+        labels.sort();
+        let popups = labels.iter().filter_map(|label| {
+            let window = self.app.get_window(label)?;
+            let site = self.app.get_webview(&label.replacen("popup", "site", 1))?;
+            Some(Self {
+                window,
+                site,
+                top: 0.0,
+                ..self.clone()
+            })
+        });
+        popups.collect()
+    }
+
+    pub fn tab_ids(&self) -> Vec<String> {
+        let ids = js(
+            &self.toolbar,
+            "[...document.querySelectorAll('.tab')].map(t=>t.dataset.id).join(' ')",
+        );
+        let ids: Vec<_> = ids.split_whitespace().map(ToOwned::to_owned).collect();
+        if ids.is_empty() {
+            vec!["1".into()]
+        } else {
+            ids
+        }
+    }
+
+    pub fn open(&self, path: &str) {
+        js(&self.site, &format!("(location.href='{path}',1)"));
+        self.until(|| {
+            js(
+                &self.site,
+                "location.pathname+location.search+document.readyState",
+            ) == format!("{path}complete")
+        });
+        sleep(Duration::from_millis(200));
+    }
+
+    pub fn until(&self, done: impl Fn() -> bool) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(8) {
+            if done() {
+                return true;
+            }
+            sleep(Duration::from_millis(100));
+        }
+        false
+    }
+
+    pub fn native<T: Send + 'static>(
+        &self,
+        act: impl FnOnce(&WKWebView) -> T + Send + 'static,
+    ) -> T {
+        // Tauri's own way needs a window, which a page has none of on its way to full screen.
+        let id = self
+            .site
+            .label()
+            .trim_start_matches("site-")
+            .parse()
+            .unwrap();
+        self.main(move |_| act(&site::view(id).unwrap()))
+    }
+
+    pub fn process(&self) -> i32 {
+        self.native(|webview| unsafe { msg_send![webview, _webProcessIdentifier] })
+    }
+
+    /// Remembers this webview without keeping it alive.
+    pub fn watch(&self) {
+        self.native(|webview| {
+            WATCHED.with_borrow_mut(|all| all.push(Weak::from(webview)));
+        });
+    }
+
+    pub fn still_alive(&self) -> usize {
+        self.main(|_| {
+            WATCHED.with_borrow(|all| all.iter().filter(|view| view.load().is_some()).count())
+        })
+    }
+
+    pub fn press_in_sheet(&self, title: &'static str) {
+        self.main(move |window| {
+            if let Some(view) = window.attachedSheet().and_then(|sheet| sheet.contentView()) {
+                press_button(&view, title);
+            }
+        });
+    }
+
+    pub fn wait(&self, name: &str, done: impl Fn() -> bool) {
+        sleep(Duration::from_millis(100));
+        let passed = self.until(done);
+        let seen = format!(
+            "{} | row {} | sheet {:?}",
+            self.title(),
+            self.row(),
+            self.sheet()
+        );
+        check(name, passed, seen);
+    }
+
+    pub fn title(&self) -> String {
+        js(&self.site, "document.title")
+    }
+
+    pub fn row(&self) -> String {
+        js(
+            &self.toolbar,
+            "['back','forward','reload'].map(c=>document.querySelector(`[data-command=${c}]`).ariaDisabled==='true').join(' ')",
+        )
+    }
+
+    pub fn failure(&self) -> String {
+        js(
+            &self.site,
+            "document.querySelector('[role=alert]')?.textContent",
+        )
+    }
+
+    pub fn set_server(&self, up: bool) {
+        server::UP.store(up, SeqCst);
+        sleep(Duration::from_millis(200));
+    }
+
+    pub fn main<T: Send + 'static>(&self, act: impl FnOnce(&NSWindow) -> T + Send + 'static) -> T {
+        let (send, receive) = channel();
+        let window = self.window.ns_window().unwrap() as usize;
+        self.app
+            .run_on_main_thread(move || {
+                let _ = send.send(act(unsafe { &*(window as *const NSWindow) }));
+            })
+            .unwrap();
+        receive.recv_timeout(Duration::from_secs(10)).unwrap()
+    }
+
+    pub fn sheet(&self) -> String {
+        self.main(|window| {
+            let mut texts = Vec::new();
+            if let Some(view) = window.attachedSheet().and_then(|sheet| sheet.contentView()) {
+                collect_text(&view, &mut texts);
+            }
+            texts.join(" ")
+        })
+    }
+
+    pub fn focus(&self) -> String {
+        self.main(|window| {
+            let site = site::active().unwrap();
+            let responder = window.firstResponder().unwrap();
+            match responder.downcast::<NSView>() {
+                Ok(view) if view.isDescendantOf(&site) => "site".to_owned(),
+                Ok(view) if view.class().name().to_string_lossy().contains("WebView") => {
+                    "toolbar".to_owned()
+                }
+                _ => "window".to_owned(),
+            }
+        })
+    }
+}
+
+/// Has every object of a class answer with a function of ours.
+///
+/// # Safety
+/// The function must take and return what the method does.
+pub unsafe fn replace_method(class: &AnyClass, selector: Sel, with: *const ()) {
+    unsafe {
+        let method = ffi::class_getInstanceMethod(class, selector);
+        let with = std::mem::transmute::<*const (), Imp>(with);
+        ffi::method_setImplementation(method.cast_mut(), with);
+    }
+}
+
+pub fn main_thread() -> MainThreadMarker {
+    MainThreadMarker::new().unwrap()
+}
+
+pub fn js(view: &Webview, expression: &str) -> String {
+    let (send, receive) = channel();
+    let script =
+        format!("(()=>{{try{{return String({expression})}}catch(e){{return 'ERR '+e}}}})()");
+    view.eval_with_callback(script, move |answer| {
+        let _ = send.send(answer);
+    })
+    .unwrap();
+    let answer = receive
+        .recv_timeout(Duration::from_secs(2))
+        .unwrap_or_default();
+    serde_json::from_str(&answer).unwrap_or(answer)
+}
+
+pub fn collect_text(view: &NSView, texts: &mut Vec<String>) {
+    for child in view.subviews() {
+        if let Some(field) = child.downcast_ref::<NSTextField>() {
+            let text = field.stringValue().to_string();
+            if !text.is_empty() {
+                texts.push(text);
+            }
+        }
+        collect_text(&child, texts);
+    }
+}
+
+fn press_button(view: &NSView, title: &str) {
+    for child in view.subviews() {
+        match child.downcast_ref::<NSButton>() {
+            Some(button) if button.title().to_string() == title => {
+                unsafe { button.performClick(None) };
+            }
+            _ => press_button(&child, title),
+        }
+    }
+}
+
+pub fn has_button(view: &NSView, title: &str) -> bool {
+    view.subviews().iter().any(|child| {
+        child
+            .downcast_ref::<NSButton>()
+            .is_some_and(|button| button.title().to_string() == title)
+            || has_button(&child, title)
+    })
+}
+
+impl Driver {
+    /// Waits for a picture to be taken, when someone asked for one.
+    pub fn hold(&self, name: &str) {
+        let Some(signal) = std::env::var_os("ISLND_CHECK_HOLD").map(PathBuf::from) else {
+            return;
+        };
+        super::log(&format!("READY {name}"));
+        for _ in 0..600 {
+            if std::fs::remove_file(&signal).is_ok() {
+                break;
+            }
+            sleep(Duration::from_millis(100));
+        }
+    }
+}
