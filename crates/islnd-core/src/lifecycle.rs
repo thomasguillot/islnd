@@ -15,8 +15,8 @@ use tempfile::NamedTempFile;
 use crate::{
     AppId, AppRecord, Error, IconSource, Paths, Store,
     bundle::{
-        EXECUTABLE, Template, app_path, find_installed, icon_file, icon_set, install, install_over,
-        installed_icon_set, installed_version, take_back,
+        EXECUTABLE, Template, app_path, find_installed, has_current_format, icon_file, icon_set,
+        install, install_over, installed_icon_set, installed_version, take_back,
     },
 };
 
@@ -225,6 +225,7 @@ pub fn refresh(
         return Ok(Refreshed::Deferred);
     }
     if installed_version(&app).as_ref() == Some(&template.version)
+        && has_current_format(&app)
         && installed_icon_set(&app).as_deref() == icon_set(&record.icon, template.macos)
     {
         return Ok(Refreshed::Current);

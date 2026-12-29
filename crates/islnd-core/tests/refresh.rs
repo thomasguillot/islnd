@@ -332,6 +332,41 @@ fn refresh_updates_an_old_app_and_keeps_its_bundle_id() {
 }
 
 #[test]
+fn refresh_rebuilds_an_app_built_before_the_current_format() {
+    let s = setup();
+    let record = record("Mail");
+    let app = s.create(&record).unwrap();
+    let file = app.join("Contents/Info.plist");
+    for old in [None, Some(1)] {
+        let mut info = plist::Value::from_file(&file)
+            .unwrap()
+            .into_dictionary()
+            .unwrap();
+        info.remove("IslndFormat");
+        info.remove("NSAppTransportSecurity");
+        if let Some(format) = old {
+            info.insert("IslndFormat".into(), format.into());
+        }
+        plist::Value::Dictionary(info).to_file_xml(&file).unwrap();
+        assert_eq!(
+            s.refresh(&record, &Fake(false)).unwrap(),
+            Refreshed::Updated,
+            "{old:?}"
+        );
+        let info = plist::Value::from_file(&file).unwrap();
+        assert!(
+            info.as_dictionary()
+                .unwrap()
+                .contains_key("NSAppTransportSecurity")
+        );
+        assert_eq!(
+            s.refresh(&record, &Fake(false)).unwrap(),
+            Refreshed::Current
+        );
+    }
+}
+
+#[test]
 fn refresh_never_reinstalls_a_deleted_app() {
     let mut s = setup();
     let record = record("Mail");

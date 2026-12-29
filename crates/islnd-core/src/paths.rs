@@ -1,5 +1,7 @@
 use std::{
     env,
+    ffi::CString,
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 
@@ -12,10 +14,19 @@ pub struct Paths {
 
 impl Paths {
     pub fn system() -> Self {
-        let home = env::home_dir().expect("no home folder");
         Self {
-            data: home.join("Library/Application Support/com.thomasguillot.islnd"),
-            apps: apps_folder(Path::new("/Applications"), &home),
+            apps: apps_folder(Path::new("/Applications"), &home()),
+            ..Self::data_only()
+        }
+    }
+
+    /// The system's data folder, for a caller that never installs apps. It touches nothing on
+    /// disk, and `apps` is only a placeholder inside the data folder.
+    pub fn data_only() -> Self {
+        let data = home().join("Library/Application Support/com.thomasguillot.islnd");
+        Self {
+            apps: data.join("Applications"),
+            data,
         }
     }
 
@@ -24,20 +35,68 @@ impl Paths {
     }
 }
 
-// Creating a file is the only check that also accounts for ACLs and read-only volumes.
+fn home() -> PathBuf {
+    env::home_dir().expect("no home folder")
+}
+
 fn apps_folder(shared: &Path, home: &Path) -> PathBuf {
-    if tempfile::tempfile_in(shared).is_ok() {
+    if is_writable(shared) {
         shared.to_owned()
     } else {
         home.join("Applications")
     }
 }
 
+// access(2) also accounts for ACLs and read-only volumes, and writes nothing.
+fn is_writable(path: &Path) -> bool {
+    CString::new(path.as_os_str().as_bytes())
+        // SAFETY: the pointer comes from a CString that lives until the call returns.
+        .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
+}
+
 #[cfg(test)]
 mod tests {
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command, time::SystemTime};
 
     use super::*;
+
+    #[test]
+    fn the_runtime_gets_the_system_data_folder() {
+        let paths = Paths::data_only();
+        assert!(
+            paths
+                .data
+                .ends_with("Library/Application Support/com.thomasguillot.islnd")
+        );
+        assert_eq!(paths.apps, paths.data.join("Applications"));
+    }
+
+    #[test]
+    fn checking_the_shared_folder_writes_nothing() {
+        let shared = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let before = fs::File::open(shared.path()).unwrap();
+        before.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        apps_folder(shared.path(), home.path());
+        let after = fs::metadata(shared.path()).unwrap().modified().unwrap();
+        assert_eq!(after, SystemTime::UNIX_EPOCH);
+    }
+
+    #[test]
+    fn falls_back_when_an_acl_forbids_adding_to_the_shared_folder() {
+        let shared = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let status = Command::new("/bin/chmod")
+            .args(["+a", "everyone deny add_file"])
+            .arg(shared.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(
+            apps_folder(shared.path(), home.path()),
+            home.path().join("Applications")
+        );
+    }
 
     #[test]
     fn uses_the_shared_folder_when_it_is_writable() {

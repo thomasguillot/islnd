@@ -52,7 +52,7 @@ fn paths() -> Paths {
             data: data.into(),
         };
     }
-    Paths::system()
+    Paths::data_only()
 }
 
 fn show_missing(mtm: MainThreadMarker) {

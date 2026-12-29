@@ -180,6 +180,21 @@ fn installs_a_signed_bundle() {
 }
 
 #[test]
+fn web_pages_may_use_plain_http_and_nothing_else_is_relaxed() {
+    let s = setup();
+    let app = s.install(&record("Mail")).unwrap();
+    let info = plist::Value::from_file(app.join("Contents/Info.plist")).unwrap();
+    let info = info.as_dictionary().unwrap();
+    let mut transport = plist::Dictionary::new();
+    transport.insert("NSAllowsArbitraryLoadsInWebContent".into(), true.into());
+    assert_eq!(
+        info["NSAppTransportSecurity"].as_dictionary(),
+        Some(&transport)
+    );
+    assert_eq!(info["IslndFormat"].as_unsigned_integer(), Some(2));
+}
+
+#[test]
 fn name_with_accents_quotes_and_emoji_makes_a_valid_bundle() {
     let s = setup();
     let name = "À Côté & \"Co\" 'x' <y> $(z) 📬";

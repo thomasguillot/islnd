@@ -21,6 +21,9 @@ const ICON: &str = "icon.icns";
 const BUILD: &str = "build.app";
 const OUT: &str = "out.app";
 const ICON_SET: &str = "IslndIconSet";
+const FORMAT_KEY: &str = "IslndFormat";
+// Raise it when installed apps need their Info.plist written again.
+const FORMAT: u64 = 2;
 
 pub struct Template {
     pub runtime: PathBuf,
@@ -42,6 +45,12 @@ pub(crate) fn icon_set(icon: &IconSource, macos: u32) -> Option<&'static str> {
         IconSource::Preset(_) => Some("classic"),
         IconSource::Custom | IconSource::File(_) => None,
     }
+}
+
+pub(crate) fn has_current_format(app: &Path) -> bool {
+    info(app).is_some_and(|info| {
+        info.get(FORMAT_KEY).and_then(Value::as_unsigned_integer) == Some(FORMAT)
+    })
 }
 
 pub(crate) fn installed_icon_set(app: &Path) -> Option<String> {
@@ -334,6 +343,11 @@ fn info_plist(record: &AppRecord, template: &Template) -> Dictionary {
     .map(|(key, value)| (key.to_owned(), Value::from(value)))
     .collect();
     info.insert("NSHighResolutionCapable".to_owned(), true.into());
+    info.insert(FORMAT_KEY.to_owned(), FORMAT.into());
+    // Lets the sites load over plain http, without relaxing anything for the app itself.
+    let mut transport = Dictionary::new();
+    transport.insert("NSAllowsArbitraryLoadsInWebContent".to_owned(), true.into());
+    info.insert("NSAppTransportSecurity".to_owned(), transport.into());
     if let Some(set) = icon_set(&record.icon, template.macos) {
         info.insert(ICON_SET.to_owned(), set.into());
     }
