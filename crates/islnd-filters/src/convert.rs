@@ -1,7 +1,4 @@
-use std::{
-    collections::{HashMap, HashSet},
-    panic::catch_unwind,
-};
+use std::{collections::HashSet, panic::catch_unwind};
 
 use adblock::{
     content_blocking::{
@@ -9,9 +6,13 @@ use adblock::{
     },
     lists::{ParseOptions, ParsedLine, parse_filter},
 };
-use regex::Regex;
 
-use crate::{Problem, SignIn, Source, sign_in::allow};
+use crate::{
+    Problem, SignIn, Source,
+    checks::{is_narrow, is_ordinary, only_valid_sites},
+    hiding::{Shown, hiding, unhidden_sites},
+    sign_in::allow,
+};
 
 /// Goes up when the same list gives other rules than before.
 const FORMAT: u32 = 1;
@@ -28,19 +29,6 @@ const WILDCARDS: usize = 5;
 const ALL_WILDCARDS: usize = 10_000;
 
 const SEPARATOR: &str = "[^a-zA-Z0-9_.%-]";
-const WHOLE_PAGE: [&str; 4] = ["*", "html", "body", ":root"];
-/// Ordinary addresses. A rule for all sites that matches one of them is a mistake or worse.
-const ORDINARY: [&str; 8] = [
-    "https://www.example.com/",
-    "https://example.org/index.html",
-    "http://docs.example.net/css/style.css",
-    "https://example.io/app.js?v=1",
-    "https://static.example.co.uk/images/logo.png",
-    "https://api.example.de/v1/items",
-    "https://www.example.com.au/news/2026/",
-    "https://example.co.jp/video.mp4",
-];
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
     pub id: String,
@@ -213,7 +201,7 @@ fn group(rule: &CbRule) -> Group {
     }
 }
 
-fn converted(rule: ParsedLine) -> Vec<CbRule> {
+pub(crate) fn converted(rule: ParsedLine) -> Vec<CbRule> {
     let made = CbRuleEquivalent::try_from(rule).map(IntoIterator::into_iter);
     made.map(Iterator::collect).unwrap_or_default()
 }
@@ -275,144 +263,4 @@ fn ends(pattern: &str, url_filter: &str) -> Vec<String> {
     } else {
         vec![format!("{url_filter}{SEPARATOR}"), format!("{url_filter}$")]
     }
-}
-
-/// Whether the pattern names a host that is more than a suffix such as "co.uk".
-fn is_narrow(pattern: &str) -> bool {
-    let Some(rest) = pattern.strip_prefix("||") else {
-        return false;
-    };
-    let host = rest
-        .split(['/', '^', '?', '*', ':', '|'])
-        .next()
-        .unwrap_or_default();
-    host.trim_matches('.').contains('.') && host.len() > 6
-}
-
-fn is_ordinary(url_filters: &[String]) -> bool {
-    url_filters.iter().any(|url_filter| {
-        let pattern = Regex::new(&format!("(?i){url_filter}"));
-        pattern.map_or(true, |pattern| {
-            ORDINARY.iter().any(|address| pattern.is_match(address))
-        })
-    })
-}
-
-/// One host that WebKit doesn't take would void the whole list.
-fn is_valid(site: &str) -> bool {
-    let host = site.strip_prefix('*').unwrap_or(site);
-    let allowed = |byte: u8| {
-        byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'_')
-    };
-    !host.is_empty() && host.bytes().all(allowed)
-}
-
-/// More than "com", which would stand for every site under it.
-fn is_whole_site(site: &str) -> bool {
-    is_valid(site) && site.trim_matches(['*', '.']).contains('.')
-}
-
-/// None if no site is left to hold for, or one that is to be spared can't be named.
-fn only_valid_sites(trigger: &mut CbTrigger) -> Option<()> {
-    if let Some(sites) = &mut trigger.if_domain {
-        sites.retain(|site| is_whole_site(site));
-        if sites.is_empty() {
-            return None;
-        }
-    }
-    let mut spared = trigger.unless_domain.iter().flatten();
-    spared.all(|site| is_valid(site)).then_some(())
-}
-
-fn hiding(line: &str, rule: ParsedLine) -> Option<CbRule> {
-    let mut rule = converted(rule).pop()?;
-    let trigger = &mut rule.trigger;
-    // The converter drops a site it can't read, and the rule would then hold everywhere.
-    if !line.starts_with('#') && trigger.if_domain.is_none() && trigger.unless_domain.is_none() {
-        return None;
-    }
-    only_valid_sites(trigger)?;
-    let selector = rule.action.selector.as_deref()?;
-    let whole_page = |part: &str| WHOLE_PAGE.contains(&part.trim().to_ascii_lowercase().as_str());
-    (!selector.split(',').any(whole_page)).then_some(rule)
-}
-
-/// The sites of a line such as `@@||mail.test^$generichide`. A path isn't looked at.
-fn unhidden_sites(line: &str) -> Vec<String> {
-    let Some((pattern, options)) = line.rsplit_once('$') else {
-        return Vec::new();
-    };
-    let host = pattern
-        .strip_prefix("@@||")
-        .and_then(|rest| rest.split(['/', '^', '?', ':']).next());
-    let listed = options
-        .split(',')
-        .find_map(|option| option.strip_prefix("domain="));
-    let sites: Vec<&str> = match host {
-        Some(host) => vec![host],
-        None => listed
-            .into_iter()
-            .flat_map(|sites| sites.split('|'))
-            .collect(),
-    };
-    let sites = sites
-        .into_iter()
-        .map(|site| format!("*{}", site.to_ascii_lowercase()));
-    sites.filter(|site| is_whole_site(site)).collect()
-}
-
-/// What `fine.test#@#.banner` says. The converter makes a rule of it that hides the thing
-/// everywhere else, even when nothing else does.
-#[derive(Default)]
-struct Shown(HashMap<String, Spared>);
-
-#[derive(Default)]
-struct Spared {
-    sites: Vec<String>,
-    everywhere: bool,
-}
-
-impl Shown {
-    fn add(&mut self, line: &str) {
-        let Some((sites, selector)) = line.split_once("#@#") else {
-            return;
-        };
-        let spared = self.0.entry(selector.trim().to_owned()).or_default();
-        for site in sites.split(',').map(str::trim) {
-            let site = site.to_ascii_lowercase();
-            let site = idna::domain_to_ascii(&site).map(|site| format!("*{site}"));
-            match site {
-                Ok(site) if is_valid(&site) => spared.sites.push(site),
-                _ => spared.everywhere = true,
-            }
-        }
-    }
-
-    fn leave_out(&self, mut rule: CbRule) -> Option<CbRule> {
-        let selector = rule.action.selector.as_deref()?.trim();
-        let Some(spared) = self.0.get(selector) else {
-            return Some(rule);
-        };
-        if spared.everywhere {
-            return None;
-        }
-        let trigger = &mut rule.trigger;
-        if let Some(sites) = &mut trigger.if_domain {
-            // WebKit can't hold a rule to a site and spare a part of it.
-            sites.retain(|site| !spared.sites.iter().any(|other| overlap(site, other)));
-            return (!sites.is_empty()).then_some(rule);
-        }
-        let unless = trigger.unless_domain.get_or_insert_default();
-        unless.extend(spared.sites.iter().cloned());
-        Some(rule)
-    }
-}
-
-fn overlap(one: &str, other: &str) -> bool {
-    let (one, other) = (one.trim_start_matches('*'), other.trim_start_matches('*'));
-    let within = |host: &str, site: &str| {
-        host.strip_suffix(site)
-            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
-    };
-    within(one, other) || within(other, one)
 }

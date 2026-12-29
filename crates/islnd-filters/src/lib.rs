@@ -1,5 +1,7 @@
+mod checks;
 mod convert;
 mod fetch;
+mod hiding;
 mod sign_in;
 
 use thiserror::Error;
