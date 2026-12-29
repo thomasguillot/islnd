@@ -1,16 +1,25 @@
 mod address;
 #[cfg(debug_assertions)]
 mod check;
+mod closing;
 #[cfg(any(debug_assertions, test))]
 mod command_names;
 mod commands;
 mod delegate;
 mod dialogs;
 mod downloads;
+mod failure;
+mod geometry;
 mod input;
+mod landing;
 mod later;
 mod links;
+mod new_window;
+mod opening;
+mod permission;
+mod popup;
 mod questions;
+mod row;
 mod shell;
 mod site;
 
@@ -136,14 +145,15 @@ fn open_window(app: &mut App, record: &AppRecord) -> tauri::Result<()> {
     };
     #[cfg(debug_assertions)]
     let config = check::adapt_window(app, config);
-    let layout = shell::layout(config.width, config.height, record.toolbar);
+    let layout = geometry::layout(config.width, config.height, record.toolbar);
     let window = WindowBuilder::from_config(app, &config)?.build()?;
 
+    site::start(&window, &record.name, &record.url, record.toolbar);
     let toolbar = WebviewBuilder::new("toolbar", WebviewUrl::App("index.html".into()))
         .on_navigation(is_top_row)
         .on_page_load(|_, page| {
             if page.event() == PageLoadEvent::Finished {
-                site::push_row();
+                row::push_row();
             }
         });
     let toolbar = window.add_child(
@@ -152,12 +162,14 @@ fn open_window(app: &mut App, record: &AppRecord) -> tauri::Result<()> {
         LogicalSize::new(layout.toolbar.width, layout.toolbar.height),
     )?;
     toolbar.with_webview(|platform| {
-        site::native(&platform).setAutoresizingMask(
+        let view = site::native(&platform);
+        view.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
         );
+        site::keep_top_row(view);
     })?;
 
-    site::start(&window, &record.name, &record.url, record.toolbar)
+    site::open_first(&window)
 }
 
 fn is_top_row(url: &Url) -> bool {

@@ -6,8 +6,9 @@ use objc2_foundation::NSString;
 use objc2_web_kit::WKFrameInfo;
 
 use crate::{
-    address::readable_host,
+    closing,
     later::later,
+    links,
     questions::{self, Question},
     site,
 };
@@ -60,16 +61,15 @@ impl Patience {
 
 /// The frame that asked, not the page around it: an ad must not borrow the site's name.
 pub fn asker(frame: Option<&WKFrameInfo>) -> String {
-    let host = frame
-        .map(|frame| unsafe { frame.securityOrigin().host() }.to_string())
-        .unwrap_or_default();
-    if !host.is_empty() {
-        readable_host(&host)
-    } else if frame.is_some_and(|frame| unsafe { frame.isMainFrame() }) {
-        "This page".to_owned()
-    } else {
-        "An embedded page".to_owned()
-    }
+    links::frame_host(frame).unwrap_or_else(|| {
+        let main = frame.is_some_and(|frame| unsafe { frame.isMainFrame() });
+        let name = if main {
+            "This page"
+        } else {
+            "An embedded page"
+        };
+        name.to_owned()
+    })
 }
 
 pub fn alert(site: u32, frame: &WKFrameInfo, message: &NSString, done: &DynBlock<dyn Fn()>) {
@@ -123,7 +123,7 @@ pub fn prompt(
 }
 
 pub fn leave(site: u32, frame: &WKFrameInfo, done: &DynBlock<dyn Fn(Bool)>) {
-    if site::is_closing(site) {
+    if closing::is_closing(site) {
         site::show(site);
     }
     let question = Question {
@@ -136,11 +136,11 @@ pub fn leave(site: u32, frame: &WKFrameInfo, done: &DynBlock<dyn Fn(Bool)>) {
     questions::ask(site, question, move |answer| {
         let leave = answer.button != Some(0);
         if !leave {
-            site::keep_open(site);
+            closing::keep_open(site);
         }
         done.call((Bool::new(leave),));
-        if site::is_closing(site) {
-            later(CLOSED_BY, move || site::close(site));
+        if closing::is_closing(site) {
+            later(CLOSED_BY, move || closing::close(site));
         }
     });
 }

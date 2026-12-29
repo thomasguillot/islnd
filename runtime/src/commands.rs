@@ -1,7 +1,7 @@
 use objc2_foundation::{NSString, NSURL};
 use tauri::AppHandle;
 
-use crate::{downloads, links, site};
+use crate::{closing, downloads, links, opening, site};
 
 #[tauri::command]
 pub fn back(app: AppHandle) {
@@ -43,7 +43,7 @@ pub fn open_in_browser(app: AppHandle) {
 
 #[tauri::command]
 pub fn new_tab(app: AppHandle) {
-    site::on_main(&app, site::open_home);
+    site::on_main(&app, opening::open_home);
 }
 
 #[tauri::command]
@@ -53,7 +53,7 @@ pub fn select_tab(app: AppHandle, id: u32) {
 
 #[tauri::command]
 pub fn close_tab(app: AppHandle, id: u32) {
-    site::on_main(&app, move || site::request_close(id));
+    site::on_main(&app, move || closing::request(id));
 }
 
 #[tauri::command]

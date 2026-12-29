@@ -1,10 +1,11 @@
 use objc2::{msg_send, rc::Retained, runtime::NSObjectProtocol, sel};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::NSURL;
-use objc2_web_kit::{WKNavigationAction, WKWebView};
+use objc2_web_kit::{WKFrameInfo, WKNavigationAction, WKWebView};
 use tauri::Url;
 
 use crate::{
+    address::readable_host,
     dialogs::asker,
     input::{self, Use},
     questions::{self, Question},
@@ -59,4 +60,9 @@ pub fn ask(site: u32, action: &WKNavigationAction, scheme: &str) {
             open(&url);
         }
     });
+}
+
+pub fn frame_host(frame: Option<&WKFrameInfo>) -> Option<String> {
+    let host = unsafe { frame?.securityOrigin().host() }.to_string();
+    (!host.is_empty()).then(|| readable_host(&host))
 }

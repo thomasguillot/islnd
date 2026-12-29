@@ -9,7 +9,7 @@ use super::{
     driver::{Driver, js, main_thread},
     expect, opened,
 };
-use crate::{command_names::COMMANDS, input, shell::TOOLBAR_HEIGHT, site};
+use crate::{command_names::COMMANDS, geometry::TOOLBAR_HEIGHT, input, site};
 
 const BUILT_IN: [&str; 2] = ["plugin:window|start_dragging", "plugin:window|close"];
 const MESSAGE: &str = "Can't reach 127.0.0.1. Check your connection, then reload.";

@@ -6,38 +6,30 @@ use std::{
 
 use block2::DynBlock;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Retained, Weak},
     runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel},
     sel,
 };
 use objc2_foundation::{
-    NSDictionary, NSError, NSHTTPURLResponse, NSKeyValueObservingOptions, NSNumber,
-    NSObjectNSKeyValueObserverRegistration, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain,
-    NSURLErrorFailingURLErrorKey, NSURLErrorFailingURLPeerTrustErrorKey,
-    NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
-    NSURLErrorServerCertificateNotYetValid, NSURLErrorServerCertificateUntrusted, NSURLRequest,
+    NSDictionary, NSError, NSHTTPURLResponse, NSKeyValueObservingOptions,
+    NSObjectNSKeyValueObserverRegistration, NSString,
 };
 use objc2_web_kit::{
-    WKContentWorld, WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction,
-    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration,
-    WKWindowFeatures,
+    WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
+    WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKUIDelegate,
+    WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 use tauri::Url;
 
 use crate::{
     address::readable_host,
+    closing,
     dialogs::{self, Patience, Turn},
-    downloads,
-    input::{self, Use},
+    downloads, failure,
     later::later,
-    links, questions,
-    shell::{
-        LinkAction, NewWindow, can_download, classify, new_window, not_private_page, stopped_page,
-        unreachable_page,
-    },
-    site::{self, Source},
+    links, new_window, permission, questions, row,
+    shell::{LinkAction, can_download, classify},
 };
 
 const OBSERVED: [&str; 6] = [
@@ -107,7 +99,7 @@ define_class!(
         #[unsafe(method(pushRow))]
         fn push_row(&self) {
             self.ivars().push_planned.set(false);
-            site::changed(self.ivars().id);
+            row::changed(self.ivars().id);
         }
 
         // Not public. Without it, the web engine leaves pages without asking.
@@ -138,7 +130,7 @@ define_class!(
                 return handler.call((WKNavigationActionPolicy::Cancel,));
             };
             if unsafe { action.shouldPerformDownload() } {
-                let host = frame_host(unsafe { action.sourceFrame() }.as_deref());
+                let host = links::frame_host(unsafe { action.sourceFrame() }.as_deref());
                 let handler = handler.copy();
                 return self.allow_download(&url, host, move |yes| {
                     handler.call((if yes {
@@ -148,7 +140,7 @@ define_class!(
                     },));
                 });
             }
-            let allowed = self.allows(action, &url) && !self.open_as_tab(webview, action, &url);
+            let allowed = self.allows(action, &url) && !new_window::open_as_tab(self.ivars().id, webview, action, &url);
             handler.call((if allowed {
                 WKNavigationActionPolicy::Allow
             } else {
@@ -197,7 +189,7 @@ define_class!(
                 let _: () =
                     unsafe { msg_send![&wry, webView: webview, didCommitNavigation: navigation] };
             }
-            site::changed(self.ivars().id);
+            row::changed(self.ivars().id);
         }
 
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
@@ -227,7 +219,7 @@ define_class!(
             if before.is_none_or(|at| at.elapsed() >= CRASHED_AGAIN) {
                 unsafe { webview.reload() };
             } else if let Some(url) = unsafe { webview.URL() } {
-                show_instead(webview, &url, stopped_page);
+                failure::show_instead(webview, &url, failure::stopped_page);
             }
         }
 
@@ -238,14 +230,7 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
-            let Some(url) = failed_page(error) else {
-                return;
-            };
-            if is_certificate_problem(error) {
-                show_instead(webview, &url, not_private_page);
-            } else {
-                show_instead(webview, &url, unreachable_page);
-            }
+            failure::report(webview, error);
         }
     }
 
@@ -258,15 +243,15 @@ define_class!(
             action: &WKNavigationAction,
             features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            self.make_window(webview, configuration, action, features)
+            new_window::open(self.ivars().id, webview, configuration, action, features)
         }
 
         #[unsafe(method(webViewDidClose:))]
         fn closed(&self, _webview: &WKWebView) {
             let id = self.ivars().id;
             // The web engine gives a slow page up, even while its question is on screen.
-            if !(site::is_closing(id) && questions::waiting(id)) {
-                later(0.0, move || site::close(id));
+            if !(closing::is_closing(id) && questions::waiting(id)) {
+                later(0.0, move || closing::close(id));
             }
         }
 
@@ -329,71 +314,9 @@ impl SiteDelegate {
         }
     }
 
-    fn make_window(
-        &self,
-        webview: &WKWebView,
-        configuration: &WKWebViewConfiguration,
-        action: &WKNavigationAction,
-        features: &WKWindowFeatures,
-    ) -> Option<Retained<WKWebView>> {
-        let id = self.ivars().id;
-        let url = wanted_page(action)?;
-        let number = |number: Option<Retained<NSNumber>>| number.map(|number| number.doubleValue());
-        let size = unsafe { (number(features.width()), number(features.height())) };
-        let position = unsafe { (number(features.x()), number(features.y())) };
-        let kind = new_window(&url, size.0.is_some() || size.1.is_some());
-        if let NewWindow::External(url) = &kind {
-            links::ask(id, action, url.scheme());
-        }
-        if !matches!(kind, NewWindow::Tab | NewWindow::Popup) {
-            return None;
-        }
-        let background = input::take(id, Use::Window)?;
-        let configuration = configuration.retain();
-        let (new, view) = if kind == NewWindow::Popup {
-            site::open_popup(webview, &url, configuration, size, position)?
-        } else {
-            site::open_tab(Source::Page(&url, configuration), background)?
-        };
-        input::lend_download(new);
-        Some(view)
-    }
-
-    /// Turns a middle or Command click on a link into a tab. The frame opens it itself, so the
-    /// address gets the request a link would send.
-    fn open_as_tab(&self, webview: &WKWebView, action: &WKNavigationAction, url: &Url) -> bool {
-        let followed = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
-        let stays = unsafe { action.targetFrame() }.is_some();
-        if !followed || !stays || !input::wants_tab(self.ivars().id) {
-            return false;
-        }
-        let request = unsafe { action.request() };
-        let referrer = request.valueForHTTPHeaderField(&NSString::from_str("Referer"));
-        let features = if referrer.is_some() {
-            "noopener"
-        } else {
-            "noreferrer"
-        };
-        let address = serde_json::to_string(url.as_str()).expect("text is always valid JSON");
-        let script = NSString::from_str(&format!(
-            "window.open({address}, \"_blank\", \"{features}\")"
-        ));
-        let mtm = MainThreadMarker::from(webview);
-        unsafe {
-            let world = WKContentWorld::worldWithName(&NSString::from_str("islnd"), mtm);
-            webview.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-                &script,
-                action.sourceFrame().as_deref(),
-                &world,
-                None,
-            );
-        }
-        true
-    }
-
     fn allow_download(&self, url: &Url, host: Option<String>, decide: impl FnOnce(bool) + 'static) {
         if can_download(url) {
-            downloads::allow(self.ivars().id, host, decide);
+            permission::ask(self.ivars().id, host, decide);
         } else {
             decide(false);
         }
@@ -402,27 +325,12 @@ impl SiteDelegate {
     fn follow(&self, download: &WKDownload) {
         downloads::follow(download);
         let id = self.ivars().id;
-        later(0.0, move || site::close_if_empty(id));
+        later(0.0, move || closing::close_if_empty(id));
     }
 }
 
 fn responds(object: &AnyObject, selector: Sel) -> bool {
     unsafe { msg_send![object, respondsToSelector: selector] }
-}
-
-// window.open() without an address asks for an empty page.
-fn wanted_page(action: &WKNavigationAction) -> Option<Url> {
-    let request = unsafe { action.request() };
-    let text = request.URL().and_then(|url| url.absoluteString());
-    match text.map(|text| text.to_string()).as_deref() {
-        None | Some("") => Url::parse("about:blank").ok(),
-        Some(text) => Url::parse(text).ok(),
-    }
-}
-
-fn frame_host(frame: Option<&WKFrameInfo>) -> Option<String> {
-    let host = unsafe { frame?.securityOrigin().host() }.to_string();
-    (!host.is_empty()).then(|| readable_host(&host))
 }
 
 fn is_attachment(response: &NSHTTPURLResponse) -> bool {
@@ -432,40 +340,6 @@ fn is_attachment(response: &NSHTTPURLResponse) -> bool {
         let kind = header.split(';').next().unwrap_or_default();
         kind.trim().eq_ignore_ascii_case("attachment")
     })
-}
-
-fn failed_page(error: &NSError) -> Option<Retained<NSURL>> {
-    let network = unsafe { NSURLErrorDomain };
-    if *error.domain() != *network || error.code() == NSURLErrorCancelled {
-        return None;
-    }
-    let key = unsafe { NSURLErrorFailingURLErrorKey };
-    let url = error
-        .userInfo()
-        .objectForKey(key)?
-        .downcast::<NSURL>()
-        .ok()?;
-    links::is_web(&url).then_some(url)
-}
-
-fn is_certificate_problem(error: &NSError) -> bool {
-    let key = unsafe { NSURLErrorFailingURLPeerTrustErrorKey };
-    error.userInfo().objectForKey(key).is_some()
-        || [
-            NSURLErrorServerCertificateHasBadDate,
-            NSURLErrorServerCertificateHasUnknownRoot,
-            NSURLErrorServerCertificateNotYetValid,
-            NSURLErrorServerCertificateUntrusted,
-        ]
-        .contains(&error.code())
-}
-
-/// Shows a page of ours at the address it stands in for, so Reload tries that address again.
-fn show_instead(webview: &WKWebView, url: &NSURL, page: fn(&str) -> String) {
-    let host = url.host().map(|host| readable_host(&host.to_string()));
-    let page = NSString::from_str(&page(&host.unwrap_or_default()));
-    let request = NSURLRequest::requestWithURL(url);
-    unsafe { webview.loadSimulatedRequest_responseHTMLString(&request, &page) };
 }
 
 /// A webview with its delegate. Drop it before closing the webview.

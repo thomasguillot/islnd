@@ -18,7 +18,7 @@ pub fn shown(url: Option<&Url>, home: &Url) -> Option<Shown> {
         });
     };
     let host = page.host_str().unwrap_or_default();
-    let secure = page.scheme() != "http" || is_local(host);
+    let secure = is_secure(&page);
     let own = site(host) == site(home.host_str().unwrap_or_default());
     (!own || !secure).then(|| Shown {
         host: readable_host(host),
@@ -32,11 +32,7 @@ pub fn window_title(url: Option<&Url>) -> String {
         return without_host(url);
     };
     let host = page.host_str().unwrap_or_default();
-    let mark = if page.scheme() != "http" || is_local(host) {
-        ""
-    } else {
-        "Not secure: "
-    };
+    let mark = if is_secure(&page) { "" } else { "Not secure: " };
     format!("{mark}{}", keep_end(&readable_host(host)))
 }
 
@@ -60,6 +56,10 @@ fn page(url: &Url) -> Option<Url> {
         _ => url.clone(),
     };
     inner.has_host().then_some(inner)
+}
+
+fn is_secure(page: &Url) -> bool {
+    page.scheme() != "http" || is_local(page.host_str().unwrap_or_default())
 }
 
 fn without_host(url: Option<&Url>) -> String {

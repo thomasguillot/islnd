@@ -24,7 +24,7 @@ use objc2_web_kit::WKWebView;
 use tauri::{AppHandle, Manager, Webview, Window};
 
 use super::{check, server};
-use crate::{shell::TOOLBAR_HEIGHT, site};
+use crate::{geometry::TOOLBAR_HEIGHT, site};
 
 static CHOSEN: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
 
