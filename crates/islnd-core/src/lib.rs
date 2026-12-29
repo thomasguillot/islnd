@@ -7,7 +7,7 @@ mod presets;
 mod record;
 mod store;
 
-pub use bundle::{Template, find_installed, install, installed_version};
+pub use bundle::{Template, find_installed, install, installed_version, macos_major};
 pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, update};
 pub use paths::Paths;
 pub use presets::{Preset, presets};

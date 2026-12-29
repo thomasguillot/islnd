@@ -10,6 +10,7 @@ use std::{
 
 use islnd_core::{
     AppRecord, Error, IconSource, Paths, Template, find_installed, install, installed_version,
+    macos_major,
 };
 use tempfile::TempDir;
 use url::Url;
@@ -37,6 +38,7 @@ fn setup() -> Setup {
         runtime,
         presets,
         version: "1.2.3".into(),
+        macos: 26,
     };
     Setup {
         dir,
@@ -726,4 +728,91 @@ fn only_the_bytes_of_the_icon_and_runtime_are_copied() {
     );
     s.install(&record).unwrap();
     assert_eq!(s.entries(), ["Mail.app"]);
+}
+
+const CLASSIC_ICON: &[u8] = b"icns\0\0\0\x09c";
+
+fn bundled_icon(app: &Path) -> Vec<u8> {
+    fs::read(app.join("Contents/Resources/icon.icns")).unwrap()
+}
+
+fn icon_set(app: &Path) -> Option<String> {
+    let info = plist::Value::from_file(app.join("Contents/Info.plist")).unwrap();
+    let value = info.as_dictionary().unwrap().get("IslndIconSet")?;
+    Some(value.as_string().unwrap().to_owned())
+}
+
+#[test]
+fn a_preset_icon_follows_the_macos_version() {
+    for (macos, bytes, set) in [
+        (13, CLASSIC_ICON, "classic"),
+        (15, CLASSIC_ICON, "classic"),
+        (26, ICON, "default"),
+        (27, ICON, "default"),
+    ] {
+        let mut s = setup();
+        fs::write(s.template.presets.join("gmail-classic.icns"), CLASSIC_ICON).unwrap();
+        s.template.macos = macos;
+        let app = s.install(&record("Mail")).unwrap();
+        assert_eq!(bundled_icon(&app), bytes, "{macos}");
+        assert_eq!(icon_set(&app).as_deref(), Some(set), "{macos}");
+    }
+}
+
+#[test]
+fn a_custom_icon_is_used_as_it_is_on_any_version() {
+    for macos in [15, 26] {
+        let mut s = setup();
+        s.template.macos = macos;
+        let icon = s.dir.path().join("mine.icns");
+        fs::write(&icon, ICON).unwrap();
+        let mut record = record("Mail");
+        record.icon = IconSource::File(icon);
+        let app = s.install(&record).unwrap();
+        assert_eq!(bundled_icon(&app), ICON);
+        assert_eq!(icon_set(&app), None);
+    }
+}
+
+#[test]
+fn a_missing_preset_icon_is_an_error_that_names_it() {
+    for (macos, missing) in [(15, "gmail-classic.icns"), (26, "gmail.icns")] {
+        let mut s = setup();
+        s.template.macos = macos;
+        fs::write(s.template.presets.join("gmail-classic.icns"), CLASSIC_ICON).unwrap();
+        let file = s.template.presets.join(missing);
+        fs::remove_file(&file).unwrap();
+        let error = s.install(&record("Mail")).unwrap_err().to_string();
+        assert!(error.contains(file.to_str().unwrap()), "{error}");
+        assert!(!s.paths.apps.exists());
+    }
+}
+
+#[test]
+fn the_real_preset_icons_are_copied_byte_for_byte() {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/presets");
+    for (macos, suffix) in [(26, ""), (15, "-classic")] {
+        let mut s = setup();
+        s.template.presets = assets.clone();
+        s.template.macos = macos;
+        for slug in ["gmail", "docs"] {
+            let mut record = record(slug);
+            record.icon = IconSource::Preset(slug.into());
+            let app = s.install(&record).unwrap();
+            let asset = fs::read(assets.join(format!("{slug}{suffix}.icns"))).unwrap();
+            assert!(bundled_icon(&app) == asset, "{slug}{suffix}");
+            assert!(codesign_verify(&app));
+        }
+    }
+}
+
+#[test]
+fn the_macos_version_is_the_one_the_system_reports() {
+    let output = Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .unwrap();
+    let version = String::from_utf8(output.stdout).unwrap();
+    let major = version.trim().split('.').next().unwrap();
+    assert_eq!(macos_major().to_string(), major);
 }

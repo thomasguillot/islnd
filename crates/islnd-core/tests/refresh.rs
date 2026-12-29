@@ -50,6 +50,7 @@ fn setup() -> Setup {
     fs::create_dir(&presets).unwrap();
     for slug in ["gmail", "docs"] {
         fs::write(presets.join(format!("{slug}.icns")), ICON).unwrap();
+        fs::write(presets.join(format!("{slug}-classic.icns")), CLASSIC_ICON).unwrap();
     }
     let paths = Paths {
         data: dir.path().join("data"),
@@ -59,6 +60,7 @@ fn setup() -> Setup {
         runtime,
         presets,
         version: "1.0.0".into(),
+        macos: 26,
     };
     Setup {
         dir,
@@ -691,4 +693,62 @@ fn a_process_started_from_inside_the_bundle_counts_as_running() {
     assert!(!SystemRunning.is_running(&id, &neighbor));
     drop(child);
     assert!(!SystemRunning.is_running(&id, &app));
+}
+
+const CLASSIC_ICON: &[u8] = b"icns\0\0\0\x09c";
+
+#[test]
+fn refresh_rebuilds_an_app_whose_icon_set_no_longer_fits() {
+    let mut s = setup();
+    s.template.macos = 15;
+    let record = record("Mail");
+    let app = s.create(&record).unwrap();
+    assert_eq!(bundled_icon(&app), CLASSIC_ICON);
+    for (macos, bytes) in [(26, ICON), (15, CLASSIC_ICON)] {
+        s.template.macos = macos;
+        assert_eq!(
+            s.refresh(&record, &Fake(true)).unwrap(),
+            Refreshed::Deferred
+        );
+        assert_eq!(
+            s.refresh(&record, &Fake(false)).unwrap(),
+            Refreshed::Updated
+        );
+        assert_eq!(bundled_icon(&app), bytes);
+        assert_eq!(
+            s.refresh(&record, &Fake(false)).unwrap(),
+            Refreshed::Current
+        );
+    }
+    s.template.macos = 13;
+    assert_eq!(
+        s.refresh(&record, &Fake(false)).unwrap(),
+        Refreshed::Current
+    );
+}
+
+#[test]
+fn a_custom_icon_is_not_rebuilt_for_a_new_macos_version() {
+    let mut s = setup();
+    s.template.macos = 15;
+    let (record, _) = s.custom("Mail");
+    s.create(&record).unwrap();
+    s.template.macos = 26;
+    assert_eq!(
+        s.refresh(&record, &Fake(false)).unwrap(),
+        Refreshed::Current
+    );
+}
+
+#[test]
+fn refresh_leaves_the_app_alone_when_the_classic_icon_is_missing() {
+    let mut s = setup();
+    let record = record("Mail");
+    let app = s.create(&record).unwrap();
+    let missing = s.template.presets.join("gmail-classic.icns");
+    fs::remove_file(&missing).unwrap();
+    s.template.macos = 15;
+    let error = s.refresh(&record, &Fake(false)).unwrap_err().to_string();
+    assert!(error.contains(missing.to_str().unwrap()), "{error}");
+    assert_eq!(bundled_icon(&app), ICON);
 }

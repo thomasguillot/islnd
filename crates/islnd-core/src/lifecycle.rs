@@ -14,8 +14,8 @@ use tempfile::NamedTempFile;
 use crate::{
     AppId, AppRecord, Error, IconSource, Paths, Store,
     bundle::{
-        Template, app_path, find_installed, icon_file, install, install_over, installed_version,
-        take_back,
+        Template, app_path, find_installed, icon_file, icon_set, install, install_over,
+        installed_icon_set, installed_version, take_back,
     },
 };
 
@@ -167,7 +167,9 @@ pub fn refresh(
     if running.is_running(&record.id.bundle_id(), &app) {
         return Ok(Refreshed::Deferred);
     }
-    if installed_version(&app).as_ref() == Some(&template.version) {
+    if installed_version(&app).as_ref() == Some(&template.version)
+        && installed_icon_set(&app).as_deref() == icon_set(&record.icon, template.macos)
+    {
         return Ok(Refreshed::Current);
     }
     let ready = || closed(&record, paths, running);
@@ -364,6 +366,7 @@ mod tests {
                 runtime: PathBuf::new(),
                 presets: PathBuf::new(),
                 version: String::new(),
+                macos: 26,
             };
             let icons = paths.data.join("icons");
             let copy = paths.icon(&record.id);

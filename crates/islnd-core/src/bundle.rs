@@ -10,6 +10,7 @@ use std::{
     process::Command,
 };
 
+use objc2_foundation::NSProcessInfo;
 use plist::{Dictionary, Value};
 
 use crate::{AppId, AppRecord, Error, IconSource, Paths, store::write_atomically};
@@ -19,11 +20,32 @@ const ICON: &str = "icon.icns";
 // Only an unplaced build ever has this name, which is what lets a later install delete it.
 const BUILD: &str = "build.app";
 const OUT: &str = "out.app";
+const ICON_SET: &str = "IslndIconSet";
 
 pub struct Template {
     pub runtime: PathBuf,
     pub presets: PathBuf,
     pub version: String,
+    /// The major version of macOS that apps are built for.
+    pub macos: u32,
+}
+
+pub fn macos_major() -> u32 {
+    let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    u32::try_from(version.majorVersion).unwrap_or_default()
+}
+
+// From macOS 26 the system adds its own glass edge, so presets come drawn both ways.
+pub(crate) fn icon_set(icon: &IconSource, macos: u32) -> Option<&'static str> {
+    match icon {
+        IconSource::Preset(_) if macos >= 26 => Some("default"),
+        IconSource::Preset(_) => Some("classic"),
+        IconSource::Custom | IconSource::File(_) => None,
+    }
+}
+
+pub(crate) fn installed_icon_set(app: &Path) -> Option<String> {
+    info(app)?.get(ICON_SET)?.as_string().map(str::to_owned)
 }
 
 // Moved aside and checked before deleting, so nothing else that took its place is lost.
@@ -105,7 +127,22 @@ pub(crate) fn icon_file(
     paths: &Paths,
 ) -> Result<PathBuf, Error> {
     let path = match &record.icon {
-        IconSource::Preset(slug) => return Ok(template.presets.join(format!("{slug}.icns"))),
+        IconSource::Preset(slug) => {
+            let suffix = match icon_set(&record.icon, template.macos) {
+                Some("classic") => "-classic",
+                _ => "",
+            };
+            let path = template.presets.join(format!("{slug}{suffix}.icns"));
+            return if path.is_file() {
+                Ok(path)
+            } else {
+                Err(io::Error::new(
+                    ErrorKind::NotFound,
+                    format!("This preset's icon is missing: {}", path.display()),
+                )
+                .into())
+            };
+        }
         IconSource::Custom => paths.icon(&record.id),
         IconSource::File(path) => path.clone(),
     };
@@ -255,7 +292,7 @@ fn build(app: &Path, record: &AppRecord, template: &Template, icon: &Path) -> Re
     let executable = macos.join(EXECUTABLE);
     copy_bytes(&template.runtime, &executable, 0o755)?;
     copy_bytes(icon, &resources.join(ICON), 0o644)?;
-    Value::Dictionary(info_plist(record, &template.version))
+    Value::Dictionary(info_plist(record, template))
         .to_file_xml(contents.join("Info.plist"))
         .map_err(|e| Error::Format(e.to_string()))?;
 
@@ -270,7 +307,8 @@ fn copy_bytes(from: &Path, to: &Path, mode: u32) -> io::Result<()> {
     fs::set_permissions(to, fs::Permissions::from_mode(mode))
 }
 
-fn info_plist(record: &AppRecord, version: &str) -> Dictionary {
+fn info_plist(record: &AppRecord, template: &Template) -> Dictionary {
+    let version = template.version.as_str();
     let bundle_id = record.id.bundle_id();
     let mut info: Dictionary = [
         ("CFBundleIdentifier", bundle_id.as_str()),
@@ -296,6 +334,9 @@ fn info_plist(record: &AppRecord, version: &str) -> Dictionary {
     .map(|(key, value)| (key.to_owned(), Value::from(value)))
     .collect();
     info.insert("NSHighResolutionCapable".to_owned(), true.into());
+    if let Some(set) = icon_set(&record.icon, template.macos) {
+        info.insert(ICON_SET.to_owned(), set.into());
+    }
     info
 }
 

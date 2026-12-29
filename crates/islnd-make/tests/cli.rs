@@ -23,6 +23,7 @@ fn template(dir: &Path, version: &str) {
     fs::create_dir_all(dir.join("presets")).unwrap();
     fs::copy("/usr/bin/true", dir.join("islnd-runtime")).unwrap();
     fs::write(dir.join("presets/gmail.icns"), ICON).unwrap();
+    fs::write(dir.join("presets/gmail-classic.icns"), ICON).unwrap();
     fs::write(dir.join("version"), format!("{version}\n")).unwrap();
 }
 

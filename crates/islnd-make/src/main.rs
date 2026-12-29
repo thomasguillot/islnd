@@ -9,7 +9,7 @@ use std::{
 
 use islnd_core::{
     AppRecord, Error, IconSource, Paths, Refreshed, Store, SystemRunning, Template, create,
-    find_installed, parse_address, presets, refresh,
+    find_installed, macos_major, parse_address, presets, refresh,
 };
 
 const USAGE: &str = "Usage:
@@ -200,6 +200,7 @@ fn template() -> Result<Template, String> {
         runtime: dir.join("islnd-runtime"),
         presets: dir.join("presets"),
         version,
+        macos: macos_major(),
     })
 }
 
