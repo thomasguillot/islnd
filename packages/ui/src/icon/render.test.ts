@@ -238,6 +238,16 @@ describe("preparePicture", () => {
     });
   });
 
+  it("offers to fill the tile only when nothing would be cut off or lost", async () => {
+    const canFill = async (dataUrl: string) => (await preparePicture(dataUrl)).canFill;
+    expect(await canFill(png(64, 64))).toBe(true);
+    expect(await canFill(png(100, 50))).toBe(false);
+    pixel = disc([200, 30, 30]);
+    expect(await canFill(png(64, 64))).toBe(true);
+    pixel = disc([255, 255, 255]);
+    expect(await canFill(png(64, 64))).toBe(false);
+  });
+
   it("refuses a picture that is too large before decoding it", async () => {
     await expect(preparePicture(png(10, 10, 4_000_000))).rejects.toMatchObject({ code: "too-large" });
     expect(decoded).toBe(0);

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { drawGlass } from "./glass";
 import { iconSizes, type IconSet } from "./grid";
+import { letterIn } from "./letters";
 import { palettes, tileColors } from "./palette";
 import { findSymbol } from "./phosphor";
 import { PictureError } from "./picture-error";
@@ -249,6 +250,10 @@ describe("how the drawing is built", () => {
     expect(tileSvg(spec, "classic", 256)).toMatchSnapshot("classic 256");
     expect(tileSvg(spec, "default", 32)).toMatchSnapshot("default 32");
   });
+});
+
+it("finds the first letter that can be drawn", () => {
+  expect(["Gmail", " 1Password", "日本 Post", "éclair", "日本", ""].map(letterIn)).toEqual(["G", "1", "P", "É", null, null]);
 });
 
 describe("safety", () => {

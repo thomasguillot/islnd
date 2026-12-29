@@ -66,11 +66,13 @@ describe("searchSymbols", () => {
     expect(names("credit zebra")).toEqual([]);
   });
 
-  it("starts with 48 symbols and finds nothing for nonsense", () => {
-    const starters = names("  ");
-    expect(starters).toHaveLength(48);
-    expect(new Set(starters).size).toBe(48);
-    expect(names("-")).toEqual(starters);
+  it("starts with every symbol, everyday ones first, and finds nothing for nonsense", () => {
+    const all = names("  ");
+    expect(all).toHaveLength(1512);
+    expect(new Set(all).size).toBe(1512);
+    expect(all.slice(0, 3)).toEqual(["globe", "envelope", "chat-circle"]);
+    expect(all.slice(48, 50)).toEqual(["acorn", "address-book"]);
+    expect(names("-")).toEqual(all);
     expect(names("zzxxqq")).toEqual([]);
   });
 

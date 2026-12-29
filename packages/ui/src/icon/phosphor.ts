@@ -71,11 +71,15 @@ export function findSymbol(name: string): Symbol | undefined {
   return byName.get(name);
 }
 
+const everydayFirst = [
+  ...starters.map((name) => byName.get(name)!),
+  ...symbols.filter(({ name }) => !starters.includes(name)),
+];
+
+/** Every symbol when nothing is asked for, everyday ones first. */
 export function searchSymbols(query: string): Symbol[] {
   const wanted = field(query);
-  if (wanted.joined === "") {
-    return starters.map((name) => byName.get(name)!);
-  }
+  if (wanted.joined === "") return everydayFirst;
   const choices = wanted.words.map((word) => [word, ...singulars(word)]);
   return entries
     .map((entry) => ({ ...entry, rank: rank(entry, wanted, choices) }))

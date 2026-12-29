@@ -4,7 +4,11 @@ import { isSquare, readPicture } from "./picture";
 import { asPictureError } from "./picture-error";
 import type { PictureLook } from "./picture-tile";
 
-export type PreparedPicture = { dataUrl: string } & Required<PictureLook>;
+export type PreparedPicture = {
+  dataUrl: string;
+  /** False when filling the tile would cut the picture off, or hide it against the ground. */
+  canFill: boolean;
+} & Required<PictureLook>;
 
 // No icon shows a picture larger than this. Even as noise, a PNG of this size stays under the 3 MB limit.
 const longestSide = tileWidth(1024);
@@ -20,7 +24,7 @@ function sample(source: HTMLCanvasElement): Uint8ClampedArray {
   return context.getImageData(0, 0, width, height).data;
 }
 
-function chooseLook(canvas: HTMLCanvasElement): Required<PictureLook> {
+function chooseLook(canvas: HTMLCanvasElement): Omit<PreparedPicture, "dataUrl"> {
   const data = sample(canvas);
   const linear = (value: number) => (value / 255) ** 2.2;
   let clear = 0;
@@ -32,9 +36,11 @@ function chooseLook(canvas: HTMLCanvasElement): Required<PictureLook> {
   }
   const all = data.length / 4;
   const isLogo = clear / all >= 0.1;
+  const tile = isLogo && light > (all - clear) * 0.6 ? "graphite" : "white";
   return {
     fit: isSquare(canvas) && !isLogo ? "fill" : "inset",
-    tile: isLogo && light > (all - clear) * 0.6 ? "graphite" : "white",
+    tile,
+    canFill: isSquare(canvas) && tile === "white",
   };
 }
 
