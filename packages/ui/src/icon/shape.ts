@@ -171,8 +171,9 @@ function weigh(drawn: Point[][], top: number, height: number) {
   return { ink, x: sumX / ink, y: sumY / ink };
 }
 
-export function measure(path: string): Shape {
-  const drawn = outlines(path);
+type Edges = Pick<Shape, "left" | "top" | "right" | "bottom">;
+
+function edgesOf(drawn: Point[][]): Edges {
   const edges = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
   for (const [x, y] of drawn.flat()) {
     edges.left = Math.min(edges.left, x);
@@ -180,5 +181,15 @@ export function measure(path: string): Shape {
     edges.top = Math.min(edges.top, y);
     edges.bottom = Math.max(edges.bottom, y);
   }
+  return edges;
+}
+
+export function measureEdges(path: string): Edges {
+  return edgesOf(outlines(path));
+}
+
+export function measure(path: string): Shape {
+  const drawn = outlines(path);
+  const edges = edgesOf(drawn);
   return { ...edges, ...weigh(drawn, edges.top, edges.bottom - edges.top) };
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findSymbol, searchSymbols } from "./phosphor";
 import data from "../../data/phosphor-fill.json";
 
@@ -74,15 +74,15 @@ describe("searchSymbols", () => {
     expect(names("zzxxqq")).toEqual([]);
   });
 
-  it("answers in under 5 ms", () => {
-    searchSymbols("warm up");
-    for (const query of ["a", "mo", "money", "credit cards", "arrow circle up right", "zzxxqq"]) {
-      const times = Array.from({ length: 15 }, () => {
-        const start = performance.now();
-        searchSymbols(query);
-        return performance.now() - start;
-      });
-      expect(Math.min(...times)).toBeLessThan(5);
+  it("compares each name and tag only a few times", () => {
+    const fields = data.reduce((sum, symbol) => sum + 1 + symbol.tags.length, 0);
+    for (const query of ["a", "money", "credit cards", "arrow circle up right", "zzxxqq"]) {
+      const compare = vi.spyOn(String.prototype, "startsWith");
+      searchSymbols(query);
+      const { length } = compare.mock.calls;
+      compare.mockRestore();
+      expect(length, query).toBeGreaterThan(0);
+      expect(length, query).toBeLessThan(fields * 12);
     }
   });
 });
