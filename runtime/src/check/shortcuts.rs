@@ -138,7 +138,6 @@ impl Driver {
         self.wait("anything else is refused in place", || {
             self.entry() == "Address|true|not an address|That isn't a web address."
         });
-        self.hold("address");
         self.key("\u{1b}", 53, false);
         self.wait("Escape hides it", || self.entry().starts_with("hidden"));
         expect("and the page has the keyboard", self.focus(), "site");
@@ -170,7 +169,7 @@ impl Driver {
         self.wait("Open in Browser gets the page", || opened() == home);
     }
 
-    fn type_in_field(&self, text: &str) {
+    pub fn type_in_field(&self, text: &str) {
         js(&self.toolbar, "(entry.value='',1)");
         for letter in text.chars() {
             let letter = letter.to_string();
@@ -198,7 +197,6 @@ impl Driver {
         self.wait("Shift-Command-G goes back", || {
             js(&self.site, selected) == "lagoon2"
         });
-        self.hold("find");
         self.type_in_field("volcano");
         self.wait("a word that isn't there", || {
             self.entry().ends_with("|Not found")

@@ -1,15 +1,20 @@
 use std::{env, thread::sleep, time::Duration};
 
-use objc2_app_kit::{NSAppearance, NSApplication, NSEventType};
+use objc2::{
+    ClassType,
+    runtime::{AnyObject, Sel},
+    sel,
+};
+use objc2_app_kit::{NSAppearance, NSApplication, NSEventType, NSWorkspace};
 use objc2_foundation::NSString;
 use tauri::LogicalSize;
 
 use super::{
     OPENED, check,
-    driver::{Driver, js, main_thread},
+    driver::{Driver, js, main_thread, replace_method},
     expect, opened,
 };
-use crate::{command_names::COMMANDS, geometry::TOOLBAR_HEIGHT, input, site};
+use crate::{command_names::COMMANDS, geometry::TOOLBAR_HEIGHT, input, row::push_row, site};
 
 const BUILT_IN: [&str; 2] = ["plugin:window|start_dragging", "plugin:window|close"];
 const MESSAGE: &str = "Can't reach 127.0.0.1. Check your connection, then reload.";
@@ -283,6 +288,7 @@ impl Driver {
                 .unwrap();
             sleep(Duration::from_millis(300));
             self.geometry(&format!("{width} x {height}"), TOOLBAR_HEIGHT);
+            expect("and the window buttons stay", self.lights(), "true");
         }
     }
 
@@ -318,13 +324,18 @@ impl Driver {
             .set_size(LogicalSize::new(1000.0, 680.0))
             .unwrap();
         sleep(Duration::from_millis(500));
-        for (tab, title) in [("1", "Inbox"), ("2", "Quarterly report"), ("3", "Settings")] {
-            let tab = if tab == "1" {
+        for title in [
+            "Inbox",
+            "Quarterly report",
+            "Settings",
+            "Team offsite notes, spring",
+        ] {
+            let tab = if title == "Inbox" {
                 self.clone()
             } else {
                 self.open_tab()
             };
-            tab.open("/two");
+            tab.open("/words");
             js(&tab.site, &format!("(document.title='{title}',1)"));
             sleep(Duration::from_millis(300));
         }
@@ -334,17 +345,33 @@ impl Driver {
         );
         self.until(|| self.front_title() == "Quarterly report");
         self.mouse(NSEventType::MouseMoved, 700.0, 300.0);
-        for (name, look) in [
-            ("light", "NSAppearanceNameAqua"),
-            ("dark", "NSAppearanceNameDarkAqua"),
+        for (name, look, plain) in [
+            ("plain-light", "NSAppearanceNameAqua", true),
+            ("plain-dark", "NSAppearanceNameDarkAqua", true),
+            ("light", "NSAppearanceNameAqua", false),
+            ("dark", "NSAppearanceNameDarkAqua", false),
         ] {
             self.main(move |_| {
+                pretend_transparency_is_reduced(plain);
+                push_row();
                 let look = NSAppearance::appearanceNamed(&NSString::from_str(look));
                 NSApplication::sharedApplication(main_thread()).setAppearance(look.as_deref());
             });
             sleep(Duration::from_millis(500));
             self.hold(name);
         }
+        self.main(|_| NSApplication::sharedApplication(main_thread()).setAppearance(None));
+        self.key("l", 37, true);
+        self.hold("address");
+        self.key("\u{1b}", 53, false);
+        self.key("f", 3, true);
+        self.type_in_field("lagoon");
+        self.hold("find");
+        self.key("\u{1b}", 53, false);
+        self.tidy();
+        self.set_tabs(false);
+        self.hold("no-tabs");
+        self.set_tabs(true);
     }
 
     /// Needs a server with a certificate nobody vouches for, on the port in ISLND_CHECK_TLS.
@@ -369,4 +396,20 @@ impl Driver {
         self.click_command("back");
         self.wait("Back leaves it", || self.title().starts_with("Home"));
     }
+}
+
+fn pretend_transparency_is_reduced(reduced: bool) {
+    unsafe extern "C-unwind" fn yes(_: *const AnyObject, _: Sel) -> bool {
+        true
+    }
+    unsafe extern "C-unwind" fn no(_: *const AnyObject, _: Sel) -> bool {
+        false
+    }
+    let selector = sel!(accessibilityDisplayShouldReduceTransparency);
+    let answer = if reduced {
+        yes as *const ()
+    } else {
+        no as *const ()
+    };
+    unsafe { replace_method(NSWorkspace::class(), selector, answer) };
 }

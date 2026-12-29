@@ -17,12 +17,12 @@ const FILL: &str = "(text.onclick=()=>document.documentElement.requestFullscreen
 impl Driver {
     pub fn fullscreen(&self) {
         self.open("/tabs");
-        // Whatever we run counts as a click for a second, so the page waits longer.
+        // Whatever we run counts as a click for a few seconds, so the page waits longer.
         js(
             &self.site,
-            "(setTimeout(()=>document.documentElement.requestFullscreen(),3000),1)",
+            "(setTimeout(()=>document.documentElement.requestFullscreen(),6000),1)",
         );
-        sleep(Duration::from_millis(4500));
+        sleep(Duration::from_millis(7500));
         expect("a script can't fill the screen", self.fills(), "false");
         js(&self.site, FILL);
         self.fill("a click lets a page fill the screen");
@@ -39,6 +39,8 @@ impl Driver {
         self.wait("the page is back in its window", || self.is_home());
         self.geometry("the page is back in its place", self.top);
 
+        // Right after leaving, the web engine refuses to go back.
+        sleep(Duration::from_secs(1));
         self.fill("it can fill the screen again");
         let process = self.process();
         unsafe { libc::kill(process, libc::SIGSTOP) };
@@ -46,10 +48,12 @@ impl Driver {
         self.wait("Escape also leaves a page that hangs", || {
             self.fills() == "false"
         });
-        unsafe { libc::kill(process, libc::SIGCONT) };
-        self.until(|| self.is_home());
-        sleep(Duration::from_millis(500));
-        self.fill("and again");
+        self.wait("and brings it back into its window", || self.is_home());
+        self.wait("where it loads again", || self.title() == "Tabs");
+        self.geometry("a page that hung", self.top);
+        sleep(Duration::from_secs(1));
+        js(&self.site, FILL);
+        self.fill("and can fill the screen again");
         let port = js(&self.site, "location.port");
         js(
             &self.site,

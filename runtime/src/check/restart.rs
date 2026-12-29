@@ -77,7 +77,7 @@ impl Driver {
         self.wait("tabs come back", || js(&self.toolbar, shown) == "44 false");
     }
 
-    fn lights(&self) -> String {
+    pub fn lights(&self) -> String {
         self.main(|native| {
             use objc2_app_kit::NSWindowButton;
             let button = native
@@ -97,7 +97,6 @@ impl Driver {
 
     fn without_tabs(&self) {
         self.open("/words");
-        self.hold("no-tabs");
         let port = js(&self.site, "location.port");
         let seen = "[document.title,headers.referer,headers['sec-fetch-site'],headers['sec-fetch-mode'],opener].join(' ')";
         let shown = || (self.tab_ids().len(), self.popups().len());
