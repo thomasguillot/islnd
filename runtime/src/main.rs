@@ -1,5 +1,7 @@
 #[cfg(debug_assertions)]
 mod check;
+#[cfg(any(debug_assertions, test))]
+mod command_names;
 mod commands;
 mod delegate;
 mod input;
@@ -150,6 +152,20 @@ fn is_top_row(url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_top_row_may_call_every_command_and_little_else() {
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/toolbar.json")).unwrap();
+        let mut wanted: Vec<_> = command_names::COMMANDS
+            .iter()
+            .map(|command| format!("allow-{}", command.replace('_', "-")))
+            .collect();
+        wanted.push("core:window:allow-start-dragging".into());
+        wanted.push("core:window:allow-internal-toggle-maximize".into());
+        assert_eq!(capability["permissions"], serde_json::json!(wanted));
+        assert_eq!(capability["webviews"], serde_json::json!(["toolbar"]));
+    }
 
     #[test]
     fn the_top_row_only_shows_its_own_page() {

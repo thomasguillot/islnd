@@ -1,0 +1,115 @@
+//! Debug builds only. With ISLND_CHECK set to a log file, the app serves the pages in
+//! tests/fixtures on its own address, uses itself through real events, and quits.
+
+mod clipboard;
+mod driver;
+mod page;
+mod server;
+
+use std::{env, fs, io::Write, path::PathBuf, sync::Mutex, thread};
+
+use islnd_core::AppRecord;
+use objc2_foundation::NSURL;
+use tauri::{
+    ActivationPolicy, App, Manager, Wry, utils::config::WindowConfig, webview::WebviewBuilder,
+};
+
+use driver::Driver;
+
+static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn log_file() -> Option<PathBuf> {
+    env::var_os("ISLND_CHECK").map(PathBuf::from)
+}
+
+fn on() -> bool {
+    log_file().is_some()
+}
+
+fn log(line: &str) {
+    let path = log_file().expect("only called during a check");
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap();
+    writeln!(file, "{line}").unwrap();
+}
+
+fn check(name: &str, passed: bool, seen: impl std::fmt::Display) {
+    let verdict = if passed { "PASS" } else { "FAIL" };
+    let seen = seen.to_string();
+    let seen = seen.lines().next().unwrap_or_default();
+    log(&format!("{verdict} {name}: {seen}"));
+}
+
+fn expect(name: &str, seen: String, wanted: &str) {
+    check(name, seen == wanted, seen);
+}
+
+pub fn intercepted(url: &NSURL) -> bool {
+    if on() {
+        let url = url.absoluteString().unwrap().to_string();
+        OPENED.lock().unwrap().push(url);
+    }
+    on()
+}
+
+pub fn adapt(builder: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
+    if on() {
+        builder.focused(false).accept_first_mouse(true)
+    } else {
+        builder
+    }
+}
+
+pub fn adapt_window(app: &mut App, config: WindowConfig) -> WindowConfig {
+    if !on() {
+        return config;
+    }
+    app.set_activation_policy(ActivationPolicy::Accessory);
+    WindowConfig {
+        width: 640.0,
+        height: 440.0,
+        x: Some(20.0),
+        y: Some(60.0),
+        focus: false,
+        ..config
+    }
+}
+
+pub fn prepare(record: &AppRecord) {
+    if on() {
+        clipboard::use_private();
+        server::start(record.url.port().unwrap());
+    }
+}
+
+pub fn start(app: &App) {
+    if !on() {
+        return;
+    }
+    let driver = Driver {
+        app: app.handle().clone(),
+        window: app.get_window("main").unwrap(),
+        toolbar: app.get_webview("toolbar").unwrap(),
+        site: app.get_webview("site-1").unwrap(),
+    };
+    thread::spawn(move || {
+        let run = std::panic::AssertUnwindSafe(|| {
+            driver.wait("the first page", || driver.title().starts_with("Home"));
+            if env::var_os("ISLND_CHECK_STRIP").is_some() {
+                driver.strip();
+            } else {
+                driver.everything();
+            }
+        });
+        let result = std::panic::catch_unwind(run);
+        check("the run finished", result.is_ok(), "");
+        driver.app.exit(0);
+    });
+}
+
+fn opened() -> String {
+    OPENED.lock().unwrap().join(" ")
+}

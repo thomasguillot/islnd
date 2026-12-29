@@ -1,5 +1,8 @@
 use std::{fs, path::Path};
 
+#[path = "src/command_names.rs"]
+mod command_names;
+
 fn main() {
     let dist = Path::new("dist");
     let tokens = Path::new("../packages/ui/tokens.css");
@@ -11,7 +14,6 @@ fn main() {
     println!("cargo:rerun-if-changed=ui");
     println!("cargo:rerun-if-changed={}", tokens.display());
 
-    let commands = &["back", "forward", "reload", "home", "open_in_browser"];
-    let manifest = tauri_build::AppManifest::new().commands(commands);
+    let manifest = tauri_build::AppManifest::new().commands(&command_names::COMMANDS);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).unwrap();
 }
