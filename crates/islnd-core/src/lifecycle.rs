@@ -300,56 +300,68 @@ pub fn repair(
     let _lock = lock(id, paths)?;
     tidy_previous_icons(id, paths)?;
     let record = stored_record(id, paths)?;
-    let target = app_path(&record, paths);
-    // Gives the broken bundle that has to make way, once nothing speaks against repairing.
-    let checked = || -> Result<Option<(PathBuf, u64)>, Error> {
-        let bundle_id = id.bundle_id();
-        let state = installed(&record, paths);
-        let open = match state.bundle() {
-            Some(app) => running.is_running(&bundle_id, app),
-            None => running.is_running_without_bundle(&bundle_id),
-        };
-        if open {
-            return Err(Error::Running);
-        }
-        match state {
-            Installed::Whole(_) => Ok(None),
-            Installed::Broken(app) => {
-                let ino = inode(&app)?;
-                if exists(&target)? && inode(&target)? != ino {
-                    return Err(Error::NameTaken(target.clone()));
-                }
-                Ok(Some((app, ino)))
-            }
-            // Something at its place that says it is another app is left to the install, which
-            // reports the name as taken.
-            Installed::Missing => {
-                let other = bundle_id_of(&target).is_some_and(|found| found != bundle_id);
-                if exists(&target)? && !other {
-                    Err(Error::Unidentified(target.clone()))
-                } else {
-                    Ok(None)
-                }
-            }
-        }
-    };
-    checked()?;
-    let ready = || {
-        let Some((app, ino)) = checked()? else {
-            return Ok(());
-        };
-        if !still_ours(&app, ino, id) {
-            return Err(io::Error::other(format!("{} has just changed", app.display())).into());
-        }
-        trash.trash(&app)
-    };
+    in_the_way(&record, paths, running)?;
+    let ready = || clear_the_way(&record, paths, running, trash);
     let app = install_over(&record, &record, template, paths, &ready)?;
     Ok((app, record))
 }
 
+// Gives the broken bundle that has to make way, once nothing speaks against repairing.
+fn in_the_way(
+    record: &AppRecord,
+    paths: &Paths,
+    running: &dyn Running,
+) -> Result<Option<(PathBuf, u64)>, Error> {
+    let bundle_id = record.id.bundle_id();
+    let target = app_path(record, paths);
+    let state = installed(record, paths);
+    let open = match state.bundle() {
+        Some(app) => running.is_running(&bundle_id, app),
+        None => running.is_running_without_bundle(&bundle_id),
+    };
+    if open {
+        return Err(Error::Running);
+    }
+    match state {
+        Installed::Whole(_) => Ok(None),
+        Installed::Broken(app) => {
+            let ino = inode(&app)?;
+            if exists(&target)? && inode(&target)? != ino {
+                return Err(Error::NameTaken(target));
+            }
+            Ok(Some((app, ino)))
+        }
+        // Something at its place that says it is another app is left to the install, which
+        // reports the name as taken.
+        Installed::Missing => {
+            let other = bundle_id_of(&target).is_some_and(|found| found != bundle_id);
+            if exists(&target)? && !other {
+                Err(Error::Unidentified(target))
+            } else {
+                Ok(None)
+            }
+        }
+    }
+}
+
+fn clear_the_way(
+    record: &AppRecord,
+    paths: &Paths,
+    running: &dyn Running,
+    trash: &dyn Trash,
+) -> Result<(), Error> {
+    let Some((app, ino)) = in_the_way(record, paths, running)? else {
+        return Ok(());
+    };
+    if !still_ours(&app, ino, &record.id) {
+        return Err(io::Error::other(format!("{} has just changed", app.display())).into());
+    }
+    trash.trash(&app)
+}
+
 fn stored_record(id: &AppId, paths: &Paths) -> Result<AppRecord, Error> {
     Store::new(paths).load(id).map_err(|error| match error {
-        Error::Io(e) if e.kind() == ErrorKind::NotFound => Error::AppNotFound,
+        Error::Io(e) if e.kind() == ErrorKind::NotFound => Error::RecordGone,
         error => error,
     })
 }

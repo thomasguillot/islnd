@@ -11,8 +11,9 @@ use std::{
     process::Command,
 };
 
-use objc2_foundation::NSProcessInfo;
+use objc2_foundation::{NSProcessInfo, NSString, NSURL, NSURLVolumeUUIDStringKey};
 use plist::{Dictionary, Value};
+use serde::{Deserialize, Serialize};
 
 use crate::{AppId, AppRecord, Error, IconSource, Paths, store::write_atomically};
 
@@ -230,19 +231,62 @@ pub(crate) fn list_file(id: &AppId, paths: &Paths) -> PathBuf {
     paths.data.join(format!("installed/{}.json", id.as_str()))
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum List {
+    // Written before the volume was noted.
+    Bare(Vec<u64>),
+    OnVolume {
+        volume: Option<String>,
+        files: Vec<u64>,
+    },
+}
+
+// Added to the file numbers once we have put the app in the Trash. No file has this number.
+pub(crate) const TRASHED: u64 = 0;
+
 pub(crate) fn listed(id: &AppId, paths: &Paths) -> Vec<u64> {
-    fs::read(list_file(id, paths))
+    let list = fs::read(list_file(id, paths))
         .ok()
-        .and_then(|json| serde_json::from_slice(&json).ok())
-        .unwrap_or_default()
+        .and_then(|json| serde_json::from_slice(&json).ok());
+    match list {
+        Some(List::Bare(files)) => files,
+        Some(List::OnVolume { volume, mut files }) => {
+            // A list restored on another Mac would point at whatever has these numbers there.
+            if volume.is_some() && volume != volume_id(&paths.apps) {
+                files.retain(|file| *file == TRASHED);
+            }
+            files
+        }
+        None => Vec::new(),
+    }
 }
 
 pub(crate) fn list(id: &AppId, paths: &Paths, inodes: &[u64]) -> Result<(), Error> {
-    let json = serde_json::to_vec(inodes).map_err(|e| Error::Format(e.to_string()))?;
+    let list = List::OnVolume {
+        volume: volume_id(&paths.apps),
+        files: inodes.to_vec(),
+    };
+    let json = serde_json::to_vec(&list).map_err(|e| Error::Format(e.to_string()))?;
     Ok(write_atomically(&list_file(id, paths), &json)?)
 }
 
+fn volume_id(path: &Path) -> Option<String> {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str()?));
+    let mut value = None;
+    // SAFETY: the key is a constant of Foundation.
+    unsafe { url.getResourceValue_forKey_error(&mut value, NSURLVolumeUUIDStringKey) }.ok()?;
+    Some(value?.downcast::<NSString>().ok()?.to_string())
+}
+
 // A file number only means something on its own volume, so mounted volumes are left out.
+fn is_app_folder(path: &Path, meta: &fs::Metadata) -> bool {
+    meta.is_dir()
+        && path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+}
+
 fn bundles(apps_dir: &Path, device: u64, id: &AppId) -> Vec<(PathBuf, u64)> {
     let Ok(entries) = fs::read_dir(apps_dir) else {
         return Vec::new();
@@ -252,7 +296,9 @@ fn bundles(apps_dir: &Path, device: u64, id: &AppId) -> Vec<(PathBuf, u64)> {
         .filter_map(|entry| {
             let app = entry.path();
             let meta = fs::symlink_metadata(&app).ok()?;
-            (meta.dev() == device && has_bundle_id(&app, id)).then_some((app, meta.ino()))
+            let ours =
+                meta.dev() == device && is_app_folder(&app, &meta) && has_bundle_id(&app, id);
+            ours.then_some((app, meta.ino()))
         })
         .collect()
 }
@@ -333,7 +379,7 @@ pub(crate) fn scan(apps_dir: &Path) -> Scan {
         let Ok(meta) = fs::symlink_metadata(&app) else {
             continue;
         };
-        if meta.dev() != device {
+        if meta.dev() != device || !is_app_folder(&app, &meta) {
             continue;
         }
         match bundle_id_of(&app) {

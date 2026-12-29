@@ -169,6 +169,6 @@ fn a_change_to_an_app_that_vanished_while_waiting_says_it_was_not_found() {
         fs::remove_file(Store::new(&paths).file(&record.id)).unwrap();
         drop(turn);
         let error = waiting.join().unwrap();
-        assert!(matches!(error, Error::AppNotFound), "{error}");
+        assert!(matches!(error, Error::RecordGone), "{error}");
     });
 }

@@ -78,7 +78,7 @@ impl From<Error> for Failure {
         let code = match &error {
             Error::InvalidName(_) => ErrorCode::NameInvalid,
             Error::InvalidAddress(_) => ErrorCode::AddressInvalid,
-            Error::InvalidId | Error::AppNotFound | Error::NotInstalled(_) => {
+            Error::InvalidId | Error::AppNotFound | Error::RecordGone | Error::NotInstalled(_) => {
                 ErrorCode::AppNotFound
             }
             Error::UnreadableDesign => ErrorCode::DesignInvalid,

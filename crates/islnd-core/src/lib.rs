@@ -46,6 +46,8 @@ pub enum Error {
     InvalidId,
     #[error("The app itself couldn't be found, so nothing was removed.")]
     AppNotFound,
+    #[error("The app isn't in the list any more, so nothing was changed.")]
+    RecordGone,
     #[error("The icon design can't be saved, as it couldn't be read again.")]
     UnreadableDesign,
     #[error("The icon design is too large to save.")]

@@ -5,7 +5,7 @@ use std::{
 };
 
 use islnd_core::{
-    AppId, AppRecord, Error, IconSource, Paths, Running, Template, Trash, create, repair,
+    AppId, AppRecord, Error, IconSource, Paths, Running, Template, Trash, change, create, repair,
 };
 use tempfile::TempDir;
 
@@ -218,4 +218,18 @@ fn an_app_without_a_readable_record_is_not_repaired() {
 
     assert!(matches!(error, Error::Format(_)), "{error}");
     assert!(!app.exists());
+}
+
+#[test]
+fn a_change_to_a_vanished_app_does_not_speak_of_removing() {
+    let s = setup();
+    let id = AppId::random();
+
+    let changed = change(&id, &s.template, &s.paths, &Fake(false), |_| {}).unwrap_err();
+    let repaired = s.repair(&id, &Fake(false)).unwrap_err();
+
+    for error in [changed, repaired] {
+        assert!(matches!(error, Error::RecordGone), "{error}");
+        assert!(!error.to_string().contains("removed"), "{error}");
+    }
 }

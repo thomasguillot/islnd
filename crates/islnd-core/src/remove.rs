@@ -10,14 +10,13 @@ use objc2_foundation::{NSFileManager, NSString, NSURL};
 use crate::{
     AppId, Error, Paths, Running, SessionState, Store,
     bundle::{
-        list, list_file, listed, noted, old_versions, original, remove_leftovers, scan, still_ours,
+        TRASHED, app_path, bundle_id_of, exists, list, list_file, listed, noted, old_versions,
+        original, remove_leftovers, scan, still_ours,
     },
     lifecycle::{lock, previous_prefix},
     paths::home,
 };
 
-// Added to the file numbers once we have put the app in the Trash. No file has this number.
-const TRASHED: u64 = 0;
 const ATTEMPTS: usize = 3;
 
 pub struct SiteData {
@@ -86,7 +85,7 @@ pub fn clear_data(
 }
 
 /// On success the app, its data and its record are gone. The paths returned, usually none, are
-/// old bundles left in place because they couldn't be identified.
+/// bundles left in place because they couldn't be identified.
 ///
 /// After an error the record is still there, and it can be run again.
 ///
@@ -101,6 +100,7 @@ pub fn delete(
 ) -> Result<Vec<PathBuf>, Error> {
     let _lock = lock(id, paths)?;
     let _closed = open_lock(id, paths)?;
+    let mut unidentified = None;
     match closed_app(id, paths, running)? {
         Some((app, ino)) => {
             if !still_ours(&app, ino, id) {
@@ -110,7 +110,8 @@ pub fn delete(
             // Only spares another try the question, so failing to note it is harmless.
             let _ = list(id, paths, &[ino, TRASHED]);
         }
-        None if remove_data_anyway || listed(id, paths).contains(&TRASHED) => {}
+        None if listed(id, paths).contains(&TRASHED) => {}
+        None if remove_data_anyway => unidentified = left_at_its_name(id, paths),
         None => return Err(Error::AppNotFound),
     }
     // It may have been opened while it was on its way to the Trash.
@@ -141,7 +142,15 @@ pub fn delete(
         remove_all([Store::new(paths).file(id)], &mut left);
     }
     // These don't stop the delete: they may never become readable.
+    unreadable.extend(unidentified);
     report(left).map(|()| unreadable)
+}
+
+fn left_at_its_name(id: &AppId, paths: &Paths) -> Option<PathBuf> {
+    let record = Store::new(paths).load(id).ok()?;
+    let app = app_path(&record, paths);
+    let other = bundle_id_of(&app).is_some_and(|found| found != id.bundle_id());
+    (exists(&app).unwrap_or(false) && !other).then_some(app)
 }
 
 // A running app holds this lock shared.
