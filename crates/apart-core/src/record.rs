@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use url::Url;
+use url::{Host, Url};
 
 use crate::{Error, presets};
 
@@ -113,7 +113,9 @@ impl AppRecord {
             return Err(Error::InvalidName(self.name.clone()));
         }
         if !is_allowed(&self.url) {
-            return Err(Error::InvalidAddress(self.url.to_string()));
+            return Err(Error::InvalidAddress(without_credentials(
+                self.url.as_str(),
+            )));
         }
         match &self.icon {
             IconSource::Preset(slug) if presets().iter().all(|p| p.slug != slug) => {
@@ -129,7 +131,8 @@ pub fn parse_name(input: &str) -> Result<String, Error> {
     let valid = !name.is_empty()
         && name.chars().count() <= NAME_LIMIT
         && !name.starts_with('.')
-        && !name.chars().any(|c| c == '/' || c == ':' || c.is_control());
+        && !name.chars().any(is_forbidden)
+        && name.chars().any(|c| !c.is_whitespace() && !is_invisible(c));
     if valid {
         Ok(name.to_owned())
     } else {
@@ -137,8 +140,46 @@ pub fn parse_name(input: &str) -> Result<String, Error> {
     }
 }
 
+fn is_forbidden(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '/' | ':'
+                | '\u{061C}'
+                | '\u{200E}'
+                | '\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+        )
+}
+
+// Unicode's default ignorable code points, and the blank Braille pattern.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFF8}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    )
+}
+
 pub fn parse_address(input: &str) -> Result<Url, Error> {
-    let invalid = || Error::InvalidAddress(input.to_owned());
+    let invalid = || Error::InvalidAddress(without_credentials(input));
     let address = input.trim();
     let url = if has_scheme(address) {
         Url::parse(address)
@@ -147,12 +188,14 @@ pub fn parse_address(input: &str) -> Result<Url, Error> {
     }
     .map_err(|_| invalid())?;
 
-    // Url::parse turns "1234" into the dotted address 0.0.4.210, so look at what was typed too.
+    // Url::parse turns "1234" or "1.1" into another IPv4 address, so look at what was typed too.
     let typed = typed_host(address);
-    let dotted = typed.strip_suffix('.').unwrap_or(typed).contains('.');
+    let typed = typed.strip_suffix('.').unwrap_or(typed);
+    let dotted = typed.contains('.');
+    let rewritten = matches!(url.host(), Some(Host::Ipv4(ip)) if ip.to_string() != typed);
     let local = url.host_str() == Some("localhost");
 
-    if is_allowed(&url) && (local || dotted) {
+    if is_allowed(&url) && (local || dotted) && !rewritten {
         Ok(url)
     } else {
         Err(invalid())
@@ -190,6 +233,17 @@ fn typed_host(address: &str) -> &str {
         .rsplit_once('@')
         .map_or(authority, |(_, host)| host);
     host.split_once(':').map_or(host, |(host, _)| host)
+}
+
+// Cuts at the last "@" wherever it is, so a password holding "/" or a space can't slip through.
+fn without_credentials(address: &str) -> String {
+    let Some((before, after)) = address.rsplit_once('@') else {
+        return address.to_owned();
+    };
+    match before.split_once("://") {
+        Some((scheme, _)) if has_scheme(before) => format!("{scheme}://{after}"),
+        _ => after.to_owned(),
+    }
 }
 
 // Url::parse alone would read "localhost:3000" as the scheme "localhost".

@@ -35,6 +35,48 @@ fn rejects_names() {
 }
 
 #[test]
+fn rejects_invisible_and_direction_changing_names() {
+    for c in [
+        '\u{2028}', '\u{2029}', '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}',
+        '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}', '\u{200E}', '\u{200F}', '\u{061C}',
+    ] {
+        let name = format!("a{c}b");
+        assert!(parse_name(&name).is_err(), "{name:?}");
+    }
+    for bad in [
+        "\u{200B}",
+        "\u{200D}\u{2060}",
+        "\u{FEFF} \u{200B}",
+        "\u{3164}",
+        "\u{FE0F}",
+    ] {
+        assert!(parse_name(bad).is_err(), "{bad:?}");
+    }
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+    assert_eq!(parse_name(family).unwrap(), family);
+}
+
+#[test]
+fn address_errors_leave_out_credentials() {
+    let url = Url::parse("https://user:pw@example.com/").unwrap();
+    let errors = [
+        parse_address("https://user:pw@example.com").unwrap_err(),
+        parse_address("user:pw@example.com").unwrap_err(),
+        parse_address("https://user:pw@exa mple.com").unwrap_err(),
+        parse_address("https://user:p/pw@example.com").unwrap_err(),
+        parse_address("https:/user:pw@ex ample.com").unwrap_err(),
+        AppRecord::new("Mail", url, IconSource::Preset("gmail".into())).unwrap_err(),
+    ];
+    for error in errors {
+        for text in [error.to_string(), format!("{error:?}")] {
+            assert!(!text.contains("pw"), "{text}");
+            assert!(!text.contains("user"), "{text}");
+            assert!(text.contains("mple.com"), "{text}");
+        }
+    }
+}
+
+#[test]
 fn accepts_addresses() {
     let ok = |input| parse_address(input).unwrap().to_string();
     assert_eq!(ok("mail.google.com"), "https://mail.google.com/");
@@ -82,6 +124,11 @@ fn rejects_addresses() {
         "1234/a.b",
         "http://1234",
         "0x7f000001",
+        "1.1",
+        "127.1",
+        "0x7f.1",
+        "0x7f.0.0.1",
+        "0177.0.0.1",
     ] {
         assert!(
             matches!(parse_address(bad), Err(Error::InvalidAddress(_))),

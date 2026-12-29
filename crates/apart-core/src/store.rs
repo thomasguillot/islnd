@@ -6,7 +6,7 @@ use std::{
 
 use tempfile::NamedTempFile;
 
-use crate::{AppId, AppRecord, Error, Paths};
+use crate::{AppId, AppRecord, Error, Paths, parse_address};
 
 pub struct Store {
     dir: PathBuf,
@@ -20,7 +20,8 @@ impl Store {
     }
 
     pub fn save(&self, r: &AppRecord) -> Result<(), Error> {
-        let json = serde_json::to_vec_pretty(r).map_err(|e| Error::Format(e.to_string()))?;
+        r.validate()?;
+        let json = serde_json::to_vec_pretty(r).map_err(format_error)?;
         fs::create_dir_all(&self.dir)?;
         let mut file = NamedTempFile::new_in(&self.dir)?;
         file.write_all(&json)?;
@@ -31,8 +32,12 @@ impl Store {
 
     pub fn load(&self, id: &AppId) -> Result<AppRecord, Error> {
         let json = fs::read(self.file(id))?;
-        let record: AppRecord =
-            serde_json::from_slice(&json).map_err(|e| Error::Format(e.to_string()))?;
+        let value: serde_json::Value = serde_json::from_slice(&json).map_err(format_error)?;
+        // Deserializing a Url normalizes it, which would hide what the file really says.
+        if let Some(address) = value["url"].as_str() {
+            parse_address(address)?;
+        }
+        let record: AppRecord = serde_json::from_value(value).map_err(format_error)?;
         if record.id != *id {
             return Err(Error::Format(format!(
                 "{}.json holds the record for {}",
@@ -62,4 +67,8 @@ impl Store {
     fn file(&self, id: &AppId) -> PathBuf {
         self.dir.join(format!("{}.json", id.as_str()))
     }
+}
+
+fn format_error(e: serde_json::Error) -> Error {
+    Error::Format(e.to_string())
 }

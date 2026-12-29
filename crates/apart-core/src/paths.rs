@@ -29,7 +29,7 @@ fn apps_folder(shared: &Path, home: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{fs, os::unix::fs::PermissionsExt};
 
     use super::*;
 
@@ -42,7 +42,17 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_the_home_folder() {
+    fn falls_back_when_the_shared_folder_is_read_only() {
+        let shared = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        fs::set_permissions(shared.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let folder = apps_folder(shared.path(), home.path());
+        fs::set_permissions(shared.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(folder, home.path().join("Applications"));
+    }
+
+    #[test]
+    fn falls_back_when_the_shared_folder_is_missing() {
         let home = tempfile::tempdir().unwrap();
         let missing = home.path().join("missing");
         assert_eq!(

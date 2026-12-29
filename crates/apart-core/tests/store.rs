@@ -50,6 +50,19 @@ fn saving_twice_leaves_one_file() {
 }
 
 #[test]
+fn a_refused_save_keeps_the_previous_record() {
+    let (dir, store) = setup();
+    let original = record("Mail");
+    store.save(&original).unwrap();
+    let mut changed = original.clone();
+    changed.name = "a/b".into();
+    assert!(matches!(store.save(&changed), Err(Error::InvalidName(_))));
+    assert_eq!(store.load(&original.id).unwrap(), original);
+    assert_eq!(store.list(), [original]);
+    assert_eq!(files(&dir).len(), 1);
+}
+
+#[test]
 fn list_is_empty_before_the_first_save() {
     let (_dir, store) = setup();
     assert!(store.list().is_empty());
@@ -147,6 +160,9 @@ fn invalid_records_are_not_loaded() {
         "javascript:alert(1)",
         "https://user:pw@example.com/",
         "https://gmail/",
+        "https://1234/",
+        "https://0x7f.1/",
+        "gmail",
     ] {
         let result = load_with("url", url.into());
         assert!(matches!(result, Err(Error::InvalidAddress(_))), "{url:?}");
