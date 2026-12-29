@@ -1,7 +1,7 @@
 use std::{
     fs::{self, File},
     io,
-    path::Path,
+    path::{Path, PathBuf},
     process::exit,
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
@@ -52,40 +52,45 @@ struct Refresh {
 }
 
 impl Refresh {
-    fn staging(&self) -> std::path::PathBuf {
+    fn staging(&self) -> PathBuf {
         self.filters.folder.join(STAGING)
     }
 
-    // Parts carry the other lists' exceptions, so one can change and keep its name. Unless all
-    // names are the same, all parts are compiled.
+    // A part's name changes with its content. So one that opens is left alone, as an app may be
+    // using it.
     fn install(self, parts: Vec<Part>) {
         let ids: Vec<String> = parts.iter().map(|part| part.id.clone()).collect();
-        if self.filters.current().is_none_or(|c| c.lists != ids) {
-            return self.compile(parts.into_iter(), ids);
-        }
-        all_open(
+        not_open(
             self.filters.compiled(),
             ids.clone().into_iter(),
-            move |all| {
-                if all {
-                    self.save(ids, Outcome::Current);
-                } else {
-                    self.compile(parts.into_iter(), ids);
+            Vec::new(),
+            move |missing| {
+                let listed = self.filters.current().is_some_and(|c| c.lists == ids);
+                if missing.is_empty() {
+                    let outcome = if listed {
+                        Outcome::Current
+                    } else {
+                        Outcome::Updated
+                    };
+                    return self.save(ids, outcome);
                 }
+                let mut parts = parts;
+                parts.retain(|part| missing.contains(&part.id));
+                self.compile(parts.into_iter(), ids, missing);
             },
         );
     }
 
-    fn compile(self, mut parts: std::vec::IntoIter<Part>, ids: Vec<String>) {
+    fn compile(self, mut parts: std::vec::IntoIter<Part>, ids: Vec<String>, staged: Vec<String>) {
         let Some(part) = parts.next() else {
-            return self.check_and_place(ids);
+            return self.check_and_place(ids, staged);
         };
         compile(
             &self.staging(),
             &part.id,
             &part.json,
             move |compiled| match compiled {
-                Ok(()) => self.compile(parts, ids),
+                Ok(()) => self.compile(parts, ids, staged),
                 Err(e) => self.end(Outcome::Failed(Problem::NotCompiled(e))),
             },
         );
@@ -93,17 +98,22 @@ impl Refresh {
 
     // On a full disk WebKit can report success for a file that is cut short, so each one has
     // to open before the old lists go.
-    fn check_and_place(self, ids: Vec<String>) {
-        all_open(self.staging(), ids.clone().into_iter(), move |all| {
-            if !all {
-                let why = "a compiled part doesn't open".to_owned();
-                return self.end(Outcome::Failed(Problem::NotCompiled(why)));
-            }
-            match self.put_in_place() {
-                Ok(()) => self.save(ids, Outcome::Updated),
-                Err(e) => self.end(not_saved(e)),
-            }
-        });
+    fn check_and_place(self, ids: Vec<String>, staged: Vec<String>) {
+        not_open(
+            self.staging(),
+            staged.into_iter(),
+            Vec::new(),
+            move |damaged| {
+                if !damaged.is_empty() {
+                    let why = "a compiled part doesn't open".to_owned();
+                    return self.end(Outcome::Failed(Problem::NotCompiled(why)));
+                }
+                match self.put_in_place() {
+                    Ok(()) => self.save(ids, Outcome::Updated),
+                    Err(e) => self.end(not_saved(e)),
+                }
+            },
+        );
     }
 
     fn put_in_place(&self) -> io::Result<()> {
@@ -224,17 +234,21 @@ fn version_in(ids: &[String], name: &str) -> Option<u64> {
     ids.iter().filter_map(of).max()
 }
 
-fn all_open(
-    folder: std::path::PathBuf,
+/// Gives the parts that are missing or damaged.
+fn not_open(
+    folder: PathBuf,
     mut ids: std::vec::IntoIter<String>,
-    then: impl FnOnce(bool) + 'static,
+    mut found: Vec<String>,
+    then: impl FnOnce(Vec<String>) + 'static,
 ) {
     let Some(id) = ids.next() else {
-        return then(true);
+        return then(found);
     };
-    look_up(&folder.clone(), &id, move |list| match list {
-        Some(_) => all_open(folder, ids, then),
-        None => then(false),
+    look_up(&folder.clone(), &id.clone(), move |list| {
+        if list.is_none() {
+            found.push(id);
+        }
+        not_open(folder, ids, found, then);
     });
 }
 

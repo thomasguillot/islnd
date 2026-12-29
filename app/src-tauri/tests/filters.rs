@@ -15,7 +15,7 @@ use std::{
 
 use islnd_app::{Outcome, Problem, update, update_within};
 use islnd_core::{AppRecord, Current, Filters, IconSource, Paths, Store};
-use islnd_filters::{Limits, Problem as ListProblem, Source};
+use islnd_filters::{Limits, Problem as ListProblem, SIGN_IN, Source, convert};
 use islnd_rules::look_up;
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication};
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSRunLoop};
@@ -100,6 +100,22 @@ impl Server {
             .to_vec()
     }
 
+    // The names of the parts of what is published now, however names are made.
+    fn ids(&self) -> Vec<String> {
+        let served = self.served.lock().unwrap();
+        let sources = self.sources();
+        let lists: Vec<_> = sources
+            .iter()
+            .map(|source| {
+                let text = served.lists[&format!("/{}.txt", source.name)].as_str();
+                let version = text.lines().find_map(|l| l.strip_prefix("! Version: "));
+                (source, version.unwrap().parse().unwrap(), text)
+            })
+            .collect();
+        let parts = convert(&lists, SIGN_IN).unwrap();
+        parts.into_iter().map(|part| part.id).collect()
+    }
+
     fn asked(&self) -> usize {
         self.served.lock().unwrap().asked.len()
     }
@@ -173,13 +189,6 @@ fn paths(data: &Path) -> Paths {
     }
 }
 
-fn ids(easylist: u64, easyprivacy: u64) -> Vec<String> {
-    vec![
-        format!("easylist-{easylist}-1-0"),
-        format!("easyprivacy-{easyprivacy}-1-0"),
-    ]
-}
-
 fn turn() {
     let until = NSDate::dateWithTimeIntervalSinceNow(0.01);
     NSRunLoop::currentRunLoop().runMode_beforeDate(unsafe { NSDefaultRunLoopMode }, &until);
@@ -203,7 +212,7 @@ fn a_first_run_compiles_every_part() {
     let (server, data) = (Server::with_lists(), Data::new());
     assert_eq!(data.refresh(&server, NOW), Outcome::Updated);
     let current = data.filters.current().unwrap();
-    assert_eq!((current.checked, &current.lists), (NOW, &ids(OLD, OLD)));
+    assert_eq!((current.checked, &current.lists), (NOW, &server.ids()));
     assert!(current.lists.iter().all(|id| data.opens(id)));
     assert!(
         data.holds_only(&current.lists),
@@ -224,7 +233,7 @@ fn the_same_versions_only_note_the_check() {
     let current = data.filters.current().unwrap();
     assert_eq!(
         (current.checked, current.lists),
-        (NOW + 8 * DAY, ids(OLD, OLD))
+        (NOW + 8 * DAY, server.ids())
     );
     assert_eq!(data.compiled(), before);
 }
@@ -232,27 +241,34 @@ fn the_same_versions_only_note_the_check() {
 fn a_damaged_file_is_compiled_again() {
     let (server, data) = (Server::with_lists(), Data::new());
     data.refresh(&server, NOW);
+    let whole = data.compiled()[1].clone();
     let file = data.filters.compiled().join(&data.files("compiled")[0]);
     fs::write(file, "no rules").unwrap();
     assert_eq!(data.refresh(&server, NOW + 8 * DAY), Outcome::Updated);
     assert!(data.lists().iter().all(|id| data.opens(id)));
+    // An app may be using it.
+    assert_eq!(data.compiled()[1], whole);
 }
 
 fn new_versions_replace_the_old_ones() {
     let (server, data) = (Server::with_lists(), Data::new());
     data.refresh(&server, NOW);
-    let unchanged = data.compiled()[1].clone();
+    let before = data.compiled();
     server.publish("easylist", NEWER, "||ads.test^\n@@||ads.test/needed.js");
     assert_eq!(data.refresh(&server, NOW + 8 * DAY), Outcome::Updated);
-    assert_eq!(data.lists(), ids(NEWER, OLD));
+    assert_eq!(data.lists(), server.ids());
+    assert!(data.lists()[0].starts_with(&format!("easylist-{NEWER}-")));
     assert!(data.lists().iter().all(|id| data.opens(id)));
     assert!(
-        data.holds_only(&ids(NEWER, OLD)),
+        data.holds_only(&server.ids()),
         "{:?}",
         data.files("compiled")
     );
-    // It holds the other list's exceptions, so it is new under its old name.
-    assert_ne!(data.compiled()[1], unchanged);
+    for file in data.compiled() {
+        if let Some(old) = before.iter().find(|old| old.0 == file.0) {
+            assert_eq!(&file, old);
+        }
+    }
 }
 
 fn kept(data: &Data) -> (Option<Current>, Vec<Written>) {
@@ -297,7 +313,7 @@ fn a_part_that_does_not_compile_changes_nothing() {
     let before = kept(&data);
     server.publish("easylist", NEWER, "||ads.test^");
     server.publish("easyprivacy", NEWER, "||tracker.test^");
-    let name = data.files("compiled")[1].replace(&OLD.to_string(), &NEWER.to_string());
+    let name = data.files("compiled")[1].replace(&data.lists()[1], &server.ids()[1]);
     let outcome = wait(|then| {
         update(&data.filters, &server.sources(), NOW + 8 * DAY, then);
         // WebKit can't put its file where a folder with something in it is.
@@ -408,16 +424,16 @@ fn a_run_that_was_killed_is_cleared_up() {
     server.publish("easylist", NEWER, "||ads.test^");
     // As it is after compiling and moving one file, before current.json.
     let file = data.files("compiled")[0].clone();
-    let moved = file.replace(&OLD.to_string(), &NEWER.to_string());
+    let moved = file.replace(&data.lists()[0], &server.ids()[0]);
     let compiled = data.filters.compiled();
     fs::copy(compiled.join(&file), compiled.join(&moved)).unwrap();
     fs::create_dir_all(data.filters.folder.join("new")).unwrap();
     fs::write(data.filters.folder.join("new").join(&moved), "half").unwrap();
     assert_eq!(data.refresh(&server, NOW + 8 * DAY), Outcome::Updated);
-    assert_eq!(data.lists(), ids(NEWER, OLD));
+    assert_eq!(data.lists(), server.ids());
     assert!(data.lists().iter().all(|id| data.opens(id)));
     assert!(
-        data.holds_only(&ids(NEWER, OLD)),
+        data.holds_only(&server.ids()),
         "{:?}",
         data.files("compiled")
     );
@@ -480,7 +496,7 @@ fn the_program_refreshes_without_a_window() {
     assert_eq!(program(&data, &server, shown).code(), Some(0));
     let current = data.filters.current().unwrap();
     assert!(current.checked >= before);
-    assert_eq!(current.lists, ids(OLD, OLD));
+    assert_eq!(current.lists, server.ids());
     assert!(current.lists.iter().all(|id| data.opens(id)));
     assert_eq!(server.asked(), 2);
 
