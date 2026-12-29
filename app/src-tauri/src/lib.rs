@@ -154,7 +154,7 @@ fn start(app: &mut App, places: Places) -> tauri::Result<()> {
         Some(template) => template,
         None => app.path().resource_dir()?.join("template"),
     };
-    filters::keep_fresh(app.handle().clone(), places.paths.clone());
+    filters::keep_fresh(app.handle());
     let setup = Setup {
         paths: places.paths,
         data: places.data,

@@ -7,7 +7,6 @@ use std::{
 
 use crate::AppId;
 
-#[derive(Clone)]
 pub struct Paths {
     pub data: PathBuf,
     pub apps: PathBuf,

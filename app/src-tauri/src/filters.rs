@@ -2,7 +2,7 @@ use std::{
     fs::{self, File},
     io,
     path::{Path, PathBuf},
-    process::exit,
+    process::{Command, Stdio, exit},
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -378,7 +378,7 @@ pub fn run_if_asked(paths: &Paths) {
         exit(0);
     };
     thread::spawn(|| {
-        thread::sleep(LONGEST_RUN);
+        thread::sleep(longest_run());
         eprintln!("The block lists weren't updated in time.");
         exit(1);
     });
@@ -411,32 +411,26 @@ pub fn check_soon<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Refreshes the lists when they need it, looking now, every hour and whenever it is woken.
-pub fn keep_fresh<R: Runtime>(app: AppHandle<R>, paths: Paths) {
-    let woken = wakes(&app);
-    let Some(sources) = lists() else {
-        return;
-    };
-    let filters = Filters::new(&paths);
-    thread::spawn(move || {
-        every(PAUSE, &woken, || {
-            if !wants_filters(&paths) {
-                return;
-            }
-            let folder = filters.folder.clone();
-            let sources = sources.clone();
-            let refresh = move || {
-                update(&Filters { folder }, &sources, now(), |outcome| {
-                    if let Outcome::Failed(problem) = outcome {
-                        log(&problem);
-                    }
-                });
-            };
-            if let Err(e) = app.run_on_main_thread(refresh) {
-                eprintln!("{e}");
-            }
-        });
+/// Starts islnd's program to refresh the lists: now, every hour and whenever it is woken. So
+/// the window never waits for WebKit, and the memory it takes to compile is given back.
+pub fn keep_fresh<R: Runtime>(app: &AppHandle<R>) {
+    let woken = wakes(app);
+    thread::spawn(move || match std::env::current_exe() {
+        Ok(islnd) => every(PAUSE, &woken, || refresh_apart(&islnd)),
+        Err(e) => eprintln!("The block lists can't be refreshed: {e}"),
     });
+}
+
+// Waiting for it means there is never a second one, and no zombie is left. It goes on by
+// itself if islnd quits.
+fn refresh_apart(islnd: &Path) {
+    let status = Command::new(islnd)
+        .arg(UPDATE)
+        .stdin(Stdio::null())
+        .status();
+    if let Err(e) = status {
+        eprintln!("The block lists can't be refreshed: {e}");
+    }
 }
 
 fn every(pause: Duration, woken: &Receiver<()>, mut look: impl FnMut()) {
@@ -448,12 +442,24 @@ fn every(pause: Duration, woken: &Receiver<()>, mut look: impl FnMut()) {
     }
 }
 
+fn longest_run() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Ok(seconds) = std::env::var("ISLND_FILTERS_SECONDS")
+        && let Ok(seconds) = seconds.parse()
+    {
+        return Duration::from_secs(seconds);
+    }
+    LONGEST_RUN
+}
+
 fn log(problem: &Problem) {
     eprintln!("The block lists weren't updated: {problem}");
 }
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     #[test]
@@ -516,6 +522,42 @@ mod tests {
             looked.recv_timeout(soon),
             Err(mpsc::RecvTimeoutError::Disconnected)
         );
+    }
+
+    // Stands in for islnd's program, and notes when it starts, with what, and when it ends.
+    fn program(folder: &Path, takes: &str) -> PathBuf {
+        let program = folder.join("islnd");
+        let log = folder.join("log");
+        let script = format!(
+            "#!/bin/sh\necho \"start $*\" >> '{0}'\nsleep {takes}\necho end >> '{0}'\n",
+            log.display()
+        );
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        program
+    }
+
+    #[test]
+    fn a_refresh_that_takes_long_is_waited_for_before_the_next() {
+        let folder = tempfile::tempdir().unwrap();
+        let islnd = program(folder.path(), "0.5");
+        let (wake, woken) = mpsc::channel();
+        let keeper = thread::spawn(move || {
+            every(Duration::from_secs(3600), &woken, || refresh_apart(&islnd));
+        });
+        // Apps made while the first one is still running.
+        for _ in 0..3 {
+            thread::sleep(Duration::from_millis(20));
+            wake.send(()).unwrap();
+        }
+        drop(wake);
+        keeper.join().unwrap();
+        let log = fs::read_to_string(folder.path().join("log")).unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        assert!(lines.len() >= 4, "{log}");
+        for run in lines.chunks(2) {
+            assert_eq!(run, ["start --update-filters", "end"], "{log}");
+        }
     }
 
     #[test]

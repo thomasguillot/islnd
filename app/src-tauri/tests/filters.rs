@@ -581,6 +581,26 @@ fn the_program_makes_a_damaged_part_again() {
     assert!(data.lists().iter().all(|id| data.opens(id)));
 }
 
+// As when WebKit never answers: the program ends itself, and its turn with it.
+fn the_program_ends_when_its_time_is_up() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    an_app(&data);
+    server.served.lock().unwrap().delay = Duration::from_secs(8);
+    let started = Instant::now();
+    let status = Command::new(env!("CARGO_BIN_EXE_islnd"))
+        .arg("--update-filters")
+        .env("ISLND_DATA", data.dir.path())
+        .env("ISLND_FILTERS", &server.base)
+        .env("ISLND_FILTERS_SECONDS", "1")
+        .env_remove("ISLND_APPS")
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+    assert!(started.elapsed() < Duration::from_secs(6));
+    assert!(data.filters.lock().unwrap().is_some());
+    assert_eq!(data.filters.current(), None);
+}
+
 fn the_program_leaves_at_once_when_no_app_blocks() {
     let (server, data) = (Server::with_lists(), Data::new());
     assert_eq!(program(&data, &server, |_| {}).code(), Some(0));
@@ -624,7 +644,7 @@ fn the_program_says_when_it_failed() {
 
 // WebKit answers on the main thread, which the usual test runner doesn't give a test.
 fn main() {
-    let tests: [(&str, fn()); 23] = [
+    let tests: [(&str, fn()); 24] = [
         (
             "a first run compiles every part",
             a_first_run_compiles_every_part,
@@ -691,6 +711,10 @@ fn main() {
         (
             "the program makes a damaged part again",
             the_program_makes_a_damaged_part_again,
+        ),
+        (
+            "the program ends when its time is up",
+            the_program_ends_when_its_time_is_up,
         ),
         (
             "the program leaves at once when no app blocks",
