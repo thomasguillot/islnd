@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { drawGlass } from "./glass";
+import { iconSizes, type IconSet } from "./grid";
 import { palettes, tileColors } from "./palette";
 import { PictureError } from "./picture-error";
 import { png } from "./pictures.fixture";
 import { measure } from "./shape";
-import { drawGlass, iconSizes, tileSvg, type IconSet, type IconSpec } from "./tile";
+import { tileSvg, type IconSpec } from "./tile";
 
 const finished = (name: string, file: string) =>
   readFileSync(new URL(`../../icons/${name}/${file}.svg`, import.meta.url), "utf8");

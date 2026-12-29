@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { inspectPicture } from "./inspect";
 import { PictureError } from "./picture-error";
 import { png, toBytes } from "./pictures.fixture";
-import { inspectPicture, renderIcon } from "./render";
+import { renderIcon } from "./render";
 
 type Canvas = { width: number; height: number; draws: { source: string; box: number[] }[] };
 
