@@ -78,10 +78,7 @@ impl Refresh {
 
     fn compile(self, mut parts: std::vec::IntoIter<Part>, ids: Vec<String>) {
         let Some(part) = parts.next() else {
-            return match self.put_in_place() {
-                Ok(()) => self.save(ids, Outcome::Updated),
-                Err(e) => self.end(not_saved(e)),
-            };
+            return self.check_and_place(ids);
         };
         compile(
             &self.staging(),
@@ -94,11 +91,28 @@ impl Refresh {
         );
     }
 
+    // On a full disk WebKit can report success for a file that is cut short, so each one has
+    // to open before the old lists go.
+    fn check_and_place(self, ids: Vec<String>) {
+        all_open(self.staging(), ids.clone().into_iter(), move |all| {
+            if !all {
+                let why = "a compiled part doesn't open".to_owned();
+                return self.end(Outcome::Failed(Problem::NotCompiled(why)));
+            }
+            match self.put_in_place() {
+                Ok(()) => self.save(ids, Outcome::Updated),
+                Err(e) => self.end(not_saved(e)),
+            }
+        });
+    }
+
     fn put_in_place(&self) -> io::Result<()> {
         let compiled = self.filters.compiled();
         fs::create_dir_all(&compiled)?;
         for file in fs::read_dir(self.staging())? {
             let file = file?;
+            // current.json is flushed to disk, and what it names has to be there too.
+            File::open(file.path())?.sync_all()?;
             fs::rename(file.path(), compiled.join(file.file_name()))?;
         }
         Ok(())

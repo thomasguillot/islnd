@@ -313,6 +313,49 @@ fn a_part_that_does_not_compile_changes_nothing() {
     assert_eq!(data.filters.tried(), Some(NOW + 8 * DAY));
 }
 
+// As on a full disk, where WebKit can report success for a file that is cut short.
+fn a_part_that_does_not_open_changes_nothing() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let before = kept(&data);
+    server.publish("easylist", NEWER, "||ads.test^");
+    let many: String = (0..5000).map(|n| format!("||site{n}.test^\n")).collect();
+    server.publish("easyprivacy", NEWER, &many);
+    let outcome = Rc::new(RefCell::new(None));
+    let told = outcome.clone();
+    update(
+        &data.filters,
+        &server.sources(),
+        NOW + 8 * DAY,
+        move |end| {
+            *told.borrow_mut() = Some(end);
+        },
+    );
+    let staged = data.filters.folder.join("new");
+    let mut damaged = false;
+    let started = Instant::now();
+    while outcome.borrow().is_none() {
+        assert!(started.elapsed() < Duration::from_secs(30), "no answer");
+        turn();
+        if let Some(first) = data.files("new").iter().find(|f| f.contains("easylist"))
+            && !damaged
+        {
+            fs::remove_file(staged.join(first)).unwrap();
+            fs::write(staged.join(first), "cut short").unwrap();
+            damaged = true;
+        }
+    }
+    assert!(damaged);
+    let outcome = outcome.take().unwrap();
+    assert!(
+        matches!(outcome, Outcome::Failed(Problem::NotCompiled(_))),
+        "{outcome:?}"
+    );
+    assert_eq!(kept(&data), before);
+    assert_eq!(data.files("new"), [""; 0]);
+    assert!(data.lists().iter().all(|id| data.opens(id)));
+}
+
 fn a_download_over_the_limit_fails() {
     let (server, data) = (Server::with_lists(), Data::new());
     let limits = Limits {
@@ -470,7 +513,7 @@ fn the_program_says_when_it_failed() {
 
 // WebKit answers on the main thread, which the usual test runner doesn't give a test.
 fn main() {
-    let tests: [(&str, fn()); 16] = [
+    let tests: [(&str, fn()); 17] = [
         (
             "a first run compiles every part",
             a_first_run_compiles_every_part,
@@ -495,6 +538,10 @@ fn main() {
         (
             "a part that does not compile changes nothing",
             a_part_that_does_not_compile_changes_nothing,
+        ),
+        (
+            "a part that does not open changes nothing",
+            a_part_that_does_not_open_changes_nothing,
         ),
         (
             "a download over the limit fails",
