@@ -431,8 +431,17 @@ impl Maker {
         };
         self.system
             .choose_picture()
-            .map(|path| picture::read(&path, |picture| self.system.draw_picture(picture)))
+            .map(|path| self.for_page(&picture::read(&path)?))
             .transpose()
+    }
+
+    /// For a picture that was dropped or pasted, in base64.
+    pub fn read_picture(&self, picture: &str) -> Result<String, Failure> {
+        self.for_page(&picture::decode(picture)?)
+    }
+
+    fn for_page(&self, picture: &[u8]) -> Result<String, Failure> {
+        picture::for_page(picture, |picture| self.system.draw_picture(picture))
     }
 }
 

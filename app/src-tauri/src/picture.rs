@@ -6,34 +6,55 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 
-use crate::error::{ErrorCode, Failure};
+use crate::{
+    drawing::ICO,
+    error::{ErrorCode, Failure},
+};
 
-const LIMIT: u64 = 3 << 20;
+const LIMIT: usize = 3 << 20;
 
 pub fn data_url(mime: &str, bytes: &[u8]) -> String {
     format!("data:{mime};base64,{}", STANDARD.encode(bytes))
 }
 
-/// Reads a picture the person chose. Its contents decide what it is, not its name. An SVG
-/// comes back as the PNG that `draw` makes of it.
-pub fn read(
-    path: &Path,
-    draw: impl FnOnce(&[u8]) -> Result<Vec<u8>, Failure>,
-) -> Result<String, Failure> {
+/// Reads a picture the person chose, as far as it can be one.
+pub fn read(path: &Path) -> Result<Vec<u8>, Failure> {
     // Asked before opening, which would wait for ever on a pipe.
     if !fs::metadata(path)?.is_file() {
         return Err(ErrorCode::PictureUnsupported.into());
     }
     let mut bytes = Vec::new();
-    File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LIMIT {
+    File::open(path)?
+        .take(LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Reads a picture the page was given, in base64.
+pub fn decode(picture: &str) -> Result<Vec<u8>, Failure> {
+    // Base64 writes 3 bytes as 4, so this is checked before anything is decoded.
+    if picture.len() > (LIMIT / 3 + 1) * 4 {
         return Err(ErrorCode::PictureTooLarge.into());
     }
-    if is_svg(&bytes) {
-        return Ok(data_url("image/png", &draw(&bytes)?));
+    STANDARD
+        .decode(picture)
+        .map_err(|e| Failure::new(ErrorCode::PictureUnsupported, e))
+}
+
+/// Gives a picture as the page can draw it. Its contents decide what it is, not its name. An
+/// SVG or ICO becomes the PNG that `draw` makes of it.
+pub fn for_page(
+    picture: &[u8],
+    draw: impl FnOnce(&[u8]) -> Result<Vec<u8>, Failure>,
+) -> Result<String, Failure> {
+    if picture.len() > LIMIT {
+        return Err(ErrorCode::PictureTooLarge.into());
     }
-    let mime = kind(&bytes).ok_or(ErrorCode::PictureUnsupported)?;
-    Ok(data_url(mime, &bytes))
+    if is_svg(picture) || picture.starts_with(ICO) {
+        return Ok(data_url("image/png", &draw(picture)?));
+    }
+    let mime = kind(picture).ok_or(ErrorCode::PictureUnsupported)?;
+    Ok(data_url(mime, picture))
 }
 
 // The kinds the page can draw.

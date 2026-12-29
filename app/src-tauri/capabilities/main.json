@@ -17,6 +17,7 @@
     "allow-quit-app",
     "allow-app-details",
     "allow-choose-picture",
+    "allow-read-picture",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:event:allow-listen",

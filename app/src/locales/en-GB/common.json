@@ -131,7 +131,8 @@
     "fill": "Fill the icon",
     "chooseFile": "Choose a file…",
     "dropHint": "You can also drop or paste a picture here.",
-    "keptPicture": "This is the picture your app has now."
+    "keptPicture": "This is the picture your app has now.",
+    "gettingPicture": "Getting the picture…"
   },
   "site": {
     "looking": "Asking {{host}} for its icon…",
@@ -165,7 +166,7 @@
     "address_invalid": "This isn't a web address islnd can use. Try something like example.com.",
     "invalid_request": "islnd couldn't do that. Close this sheet and try again.",
     "icon_invalid": "This icon couldn't be used. Choose another one.",
-    "picture_unsupported": "This file can't be used as a picture. Choose a PNG, JPEG, WebP or SVG.",
+    "picture_unsupported": "This picture can't be used. Try another PNG, JPEG, WebP or SVG.",
     "picture_too_large": "This picture is too large. Choose one under 3 MB.",
     "design_invalid": "This icon's settings couldn't be saved. Choose the icon again.",
     "design_too_large": "This icon's settings couldn't be saved. Choose the icon again.",

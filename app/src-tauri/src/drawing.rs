@@ -21,6 +21,7 @@ use crate::{
 };
 
 pub use helper::run_if_asked;
+pub use source::ICO;
 
 const DRAW: &str = "--draw-picture";
 // What the process that draws sends once WebKit has started, ahead of the PNG.

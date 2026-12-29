@@ -180,14 +180,55 @@ describe("a picture", () => {
     expect((await make(user)).iconDesign).toEqual({ kind: "picture", fit: "inset", tile: "white", set: "default" });
   });
 
-  test.each(["drop", "paste"])("comes from a %s", async (how) => {
-    const { user } = await start();
-    await user.click(kind("Picture"));
-    const data = { files: [file()], items: [], types: ["Files"] };
+  const give = (how: string, given: File) => {
+    const data = { files: [given], items: [], types: ["Files"] };
     const target = sheet().getByRole("button", { name: "Choose a file…" });
     if (how === "drop") fireEvent.drop(target, { dataTransfer: data });
     else fireEvent.paste(target, { clipboardData: data });
+  };
+
+  test.each([
+    ["drop", "a PNG", "image/png", "png"],
+    ["drop", "an SVG", "image/svg+xml", "<svg><script>alert(1)</script></svg>"],
+    ["paste", "an SVG", "image/svg+xml", "<svg/>"],
+    ["drop", "an ICO", "image/x-icon", "ico"],
+    ["paste", "a file without a type", "", "<svg/>"],
+  ])("comes from a %s of %s, read by the maker", async (how, _, type, contents) => {
+    const { user } = await start();
+    await user.click(kind("Picture"));
+    give(how, new File([contents], "logo", { type }));
     await waitFor(() => expect(from()).toBe("picture"));
+    expect(backend.readPicture).toHaveBeenCalledExactlyOnceWith(btoa(contents));
+    expect(decodeURIComponent(drawing())).toContain(aPicture);
+    expect(decodeURIComponent(drawing())).not.toContain(btoa(contents));
+  });
+
+  test("that is too large isn't even read", async () => {
+    const { user } = await start();
+    await user.click(kind("Picture"));
+    const large = file();
+    Object.defineProperty(large, "size", { value: 3 * 1024 * 1024 + 1 });
+    give("drop", large);
+    expect((await sheet().findByRole("alert")).textContent).toContain("too large");
+    expect(backend.readPicture).not.toHaveBeenCalled();
+  });
+
+  test("that takes long says so, leaves the rest usable, and explains when it fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { user } = await start();
+    await user.click(kind("Picture"));
+    let refuse!: (failure: unknown) => void;
+    backend.choosePicture.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    expect(sheet().getByText("Getting the picture…")).toBeTruthy();
+    await user.click(kind("Letter"));
+    expect(from()).toBe("letter");
+    await user.click(kind("Picture"));
+    await act(async () => refuse({ code: "picture_unsupported", detail: "it couldn't be drawn in time" }));
+    expect(sheet().getByRole("alert").textContent).toContain("can't be used");
+    expect(sheet().getByText("it couldn't be drawn in time")).toBeTruthy();
+    expect(sheet().queryByText("Getting the picture…")).toBeNull();
   });
 
   test("that comes late doesn't replace what was picked meanwhile", async () => {
@@ -214,7 +255,7 @@ describe("a picture", () => {
     backend.choosePicture.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const choose = sheet().getByRole("button", { name: "Choose a file…" });
     await user.click(choose);
-    fireEvent.drop(choose, { dataTransfer: { files: [file()], types: ["Files"] } });
+    give("drop", file());
     await waitFor(() => expect(from()).toBe("picture"));
     const later = drawing();
     await act(async () => answer("data:image/png;base64,AAAA"));

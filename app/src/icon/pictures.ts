@@ -1,5 +1,7 @@
 import { preparePicture, type PreparedPicture } from "@islnd/ui";
-import type { ErrorCode, Failure } from "../bindings";
+import { readPicture, type ErrorCode, type Failure } from "../bindings";
+
+const largestFile = 3 * 1024 * 1024;
 
 const codes: Record<string, ErrorCode> = {
   unsupported: "picture_unsupported",
@@ -23,11 +25,14 @@ export async function readyPicture(get: () => Promise<string | null>): Promise<P
   }
 }
 
-export function readFile(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
+/** Has a file read by the maker, so that the page never decodes one that isn't a plain bitmap. */
+export async function readFile(file: Blob): Promise<string> {
+  if (file.size > largestFile) throw { code: "picture_too_large", detail: null } satisfies Failure;
+  const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
+  return readPicture(dataUrl.slice(dataUrl.indexOf(",") + 1));
 }

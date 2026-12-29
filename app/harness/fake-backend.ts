@@ -94,7 +94,7 @@ function saved(app: App, { name, url, icon, toolbar, tabs, iconDesign }: Draft):
   return { ...app, name, url: url.includes("://") ? url : `https://${url}/`, toolbar, tabs, icon: picture };
 }
 
-type Args = { id: string; url: string; draft: Draft };
+type Args = { id: string; url: string; draft: Draft; picture: string };
 
 const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
   look_up_site: ({ url }) => {
@@ -124,6 +124,7 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
     cleared.add(id);
     return null;
   },
+  read_picture: ({ picture }) => `data:image/png;base64,${picture}`,
   choose_picture: () => siteIcon(wanted.get("picture") ?? "logo"),
   list_apps: () => ({ iconSet: set, apps }),
   open_app: ({ id }) => {

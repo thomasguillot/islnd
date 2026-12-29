@@ -7,6 +7,7 @@ import * as bindings from "../bindings";
 import type { App as SiteApp } from "../bindings";
 import { setUpI18n } from "../i18n";
 import { anApp } from "./apps";
+import { aPicture } from "./pictures";
 
 export const backend = vi.mocked(bindings);
 
@@ -28,6 +29,7 @@ export function resetBackend(...apps: SiteApp[]) {
   backend.clearAppData.mockResolvedValue(null);
   backend.cancelLookUp.mockResolvedValue(null);
   backend.lookUpSite.mockResolvedValue({ url: "", name: null, icon: null });
+  backend.readPicture.mockResolvedValue(aPicture);
   backend.appDetails.mockImplementation(async (id) => ({
     app: library.apps.find((app) => app.id === id)!,
     dataSize: 0,

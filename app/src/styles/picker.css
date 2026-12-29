@@ -169,6 +169,10 @@
   justify-self: stretch;
 }
 
+.panel [role="status"]:empty {
+  display: none;
+}
+
 .hint {
   color: var(--sub);
 }

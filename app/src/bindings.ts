@@ -14,6 +14,7 @@ export const commandNames = [
   "quit_app",
   "app_details",
   "choose_picture",
+  "read_picture",
 ] as const;
 
 export const errorCodes = [
@@ -161,6 +162,8 @@ export const quitApp = (id: string) => call<null>("quit_app", { id });
 export const appDetails = (id: string) => call<Details>("app_details", { id });
 /** A data URL, or null when nothing was chosen. */
 export const choosePicture = () => call<string | null>("choose_picture");
+/** Takes a file in base64, of any kind that `choosePicture` takes, and gives a data URL the page can draw. */
+export const readPicture = (picture: string) => call<string>("read_picture", { picture });
 
 /**
  * Sent after the update at startup, and again when an app that was open quits and is updated.

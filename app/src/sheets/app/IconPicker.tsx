@@ -20,6 +20,7 @@ type Props = { draft: AppDraft; onPick: (choice: IconChoice) => void; onBack: ()
 export default function IconPicker({ draft, onPick, onBack }: Props) {
   const { t } = useTranslation();
   const page = useRef<HTMLDivElement>(null);
+  const [isTaking, setTaking] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const { choice, sources, icon } = draft;
   const latest = useRef(draft);
@@ -46,6 +47,7 @@ export default function IconPicker({ draft, onPick, onBack }: Props) {
 
   async function take(get: () => Promise<string | null>) {
     const request = ++pictures.current;
+    setTaking(true);
     const { picked } = draft;
     const receive = (more: Partial<IconChoice>, problem: Failure | null = null) => {
       if (request !== pictures.current) return;
@@ -61,6 +63,7 @@ export default function IconPicker({ draft, onPick, onBack }: Props) {
     } catch (error) {
       receive({}, error as Failure);
     }
+    if (request === pictures.current) setTaking(false);
   }
 
   function takeFile(event: { preventDefault(): void }, files: FileList | undefined) {
@@ -116,6 +119,7 @@ export default function IconPicker({ draft, onPick, onBack }: Props) {
             <PicturePanel
               picture={choice.picture}
               isKept={icon.from === "kept"}
+              isTaking={isTaking}
               failure={failure}
               onChoose={() => void take(choosePicture)}
               onFit={(fit) => change({ picture: { ...choice.picture!, fit } })}

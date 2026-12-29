@@ -58,6 +58,7 @@ pub fn builder<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         commands::quit_app,
         commands::app_details,
         commands::choose_picture,
+        commands::read_picture,
     ])
 }
 

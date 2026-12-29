@@ -34,6 +34,7 @@ struct Mac {
     asked_to_quit: Mutex<Vec<String>>,
     opened: Mutex<Vec<PathBuf>>,
     picture: Mutex<Option<PathBuf>>,
+    drawn: Mutex<Vec<u8>>,
     trash: PathBuf,
     trashed: AtomicU32,
     look_ups: AtomicU32,
@@ -106,6 +107,7 @@ impl System for Fake {
 
     // An SVG with nothing inside can't be drawn.
     fn draw_picture(&self, svg: &[u8]) -> Result<Vec<u8>, Failure> {
+        *self.0.drawn.lock().unwrap() = svg.to_owned();
         if svg.ends_with(b"<svg/>") {
             return Err(ErrorCode::PictureUnsupported.into());
         }
@@ -1292,4 +1294,46 @@ fn every_command_is_allowed_and_nothing_else() {
             f.invoke(command, json!({}))
         );
     }
+}
+
+#[test]
+fn a_dropped_picture_is_read_like_a_chosen_one() {
+    let f = fixture();
+    let read =
+        |bytes: &[u8]| f.invoke("read_picture", json!({ "picture": STANDARD.encode(bytes) }));
+    let script =
+        b"<svg xmlns='http://www.w3.org/2000/svg'><script href='http://127.0.0.1/x'/></svg>";
+
+    let same = read(&png(64)).unwrap();
+    assert_eq!(data_url_bytes(&same), png(64));
+    for drawn in [&b"<svg></svg>"[..], b"\0\0\x01\0\x01\0", script] {
+        let url = read(drawn).unwrap();
+        assert!(url.as_str().unwrap().starts_with("data:image/png;base64,"));
+        assert_eq!(data_url_bytes(&url), png(824));
+        assert_eq!(*f.mac.drawn.lock().unwrap(), drawn);
+    }
+
+    f.mac.drawn.lock().unwrap().clear();
+    let mut large = b"<svg>".to_vec();
+    large.resize((3 << 20) + 1, b' ');
+    assert_eq!(read(&large).unwrap_err()["code"], "picture_too_large");
+    for broken in [&b""[..], b"GIF89a", b"plain text"] {
+        assert_eq!(read(broken).unwrap_err()["code"], "picture_unsupported");
+    }
+    assert_eq!(
+        f.code("read_picture", json!({ "picture": "not base64!" })),
+        "picture_unsupported"
+    );
+    assert!(f.mac.drawn.lock().unwrap().is_empty());
+    assert_eq!(read(b"<svg/>").unwrap_err()["code"], "picture_unsupported");
+}
+
+#[test]
+fn a_chosen_ico_is_drawn_too() {
+    let f = fixture();
+    let path = f.dir.path().join("favicon.ico");
+    fs::write(&path, b"\0\0\x01\0\x01\0").unwrap();
+    *f.mac.picture.lock().unwrap() = Some(path);
+    let url = f.ok("choose_picture", json!({}));
+    assert_eq!(data_url_bytes(&url), png(824));
 }

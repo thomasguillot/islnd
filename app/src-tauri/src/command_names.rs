@@ -11,4 +11,5 @@ pub const COMMANDS: &[&str] = &[
     "quit_app",
     "app_details",
     "choose_picture",
+    "read_picture",
 ];

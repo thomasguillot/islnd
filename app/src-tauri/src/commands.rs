@@ -111,3 +111,8 @@ pub async fn app_details(maker: Shared<'_>, id: String) -> Result<Details, Failu
 pub async fn choose_picture(maker: Shared<'_>) -> Result<Option<String>, Failure> {
     run(maker, Maker::choose_picture).await
 }
+
+#[tauri::command]
+pub async fn read_picture(maker: Shared<'_>, picture: String) -> Result<String, Failure> {
+    run(maker, move |maker| maker.read_picture(&picture)).await
+}
