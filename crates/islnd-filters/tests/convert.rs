@@ -430,8 +430,9 @@ fn odd_lines_are_left_out_without_failing() {
         // The converter panics on this one: it reads the first "domain=", in the address.
         "||a.test/$domain=xn--\u{e9}$script,domain=a.test",
     ];
+    let nested = format!("##{}.a{}", ":not(".repeat(12_000), ")".repeat(12_000));
     let mut together = LIST.to_owned();
-    for line in odd {
+    for line in odd.into_iter().chain([nested.as_str()]) {
         rules_of(&format!("{LIST}{line}"));
         together += line;
         together += "\n";
@@ -439,6 +440,8 @@ fn odd_lines_are_left_out_without_failing() {
     for rule in rules_of(&together) {
         assert!(rule.to_string().is_ascii());
         assert!(!filter(&rule).contains(char::is_control), "{rule}");
+        let selector = rule["action"]["selector"].as_str().unwrap_or_default();
+        assert!(selector.len() <= 1000);
         for key in ["if-domain", "unless-domain"] {
             for host in rule["trigger"][key].as_array().into_iter().flatten() {
                 let host = host.as_str().unwrap().strip_prefix('*').unwrap();
@@ -485,7 +488,7 @@ fn a_block_that_would_answer_with_something_else_still_blocks() {
 }
 
 #[test]
-fn a_ping_is_blocked_by_name() {
+fn a_ping_is_blocked_with_what_webkit_calls_other() {
     let types = |list: &str| {
         let rules = blocks(list);
         assert_eq!(rules.len(), 1, "{list}");
@@ -499,12 +502,12 @@ fn a_ping_is_blocked_by_name() {
             .map(ToString::to_string)
             .collect::<BTreeSet<_>>()
     };
-    assert_eq!(types("||a.test^$ping"), set(&["ping"]));
-    assert_eq!(types("||a.test^$beacon"), set(&["ping"]));
-    assert_eq!(types("||a.test^$ping,script"), set(&["ping", "script"]));
-    assert_eq!(types("||a.test^$ping,font"), set(&["ping", "font"]));
+    assert_eq!(types("||a.test^$ping"), set(&["other"]));
+    assert_eq!(types("||a.test^$beacon"), set(&["other"]));
+    assert_eq!(types("||a.test^$ping,script"), set(&["other", "script"]));
+    assert_eq!(types("||a.test^$ping,font"), set(&["other", "font"]));
     assert_eq!(types("||a.test^$ping,xmlhttprequest"), set(&["raw"]));
-    assert_eq!(types("*$ping,third-party"), set(&["ping"]));
+    assert_eq!(types("*$ping,third-party"), set(&["other"]));
 }
 
 #[test]
@@ -541,8 +544,8 @@ fn a_result_that_is_too_large_is_refused() {
     let made = |to| converted(LIST, &hides(to), &[]).map(|parts| parts.len());
     assert_eq!(made(390_000), Ok(5));
     assert_eq!(made(400_001), Err(Problem::TooLarge));
-    let long = format!("##.{}\n", "a".repeat(1_000_000));
-    let long: String = (0..51).map(|n| format!("##.b{n}{}", &long[2..])).collect();
+    let long = "a".repeat(900);
+    let long: String = (0..60_000).map(|n| format!("##.b{n}{long}\n")).collect();
     let made = converted(LIST, &long, &[]).map(|parts| parts.len());
     assert_eq!(made, Err(Problem::TooLarge));
 }
@@ -554,6 +557,8 @@ fn rules_made_to_be_slow_are_left_out() {
     assert!(blocks(&format!("||a.test/{}", "x".repeat(1000))).is_empty());
     assert!(blocks(&format!("||a.test/{}", "x^".repeat(100))).is_empty());
     assert_eq!(blocks("||a.test/a*b*c*d").len(), 1);
+    assert_eq!(hides(&format!("##.{}", "a".repeat(999))).len(), 1);
+    assert!(hides(&format!("##.{}", "a".repeat(1000))).is_empty());
 }
 
 #[test]

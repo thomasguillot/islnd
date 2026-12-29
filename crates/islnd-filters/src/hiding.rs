@@ -12,6 +12,9 @@ use crate::{
 };
 
 const WHOLE_PAGE: [&str; 4] = ["*", "html", "body", ":root"];
+/// WebKit overflows its stack on thousands of nested brackets, which ends the program. The
+/// longest real selector has 343.
+const SELECTOR_LENGTH: usize = 1000;
 
 pub(crate) fn hiding(
     line: &str,
@@ -30,6 +33,9 @@ fn harmless(line: &str, mut rule: CbRule) -> Option<CbRule> {
     }
     only_valid_sites(trigger)?;
     let selector = rule.action.selector.as_deref()?;
+    if selector.len() > SELECTOR_LENGTH {
+        return None;
+    }
     let whole_page = |part: &str| WHOLE_PAGE.contains(&part.trim().to_ascii_lowercase().as_str());
     (!selector.split(',').any(whole_page)).then_some(rule)
 }
