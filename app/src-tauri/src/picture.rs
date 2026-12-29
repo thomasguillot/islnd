@@ -18,7 +18,7 @@ pub fn data_url(mime: &str, bytes: &[u8]) -> String {
 /// comes back as the PNG that `draw` makes of it.
 pub fn read(
     path: &Path,
-    draw: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, Failure>,
+    draw: impl FnOnce(&[u8]) -> Result<Vec<u8>, Failure>,
 ) -> Result<String, Failure> {
     // Asked before opening, which would wait for ever on a pipe.
     if !fs::metadata(path)?.is_file() {
@@ -30,7 +30,7 @@ pub fn read(
         return Err(ErrorCode::PictureTooLarge.into());
     }
     if is_svg(&bytes) {
-        return Ok(data_url("image/png", &draw(bytes)?));
+        return Ok(data_url("image/png", &draw(&bytes)?));
     }
     let mime = kind(&bytes).ok_or(ErrorCode::PictureUnsupported)?;
     Ok(data_url(mime, &bytes))

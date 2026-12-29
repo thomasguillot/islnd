@@ -92,24 +92,20 @@ impl System for Fake {
         }
         SiteInfo {
             name: Some("Example".into()),
-            icon: Some(if url.host_str() == Some("svg.example.com") {
-                SiteIcon {
-                    bytes: b"<svg/>".to_vec(),
-                    kind: ImageKind::Svg,
-                    pixels: None,
-                }
-            } else {
-                SiteIcon {
-                    bytes: vec![0],
-                    kind: ImageKind::Png,
-                    pixels: None,
-                }
+            icon: Some(SiteIcon {
+                bytes: vec![0],
+                kind: match url.host_str() {
+                    Some("svg.example.com") => ImageKind::Svg,
+                    Some("ico.example.com") => ImageKind::Ico,
+                    _ => ImageKind::Png,
+                },
+                pixels: None,
             }),
         }
     }
 
     // An SVG with nothing inside can't be drawn.
-    fn draw_svg(&self, svg: Vec<u8>) -> Result<Vec<u8>, Failure> {
+    fn draw_picture(&self, svg: &[u8]) -> Result<Vec<u8>, Failure> {
         if svg.ends_with(b"<svg/>") {
             return Err(ErrorCode::PictureUnsupported.into());
         }
@@ -979,12 +975,14 @@ fn a_site_is_looked_up() {
             "icon": { "dataUrl": "data:image/png;base64,AA==", "kind": "png" },
         })
     );
-    // Drawing is done by then, so an SVG that is still here is never passed on.
-    let site = f.ok("look_up_site", json!({ "url": "svg.example.com" }));
-    assert_eq!(site["icon"], Value::Null);
+    // Drawing is done by then, so what the page can't use is never passed on.
+    for url in ["svg.example.com", "ico.example.com"] {
+        let site = f.ok("look_up_site", json!({ "url": url }));
+        assert_eq!(site["icon"], Value::Null, "{url}");
+    }
     let bad = json!({ "url": "not an address" });
     assert_eq!(f.code("look_up_site", bad), "address_invalid");
-    assert_eq!(f.mac.look_ups.load(Ordering::SeqCst), 2);
+    assert_eq!(f.mac.look_ups.load(Ordering::SeqCst), 3);
 }
 
 #[test]

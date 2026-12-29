@@ -1,29 +1,35 @@
 //! Draws real files, so it needs a Mac with someone logged in and 2 seconds that aren't spent on
-//! something else: `cargo test -p islnd-app --test svg -- --ignored --nocapture`
+//! something else: `cargo test -p islnd-app --test drawing -- --ignored --nocapture`
+//! `ISLND_PROGRAM` takes the place of the debug build, and `ISLND_DRAWN` is a folder to keep the
+//! pictures in.
 
 use std::{
     collections::BTreeSet,
+    env,
     fs::{self, Permissions},
     io::{Cursor, Read, Write},
     net::{TcpListener, TcpStream},
     os::unix::fs::PermissionsExt,
-    path::Path,
-    process::{self, Command},
+    path::{Path, PathBuf},
+    process::{self, Command, Stdio},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     thread,
     time::{Duration, Instant},
 };
 
-use islnd_app::{ErrorCode, draw_svg};
+use islnd_app::{ErrorCode, draw_picture};
 
 const WHITE: [u8; 4] = [255; 4];
 const CLEAR: [u8; 4] = [0; 4];
 // White in the middle, clear in the corners.
 const LOGO: &str = "<rect x='10' y='10' width='80' height='80' rx='18' fill='#0a7f5a'/>\
     <path d='M30 65L50 30 70 65Z' fill='#fff'/>";
+
+// Its name, what is in it, and what should come of it.
+type File = (&'static str, Vec<u8>, Expect);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Expect {
@@ -49,7 +55,7 @@ fn many(count: usize, one: impl Fn(usize) -> String) -> String {
     (0..count).map(one).collect()
 }
 
-fn plain() -> Vec<(&'static str, String, Expect)> {
+fn plain() -> Vec<File> {
     let rich = "<defs><linearGradient id='g' x2='1' y2='1'><stop stop-color='#f09'/>\
         <stop offset='1' stop-color='#30f'/></linearGradient>\
         <filter id='s' x='-20%' y='-20%' width='140%' height='140%'>\
@@ -60,7 +66,7 @@ fn plain() -> Vec<(&'static str, String, Expect)> {
         font-weight='700' font-size='24' text-anchor='middle' fill='#fff'>Abc</text>";
     let circle = "<circle cx='32' cy='32' r='30' fill='#f60' fill-opacity='.5'/>";
     let fill = "<rect width='210' height='100' fill='#639'/>";
-    vec![
+    let files: Vec<(_, String, _)> = vec![
         (
             "plain",
             svg("width='100' height='100' viewBox='0 0 100 100'", LOGO),
@@ -90,10 +96,14 @@ fn plain() -> Vec<(&'static str, String, Expect)> {
         ("21:1", svg("viewBox='0 0 210 10'", fill), Refused),
         ("no size", svg("", fill), Refused),
         ("empty", square(""), Refused),
-    ]
+    ];
+    files
+        .into_iter()
+        .map(|(name, text, expected)| (name, text.into_bytes(), expected))
+        .collect()
 }
 
-fn hostile(server: &str) -> Vec<(&'static str, String, Expect)> {
+fn hostile(server: &str) -> Vec<File> {
     let uses = many(11, |i| {
         let one = format!("<use xlink:href='#a{i}'/>");
         format!("<g id='a{}'>{}</g>", i + 1, one.repeat(10))
@@ -140,7 +150,7 @@ fn hostile(server: &str) -> Vec<(&'static str, String, Expect)> {
          <link xmlns='http://www.w3.org/1999/xhtml' rel='stylesheet' href='{0}/link.css'/>",
         server
     );
-    vec![
+    let files: Vec<(_, String, _)> = vec![
         (
             "nested use, 10^11",
             square(&format!(
@@ -223,6 +233,86 @@ fn hostile(server: &str) -> Vec<(&'static str, String, Expect)> {
             Either,
         ),
         ("over 1 MB", square(&" ".repeat(1 << 20)), Refused),
+    ];
+    files
+        .into_iter()
+        .map(|(name, text, expected)| (name, text.into_bytes(), expected))
+        .collect()
+}
+
+// A picture of one color, the way an ICO holds it: 32 bits a pixel, blue first, then a mask.
+fn dib(side: u32, [red, green, blue, alpha]: [u8; 4]) -> Vec<u8> {
+    let mut dib = Vec::new();
+    for number in [40, side, side * 2, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
+        dib.extend(number.to_le_bytes());
+    }
+    dib.extend([blue, green, red, alpha].repeat((side * side) as usize));
+    dib.extend(vec![0; (side.div_ceil(32) * 4 * side) as usize]);
+    dib
+}
+
+fn png(width: u32, height: u32, color: [u8; 4]) -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    let pixels = color.repeat((width * height) as usize);
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    png
+}
+
+fn ico(images: &[Vec<u8>]) -> Vec<u8> {
+    let mut ico = [[0, 0], [1, 0], (images.len() as u16).to_le_bytes()].concat();
+    let mut at = 6 + 16 * images.len();
+    for image in images {
+        // What the list says of the sides is wrong on purpose: the image itself decides.
+        ico.extend([16, 16, 0, 0, 1, 0, 32, 0]);
+        ico.extend((image.len() as u32).to_le_bytes());
+        ico.extend((at as u32).to_le_bytes());
+        at += image.len();
+    }
+    [ico, images.concat()].concat()
+}
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const GREEN: [u8; 4] = [10, 127, 90, 255];
+
+fn icos() -> Vec<File> {
+    // Says it is as large as can be, and has nothing to show for it.
+    let mut vast_png = png(8, 8, RED);
+    vast_png[16..24].copy_from_slice(&[0x7F, 0xFF, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0xFF]);
+    let mut vast_dib = dib(8, RED);
+    vast_dib[4..12].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0xFF, 0x7F]);
+    let vast = [vast_png, vast_dib];
+    let classic = ico(&[dib(16, RED), dib(48, GREEN), dib(32, RED)]);
+    let cut = classic[..classic.len() / 3].to_vec();
+    vec![
+        ("classic.ico", classic, Drawn(48, 48)),
+        (
+            "PNG inside.ico",
+            ico(&[dib(32, RED), png(256, 256, GREEN)]),
+            Drawn(256, 256),
+        ),
+        (
+            "large PNG inside.ico",
+            ico(&[png(1648, 824, GREEN)]),
+            Drawn(824, 412),
+        ),
+        ("21 to 1.ico", ico(&[png(210, 10, RED)]), Refused),
+        ("cut short.ico", cut, Drawn(16, 16)),
+        ("only absurd sizes.ico", ico(&vast), Refused),
+        (
+            "absurd sizes and a good one.ico",
+            ico(&[&vast[..], &[dib(32, GREEN)]].concat()),
+            Drawn(32, 32),
+        ),
+        ("nothing inside.ico", ico(&[]), Refused),
+        (
+            "garbage inside.ico",
+            ico(&[[dib(32, RED)[..40].to_vec(), vec![7; 99]].concat()]),
+            Refused,
+        ),
     ]
 }
 
@@ -271,29 +361,37 @@ fn drawing_processes() -> Vec<String> {
     found
 }
 
-fn draw(svg: String) -> (Result<Vec<u8>, ErrorCode>, Duration) {
+fn islnd() -> PathBuf {
+    env::var_os("ISLND_PROGRAM").map_or_else(|| env!("CARGO_BIN_EXE_islnd").into(), PathBuf::from)
+}
+
+fn draw(picture: Vec<u8>) -> (Result<Vec<u8>, ErrorCode>, Duration) {
     let start = Instant::now();
-    let islnd = Path::new(env!("CARGO_BIN_EXE_islnd"));
-    let drawn = draw_svg(islnd, svg.into_bytes()).map_err(|failure| failure.code);
+    let drawn = draw_picture(&islnd(), &picture).map_err(|failure| failure.code);
     (drawn, start.elapsed())
 }
 
 // Also gives the processes it took, and those of them that are still there afterwards.
-fn watched(svg: String) -> (Result<Vec<u8>, ErrorCode>, Duration, usize, Vec<String>) {
+fn watched(picture: Vec<u8>) -> (Result<Vec<u8>, ErrorCode>, Duration, usize, Vec<String>) {
     let drawing = AtomicBool::new(true);
-    let (drawn, time, used) = thread::scope(|scope| {
-        let watch = scope.spawn(|| {
-            let mut used = BTreeSet::new();
+    let used = Mutex::new(BTreeSet::new());
+    let (drawn, time) = thread::scope(|scope| {
+        scope.spawn(|| {
             while drawing.load(Ordering::SeqCst) {
-                used.extend(drawing_processes());
-                thread::sleep(Duration::from_millis(20));
+                // Now and then launchctl gives no answer until the process it was asked about
+                // is gone, so no look waits for the one before.
+                scope.spawn(|| {
+                    let found = drawing_processes();
+                    used.lock().unwrap().extend(found);
+                });
+                thread::sleep(Duration::from_millis(50));
             }
-            used
         });
-        let (drawn, time) = draw(svg);
+        let result = draw(picture);
         drawing.store(false, Ordering::SeqCst);
-        (drawn, time, watch.join().unwrap())
+        result
     });
+    let used = used.into_inner().unwrap();
     let ended = Instant::now();
     let left = loop {
         let left: Vec<_> = used
@@ -322,20 +420,69 @@ fn seen_in(png: &[u8]) -> (u32, u32, [u8; 4], [u8; 4]) {
     (width, height, at(width / 2, height / 2), at(0, 0))
 }
 
-#[test]
-fn a_program_that_hangs_is_ended_and_the_next_one_waits_for_that() {
-    let dir = tempfile::tempdir().unwrap();
-    let (stuck, id) = (dir.path().join("stuck"), dir.path().join("id"));
-    let script = format!("#!/bin/sh\necho $$ >> '{}'\nexec sleep 60\n", id.display());
-    fs::write(&stuck, script).unwrap();
-    fs::set_permissions(&stuck, Permissions::from_mode(0o755)).unwrap();
+// Drawings take turns, so tests that time them can't run side by side.
+fn alone() -> MutexGuard<'static, ()> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    ALONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
+// Stands in for Islnd. Notes its process ID, so that a test can see it go.
+fn stand_in(folder: &Path, script: &str) -> PathBuf {
+    let program = folder.join("program");
+    let id = folder.join("id");
+    let script = format!("#!/bin/sh\necho $$ >> '{}'\n{script}\n", id.display());
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+fn assert_gone(folder: &Path) {
+    for id in fs::read_to_string(folder.join("id")).unwrap().lines() {
+        assert_eq!(output("/bin/ps", &["-o", "pid=", "-p", id]), "");
+    }
+}
+
+fn timed(script: &str) -> (Result<Vec<u8>, ErrorCode>, u64) {
+    let folder = tempfile::tempdir().unwrap();
+    let program = stand_in(folder.path(), script);
+    let start = Instant::now();
+    let drawn = draw_picture(&program, square(LOGO).as_bytes());
+    let seconds = start.elapsed().as_secs();
+    assert_gone(folder.path());
+    (drawn.map_err(|failure| failure.code), seconds)
+}
+
+#[test]
+fn a_slow_start_costs_nothing_but_a_slow_drawing_is_ended() {
+    let _alone = alone();
+    let refused = Err(ErrorCode::PictureUnsupported);
+    let drawn = "printf '\\211PNG\\r\\n\\032\\n'";
+    let png = b"\x89PNG\r\n\x1a\n".to_vec();
+    assert_eq!(
+        timed(&format!("sleep 1.5; printf R; sleep 1; {drawn}")),
+        (Ok(png), 2)
+    );
+    assert_eq!(timed("printf R; exec sleep 60"), (refused.clone(), 2));
+    assert_eq!(timed("exec sleep 60"), (refused.clone(), 4));
+    assert_eq!(
+        timed("sleep 3; printf R; exec sleep 60"),
+        (refused.clone(), 4)
+    );
+    // A picture before it is ready can't be one it drew.
+    assert_eq!(timed(drawn), (refused, 0));
+}
+
+#[test]
+fn a_program_that_reads_nothing_is_ended_and_the_next_one_waits_for_that() {
+    let _alone = alone();
+    let folder = tempfile::tempdir().unwrap();
+    let stuck = stand_in(folder.path(), "exec sleep 60");
     let start = Instant::now();
     thread::scope(|scope| {
         for _ in 0..2 {
             scope.spawn(|| {
                 // Too long for a pipe nobody reads.
-                let failure = draw_svg(&stuck, square(&" ".repeat(900_000)).into_bytes());
+                let failure = draw_picture(&stuck, square(&" ".repeat(900_000)).as_bytes());
                 let code = failure.unwrap_err().code;
                 assert!(matches!(
                     code,
@@ -345,9 +492,43 @@ fn a_program_that_hangs_is_ended_and_the_next_one_waits_for_that() {
         }
     });
     let time = start.elapsed();
-    assert!(time >= Duration::from_secs(2) && time < Duration::from_secs(6));
-    for id in fs::read_to_string(id).unwrap().lines() {
-        assert_eq!(output("/bin/ps", &["-o", "pid=", "-p", id]), "");
+    assert!(time >= Duration::from_secs(4) && time < Duration::from_secs(10));
+    assert_gone(folder.path());
+}
+
+// Anyone can start it like this, so it must do no more than draw.
+#[test]
+fn started_by_hand_it_refuses_all_but_a_picture_and_its_size() {
+    let logo = square(LOGO).into_bytes();
+    let long = vec![b' '; (1 << 20) + 1];
+    let cases: [(&[&str], &[u8]); 9] = [
+        (&[], &logo),
+        (&["824"], &logo),
+        (&["824", "824", "/etc/hosts"], &logo),
+        (&["825", "824"], &logo),
+        (&["0", "824"], &logo),
+        (&["4294967295", "4294967295"], &logo),
+        (&["-1", "x"], &logo),
+        (&["824", "824"], b""),
+        (&["824", "824"], &long),
+    ];
+    for (args, input) in cases {
+        let home = tempfile::tempdir().unwrap();
+        let mut child = Command::new(islnd())
+            .arg("--draw-picture")
+            .args(args)
+            .env("HOME", home.path())
+            .env("ISLND_DATA", home.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _ = child.stdin.take().unwrap().write_all(input);
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(output.stdout, b"", "{args:?}");
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0, "{args:?}");
     }
 }
 
@@ -355,15 +536,16 @@ fn a_program_that_hangs_is_ended_and_the_next_one_waits_for_that() {
 #[test]
 #[ignore = "draws for real and depends on time"]
 fn real_files_are_drawn_or_refused_in_time_and_leave_nothing_behind() {
+    let _alone = alone();
     let (address, seen) = server();
     let out = tempfile::tempdir().unwrap();
-    let folder = std::env::var_os("ISLND_DRAWN").map_or(out.path().to_owned(), Into::into);
+    let folder = env::var_os("ISLND_DRAWN").map_or(out.path().to_owned(), Into::into);
     let mut wrong = Vec::new();
     let mut slowest_after = Duration::ZERO;
-    for (hostile, files) in [(false, plain()), (true, hostile(&address))] {
-        for (name, svg, expected) in files {
-            fs::write(folder.join(format!("{name}.svg").replace(':', "-")), &svg).unwrap();
-            let (drawn, time, used, left) = watched(svg);
+    for (hostile, files) in [(false, plain()), (false, icos()), (true, hostile(&address))] {
+        for (name, picture, expected) in files {
+            fs::write(folder.join(name.replace(':', "-")), &picture).unwrap();
+            let (drawn, time, used, left) = watched(picture);
             let result = match &drawn {
                 Ok(png) => {
                     let file = format!("{name}.png").replace(':', "-");
@@ -378,7 +560,7 @@ fn real_files_are_drawn_or_refused_in_time_and_leave_nothing_behind() {
                 "{name} | {result:?} {:?} | {time:?} | {used} processes",
                 drawn.err()
             );
-            let in_time = time < Duration::from_millis(2200);
+            let in_time = time < Duration::from_millis(4200);
             if !(expected == Either || result == expected) || !in_time || !left.is_empty() {
                 wrong.push(format!("{name}: {result:?}, {time:?}, left {left:?}"));
             }
@@ -387,7 +569,7 @@ fn real_files_are_drawn_or_refused_in_time_and_leave_nothing_behind() {
                 wrong.push(format!("{name}: saw only {used} processes"));
             }
             if hostile {
-                let (after, time) = draw(square(LOGO));
+                let (after, time) = draw(square(LOGO).into());
                 slowest_after = slowest_after.max(time);
                 if after.map(|png| seen_in(&png)) != Ok((824, 824, WHITE, CLEAR)) {
                     wrong.push(format!("a plain logo after {name}"));

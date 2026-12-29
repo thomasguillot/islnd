@@ -27,7 +27,7 @@ use objc2_uniform_type_identifiers::UTTypeImage;
 use tauri::{AppHandle, Manager};
 use url::Url;
 
-use crate::{error::Failure, maker::System, svg};
+use crate::{drawing, error::Failure, maker::System};
 
 pub struct Mac {
     pub app: AppHandle,
@@ -81,10 +81,10 @@ impl System for Mac {
     fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
         let agent = safari_user_agent(safari_version().as_deref());
         islnd_site::look_up(url, &agent, stop, |icon| match icon.kind {
-            ImageKind::Svg => Some(SiteIcon {
-                bytes: draw(icon.bytes).ok()?,
+            ImageKind::Svg | ImageKind::Ico => Some(SiteIcon {
+                bytes: draw(&icon.bytes).ok()?,
                 kind: ImageKind::Png,
-                pixels: None,
+                pixels: icon.pixels,
             }),
             _ => Some(icon),
         })
@@ -104,13 +104,13 @@ impl System for Mac {
         choice.recv().ok().flatten()
     }
 
-    fn draw_svg(&self, svg: Vec<u8>) -> Result<Vec<u8>, Failure> {
-        draw(svg)
+    fn draw_picture(&self, picture: &[u8]) -> Result<Vec<u8>, Failure> {
+        draw(picture)
     }
 }
 
-fn draw(svg: Vec<u8>) -> Result<Vec<u8>, Failure> {
-    svg::draw_svg(&env::current_exe()?, svg)
+fn draw(picture: &[u8]) -> Result<Vec<u8>, Failure> {
+    drawing::draw_picture(&env::current_exe()?, picture)
 }
 
 fn running(bundle_id: &str) -> Vec<objc2::rc::Retained<NSRunningApplication>> {
