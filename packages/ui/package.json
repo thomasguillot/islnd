@@ -9,6 +9,8 @@
     "./symbols": "./src/icon/phosphor.ts",
     "./tile": "./src/icon/tile.ts",
     "./palette": "./src/icon/palette.ts",
+    "./letters": "./src/icon/letters.ts",
+    "./address": "./src/address.ts",
     "./fonts.css": "./fonts.css",
     "./tokens.css": "./tokens.css"
   },
