@@ -34,6 +34,7 @@ export const errorCodes = [
   "app_broken",
   "app_unidentified",
   "busy",
+  "changing",
   "template_missing",
   "build_failed",
   "open_failed",
