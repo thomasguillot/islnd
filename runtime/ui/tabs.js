@@ -73,6 +73,8 @@ const slidePill = (from, element) => {
     ],
     SLIDE,
   );
+  // A window that is covered stops animating halfway.
+  setTimeout(stopSliding, SLIDE.duration + 50);
 };
 
 const placeSite = () => {
