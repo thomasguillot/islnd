@@ -54,7 +54,7 @@ for file in \
   assets/presets/gmail.icns assets/presets/gmail-classic.icns \
   assets/presets/docs.icns assets/presets/docs-classic.icns \
   LICENSE packages/ui/licenses/phosphor.txt packages/ui/licenses/google-sans-flex.txt \
-  scripts/build-template.sh scripts/licenses.mjs scripts/check-registry.mjs; do
+  scripts/build-template.sh scripts/licenses.mjs scripts/check-registry.mjs scripts/check-paths.mjs; do
   [ -f "$root/$file" ] || fail "$root/$file is missing."
 done
 [ -d "$root/app/node_modules" ] || fail "The packages aren't installed. Run: pnpm install"
@@ -66,6 +66,18 @@ need npm "It comes with Node."
 need git "It comes with the Xcode command line tools."
 need codesign "It comes with macOS."
 need plutil "It comes with macOS."
+need rustc "Install it from https://rustup.rs."
+
+# Panic messages and C code carry the paths they were built from, so these are renamed. The
+# later of two that both fit wins.
+rustflags=()
+cflags=
+for pair in "$HOME=/home" "${CARGO_HOME:-$HOME/.cargo}=/cargo" "$(rustc --print sysroot)=/rust" "$root=/islnd"; do
+  rustflags+=("--remap-path-prefix=$pair")
+  cflags+=" $(printf '%q' "-ffile-prefix-map=$pair")"
+done
+CARGO_ENCODED_RUSTFLAGS=$(IFS=$'\x1f' && echo "${rustflags[*]}")
+export CARGO_ENCODED_RUSTFLAGS CFLAGS="$cflags" CC_SHELL_ESCAPED_FLAGS=1
 
 pnpm --dir "$root/app" build
 
@@ -138,6 +150,11 @@ plutil -lint -s "$app/Contents/Info.plist" || fail "The Info.plist isn't valid."
 
 xattr -cr "$app"
 node "$root/scripts/check-registry.mjs" "$app" "$root/app/dist" || fail "Nothing was built."
+
+# A debug build is full of them and never leaves this Mac.
+if [ -z "$for_tests" ]; then
+  node "$root/scripts/check-paths.mjs" "$app" "$root/app/dist" || fail "Nothing was built."
+fi
 
 # From the inside out: a bundle's signature seals what is already signed.
 codesign --force --sign - --options runtime --identifier com.thomasguillot.islnd.runtime "$resources/template/islnd-runtime"
