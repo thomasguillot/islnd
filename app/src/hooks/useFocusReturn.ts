@@ -1,22 +1,35 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 
-/** Gives focus back once nothing covers the grid: to where it was, or to the icon that took its place. */
+type Goal = { element: HTMLElement; index: number } | { app: string };
+
+/**
+ * Gives focus back once nothing covers the grid: to where it was, or to the icon that took its
+ * place. `sendTo` sends it to an app instead.
+ */
 export function useFocusReturn(isCovered: boolean) {
-  const from = useRef<{ element: HTMLElement; index: number } | null>(null);
+  const goal = useRef<Goal | null>(null);
 
   const remember = useCallback((element: HTMLElement) => {
     const item = element.closest("li");
-    from.current = { element, index: item ? [...item.parentElement!.children].indexOf(item) : 0 };
+    goal.current = { element, index: item ? [...item.parentElement!.children].indexOf(item) : 0 };
+  }, []);
+
+  const sendTo = useCallback((app: string) => {
+    goal.current = { app };
   }, []);
 
   useLayoutEffect(() => {
-    if (isCovered || !from.current) return;
-    const { element, index } = from.current;
-    from.current = null;
-    if (element.isConnected) return element.focus();
-    const items = document.querySelectorAll<HTMLElement>(".grid > li");
-    items[Math.min(index, items.length - 1)]?.querySelector("button")?.focus();
+    const wanted = goal.current;
+    if (isCovered || !wanted) return;
+    goal.current = null;
+    if ("element" in wanted && wanted.element.isConnected) return wanted.element.focus();
+    const items = [...document.querySelectorAll<HTMLElement>(".grid > li")];
+    const item =
+      "app" in wanted
+        ? items.find((one) => one.dataset.app === wanted.app)
+        : items[Math.min(wanted.index, items.length - 1)];
+    item?.querySelector("button")?.focus();
   }, [isCovered]);
 
-  return remember;
+  return { remember, sendTo };
 }

@@ -20,6 +20,14 @@
     animation: rise 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
+  .switch {
+    transition: background-color 0.15s;
+  }
+
+  .switch::before {
+    transition: transform 0.15s ease-out;
+  }
+
   .open-failure {
     animation: appear 0.15s ease-out;
   }

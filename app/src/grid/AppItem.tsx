@@ -55,7 +55,12 @@ export function AppItem({ app, iconSet, tabIndex, opening, hasMenu, onPress, onM
   }
 
   return (
-    <li className={problem ? "app has-problem" : "app"} onContextMenu={onContextMenu} onKeyDown={onKeyDown}>
+    <li
+      className={problem ? "app has-problem" : "app"}
+      data-app={app.id}
+      onContextMenu={onContextMenu}
+      onKeyDown={onKeyDown}
+    >
       <button
         ref={icon}
         type="button"

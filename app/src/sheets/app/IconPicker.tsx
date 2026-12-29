@@ -1,0 +1,116 @@
+import { findSymbol } from "@islnd/ui/symbols";
+import { CaretLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { choosePicture, type Failure } from "../../bindings";
+import type { AppDraft } from "../../hooks/useAppDraft";
+import { letterFor, pickKind, type IconChoice, type IconKind } from "../../icon/choice";
+import { readFile, readyPicture } from "../../icon/pictures";
+import { AppIcon } from "./AppIcon";
+import { ColorRow } from "./ColorRow";
+import { KindRow } from "./KindRow";
+import { LetterPanel } from "./LetterPanel";
+import { PicturePanel } from "./PicturePanel";
+import { SitePanel } from "./SitePanel";
+import { SymbolPanel } from "./SymbolPanel";
+
+type Props = { draft: AppDraft; onBack: () => void };
+
+/** The second page of the sheet. It is loaded when it is needed, with all the symbols. */
+export default function IconPicker({ draft, onBack }: Props) {
+  const { t } = useTranslation();
+  const page = useRef<HTMLDivElement>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const { choice, sources, icon } = draft;
+
+  useLayoutEffect(() => page.current!.querySelector<HTMLElement>("input:checked")!.focus(), []);
+
+  function change(more: Partial<IconChoice>) {
+    const next = { ...choice, ...more };
+    const path = next.symbol.path || findSymbol(next.symbol.name)?.path || "";
+    draft.pickIcon({ ...next, symbol: { ...next.symbol, path } });
+    setFailure(null);
+  }
+
+  function pick(kind: IconKind) {
+    change(pickKind(choice, kind, sources));
+    const hasSite = sources.site || sources.kept?.kind === "site" || draft.looked;
+    if (kind === "site" && !hasSite) void draft.site.look(draft.address);
+  }
+
+  async function take(get: () => Promise<string | null>) {
+    try {
+      const picture = await readyPicture(get);
+      if (picture) change({ ...pickKind(choice, "picture", sources), picture });
+    } catch (error) {
+      change(pickKind(choice, "picture", sources));
+      setFailure(error as Failure);
+    }
+  }
+
+  function takeFile(event: { preventDefault(): void }, files: FileList | undefined) {
+    const file = files?.[0];
+    if (!file) return;
+    event.preventDefault();
+    void take(() => readFile(file));
+  }
+
+  const paste = useEffectEvent((event: ClipboardEvent) => takeFile(event, event.clipboardData?.files));
+
+  useEffect(() => {
+    // Without an answer to this, WebKit offers Paste only in text fields.
+    const offerPaste = (event: Event) => event.preventDefault();
+    document.addEventListener("beforepaste", offerPaste);
+    document.addEventListener("paste", paste);
+    return () => {
+      document.removeEventListener("beforepaste", offerPaste);
+      document.removeEventListener("paste", paste);
+    };
+  }, []);
+
+  function onDragOver(event: DragEvent) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "copy";
+  }
+
+  return (
+    <div
+      ref={page}
+      className="picker"
+      onDragOver={onDragOver}
+      onDrop={(event) => takeFile(event, event.dataTransfer.files)}
+    >
+      <button type="button" className="button is-plain back" tabIndex={0} onClick={onBack}>
+        <CaretLeft aria-hidden />
+        {t("icon.back")}
+      </button>
+      <div className="picker-body">
+        <AppIcon draft={draft} />
+        <div className="picker-choices">
+          <KindRow draft={draft} onPick={pick} />
+          {choice.kind === "site" && <SitePanel draft={draft} onFit={(siteFit) => change({ siteFit })} />}
+          {choice.kind === "symbol" && (
+            <SymbolPanel chosen={choice.symbol.name} onChoose={({ name, path }) => change({ symbol: { name, path } })} />
+          )}
+          {choice.kind === "letter" && (
+            <LetterPanel letter={letterFor(choice, sources)} onChange={(letter) => change({ letter })} />
+          )}
+          {choice.kind === "picture" && (
+            <PicturePanel
+              picture={choice.picture}
+              isKept={icon.from === "kept"}
+              failure={failure}
+              onChoose={() => void take(choosePicture)}
+              onFit={(fit) => change({ picture: { ...choice.picture!, fit } })}
+            />
+          )}
+          {(choice.kind === "symbol" || choice.kind === "letter") && (
+            <ColorRow color={choice.color} onChange={(color) => change({ color })} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

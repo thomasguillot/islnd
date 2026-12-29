@@ -1,0 +1,312 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { errorCodes, type Draft, type Site } from "../bindings";
+import en from "../locales/en/common.json";
+import { anApp } from "../test/apps";
+import { hang } from "../test/hang";
+import { backend, library, renderPage, resetBackend } from "../test/page";
+import { aPicture } from "../test/pictures";
+
+beforeEach(() => resetBackend(anApp("Gmail")));
+
+const sheet = () => within(screen.getByRole("dialog", { name: "New app" }));
+const field = (name: string) => sheet().getByRole<HTMLInputElement>("textbox", { name });
+const button = (name: string) => sheet().getByRole("button", { name });
+const newApp = () => screen.findByRole("button", { name: "New app" });
+
+async function start() {
+  const { user } = renderPage();
+  await user.click(await newApp());
+  return { user, address: sheet().getByRole<HTMLInputElement>("combobox", { name: "Type an address" }) };
+}
+
+async function startWith(text: string) {
+  const { user, address } = await start();
+  await user.type(address, `${text}{Enter}`);
+  return { user };
+}
+
+/** A site that answers when the test says so. */
+function lateSite() {
+  let answer!: (site: Partial<Site>) => Promise<void>;
+  backend.lookUpSite.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = (site) => act(async () => resolve({ url: "", name: null, icon: null, ...site }));
+    }),
+  );
+  return (site: Partial<Site>) => answer(site);
+}
+
+const sent = (call = 0): Draft => backend.makeApp.mock.calls[call]![0];
+
+describe("the address", () => {
+  test("is the only thing asked at first", async () => {
+    const { address } = await start();
+    expect(document.activeElement).toBe(address);
+    expect(sheet().queryByRole("textbox", { name: "Name" })).toBeNull();
+    expect(sheet().queryByRole("option")).toBeNull();
+  });
+
+  test("suggests known sites by name or address, five at most", async () => {
+    const { user, address } = await start();
+    const names = () => sheet().queryAllByRole("option").map((option) => option.querySelector("b")!.textContent);
+    await user.type(address, "cal");
+    expect(names()).toEqual(["Calendar"]);
+    await user.clear(address);
+    await user.type(address, "google");
+    expect(names()).toHaveLength(5);
+    await user.clear(address);
+    await user.type(address, "zzz");
+    expect(names()).toEqual([]);
+  });
+
+  test("takes a suggestion with the arrow keys", async () => {
+    const { user, address } = await start();
+    await user.type(address, "google{ArrowDown}{ArrowDown}{ArrowUp}");
+    const [first] = sheet().getAllByRole("option");
+    expect(first!.getAttribute("aria-selected")).toBe("true");
+    expect(address.getAttribute("aria-activedescendant")).toBe(first!.id);
+    await user.keyboard("{Enter}");
+    expect(field("Name").value).toBe(first!.querySelector("b")!.textContent);
+  });
+
+  test("takes a suggestion with a click, with its name and icon at once", async () => {
+    const { user, address } = await start();
+    await user.type(address, "figm");
+    await user.click(sheet().getByRole("option", { name: /Figma/ }));
+    expect(field("Name").value).toBe("Figma");
+    expect(field("Address").value).toBe("www.figma.com/files");
+  });
+
+  test("Return after a known name takes that site", async () => {
+    await startWith("notio");
+    expect(field("Name").value).toBe("Notion");
+  });
+
+  test.each(["", "two words", "nothing"])("%j isn't an address, and stays to be corrected", async (text) => {
+    const { address } = await start();
+    fireEvent.change(address, { target: { value: text } });
+    fireEvent.click(button("Continue"));
+    expect(sheet().getByRole("alert").textContent).toContain("isn't a web address");
+    expect(address.value).toBe(text);
+    expect(address.getAttribute("aria-invalid")).toBe("true");
+    expect(backend.lookUpSite).not.toHaveBeenCalled();
+  });
+});
+
+describe("the name and icon of the site", () => {
+  test("arrive late without holding anything up", async () => {
+    const answer = lateSite();
+    await startWith("example.com");
+    expect(backend.lookUpSite).toHaveBeenCalledExactlyOnceWith("example.com");
+    expect(document.activeElement).toBe(field("Name"));
+    expect(field("Name").value).toBe("");
+    expect(field("Name").placeholder).toBe("example.com");
+    expect(button("Make app").getAttribute("aria-disabled")).not.toBe("true");
+    await answer({ name: "Example", icon: { dataUrl: aPicture, kind: "png" } });
+    expect(field("Name").value).toBe("Example");
+    await waitFor(() => expect(sheet().getByTestId("app-icon").getAttribute("data-from")).toBe("site"));
+  });
+
+  test("never replace what was typed", async () => {
+    const answer = lateSite();
+    const { user } = await startWith("example.com");
+    await user.type(field("Name"), "Mine");
+    await answer({ name: "Example" });
+    expect(field("Name").value).toBe("Mine");
+  });
+
+  test("never replace a name that was cleared", async () => {
+    const answer = lateSite();
+    const { user } = await startWith("example.com");
+    await user.type(field("Name"), "M{Backspace}");
+    await answer({ name: "Example" });
+    expect(field("Name").value).toBe("");
+  });
+
+  test.each([
+    ["nothing comes", () => backend.lookUpSite.mockResolvedValueOnce({ url: "", name: null, icon: null })],
+    ["the site can't be reached", () => backend.lookUpSite.mockRejectedValueOnce({ code: "unexpected", detail: null })],
+  ])("are the host and its letter when %s", async (_, prepare) => {
+    prepare();
+    await startWith("www.example.com/inbox");
+    await waitFor(() => expect(field("Name").value).toBe("example.com"));
+    expect(sheet().getByTestId("app-icon").getAttribute("data-from")).toBe("letter");
+    expect(sheet().queryByRole("alert")).toBeNull();
+  });
+
+  test("an address the maker refuses is explained at the address", async () => {
+    backend.lookUpSite.mockRejectedValueOnce({ code: "address_invalid", detail: "http://example.com" });
+    await startWith("http://example.com");
+    const address = field("Address");
+    await waitFor(() => expect(address.getAttribute("aria-invalid")).toBe("true"));
+    expect(document.getElementById(address.getAttribute("aria-describedby")!)!.textContent).toContain("isn't a web");
+  });
+
+  test("are looked up again for another address, and an old answer is ignored", async () => {
+    const answerFirst = lateSite();
+    const { user } = await startWith("example.com");
+    const answerSecond = lateSite();
+    await user.clear(field("Address"));
+    await user.type(field("Address"), "other.com");
+    await user.tab();
+    expect(backend.lookUpSite).toHaveBeenLastCalledWith("other.com");
+    await answerFirst({ name: "Example" });
+    expect(field("Name").value).toBe("");
+    await answerSecond({ name: "Other" });
+    expect(field("Name").value).toBe("Other");
+  });
+
+  test("the look up stops when the sheet closes", async () => {
+    lateSite();
+    const { user } = await startWith("example.com");
+    await user.click(button("Cancel"));
+    await user.click(await screen.findByRole("button", { name: "Discard" }));
+    expect(backend.cancelLookUp).toHaveBeenCalled();
+  });
+});
+
+describe("making the app", () => {
+  test("sends everything once, then shows the app with focus on it", async () => {
+    const { user } = await startWith("example.com");
+    await user.clear(field("Name"));
+    await user.type(field("Name"), "Mine");
+    await user.click(sheet().getByRole("switch", { name: "Tabs" }));
+    await user.click(button("Make app"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const { token, icon, iconDesign, ...rest } = sent();
+    expect(rest).toEqual({
+      name: "Mine",
+      url: "example.com",
+      toolbar: true,
+      tabs: false,
+      notifications: false,
+      unreadCount: false,
+    });
+    expect(token).toMatch(/^\w{16,}$/);
+    expect(icon).toEqual({ set: "default", png: ["aWNvbg=="] });
+    expect(iconDesign).toMatchObject({ kind: "letter", letter: "M", set: "default" });
+    expect(document.activeElement).toBe(await screen.findByRole("button", { name: "Mine" }));
+  });
+
+  test("is done for the first app too", async () => {
+    library.apps = [];
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Gmail" }));
+    expect(document.activeElement).toBe(field("Name"));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent()).toMatchObject({ name: "Gmail", icon: { preset: "gmail" }, iconDesign: null });
+    expect(document.activeElement).toBe(await screen.findByRole("button", { name: "Gmail" }));
+  });
+
+  test("ends on the new app also when the list is asked for again meanwhile", async () => {
+    const { user } = await startWith("example.com");
+    backend.listApps.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      backend.listApps.mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(resolve, 20, { iconSet: "default", apps: library.apps })),
+      );
+      fireEvent.focus(window);
+      return { iconSet: "default", apps: [] };
+    });
+    await user.click(button("Make app"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "example.com" }));
+  });
+
+  test("happens once however often it is pressed", async () => {
+    backend.makeApp.mockReturnValue(hang());
+    const { user } = await startWith("example.com");
+    const make = button("Make app");
+    await user.dblClick(make);
+    await user.type(field("Name"), "more{Enter}{Enter}");
+    await user.keyboard("{Escape}");
+    await user.click(button("Cancel"));
+    expect(backend.makeApp).toHaveBeenCalledOnce();
+    expect(make.textContent).toBe("Making…");
+    expect(field("Name").value).not.toContain("more");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  test("the host is the name when there is none yet", async () => {
+    lateSite();
+    const { user } = await startWith("example.com");
+    await user.click(button("Make app"));
+    await waitFor(() => expect(sent().name).toBe("example.com"));
+  });
+
+  test("a second try after a failure is the same draft, so it can't make two apps", async () => {
+    backend.makeApp.mockRejectedValueOnce({ code: "build_failed", detail: "codesign" });
+    const { user } = await startWith("example.com");
+    await user.click(button("Make app"));
+    await sheet().findByRole("alert");
+    await user.click(button("Make app"));
+    await waitFor(() => expect(backend.makeApp).toHaveBeenCalledTimes(2));
+    expect(sent(1).token).toBe(sent(0).token);
+  });
+
+  const atField: Record<string, string> = { name_invalid: "Name", name_taken: "Name", address_invalid: "Address" };
+
+  test.each(errorCodes)("%s is explained in place and nothing typed is lost", async (code) => {
+    backend.makeApp.mockRejectedValueOnce({ code, detail: "why it failed" });
+    const { user } = await startWith("example.com");
+    await user.type(field("Name"), "!");
+    const name = field("Name").value;
+    await user.click(button("Make app"));
+    const alert = await sheet().findByRole("alert");
+    expect(alert.textContent).toContain(en.errors[code]);
+    expect(within(alert).getByText("why it failed")).toBeTruthy();
+    expect(field("Name").value).toBe(name);
+    expect(field("Address").value).toBe("example.com");
+    const wrong = atField[code];
+    if (wrong) {
+      expect(field(wrong).getAttribute("aria-describedby")).toBe(alert.parentElement!.id);
+      expect(document.activeElement).toBe(field(wrong));
+      await user.type(field(wrong), "x");
+      expect(sheet().queryByRole("alert")).toBeNull();
+    }
+  });
+});
+
+describe("leaving", () => {
+  test("just closes when nothing was typed", async () => {
+    const { user } = await start();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(await newApp());
+  });
+
+  test.each(["Escape", "Cancel"])("%s asks first when something would be lost", async (how) => {
+    const { user } = await startWith("example.com");
+    await user.type(field("Name"), "Mine");
+    const leave = () => (how === "Escape" ? user.keyboard("{Escape}") : user.click(button("Cancel")));
+    await leave();
+    const question = within(screen.getByRole("dialog", { name: "Discard your changes?" }));
+    expect(document.activeElement).toBe(question.getByRole("button", { name: "Keep editing" }));
+    await user.keyboard("{Enter}");
+    expect(field("Name").value).toContain("Mine");
+    await leave();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(await newApp());
+  });
+
+  test("a click outside does nothing", async () => {
+    const { user } = await startWith("example.com");
+    await user.click(screen.getByRole("dialog"));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+});
+
+test("what is planned is shown but can't be used", async () => {
+  await startWith("example.com");
+  for (const name of ["Notifications", "Unread count"]) {
+    const control = sheet().getByRole<HTMLInputElement>("switch", { name });
+    expect(control.disabled).toBe(true);
+    expect(control.checked).toBe(false);
+    expect(document.getElementById(control.getAttribute("aria-describedby")!)!.textContent).toBe("Coming soon");
+  }
+  expect(sheet().queryByText(/ads/i)).toBeNull();
+  vi.restoreAllMocks();
+});

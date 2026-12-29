@@ -1,5 +1,5 @@
 import type { Preset } from "@islnd/ui";
-import { useCallback, useState, type MouseEvent } from "react";
+import { useCallback, useState, type DragEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { App as SiteApp } from "./bindings";
 import { AppGrid } from "./grid/AppGrid";
@@ -12,7 +12,7 @@ import { useLibrary } from "./hooks/useLibrary";
 import { useOpening } from "./hooks/useOpening";
 import { useRedraw } from "./hooks/useRedraw";
 import { canRepair, hasSettings, problemOf } from "./problems";
-import { AppSheet } from "./sheets/AppSheet";
+import { AppSheet } from "./sheets/app/AppSheet";
 import { DeleteSheet } from "./sheets/DeleteSheet";
 import { LeftoverSheet } from "./sheets/LeftoverSheet";
 import { ProblemSheet } from "./sheets/ProblemSheet";
@@ -24,6 +24,13 @@ type Cover =
   | { kind: "settings" | "problem" | "delete"; id: string }
   | { kind: "leftovers"; name: string; paths: string[] };
 
+/** A file that is dropped where nothing takes it must not replace the page. */
+function refuseFiles(event: DragEvent) {
+  if (!event.dataTransfer.types.includes("Files")) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "none";
+}
+
 function keepPageMenuAway(event: MouseEvent) {
   if (!(event.target as Element).closest("input, textarea")) event.preventDefault();
 }
@@ -34,11 +41,11 @@ export function App() {
   const { openings, open, forget } = useOpening(library?.apps, refresh);
   useRedraw(library, refresh);
   const [cover, setCover] = useState<Cover | null>(null);
-  const rememberFocus = useFocusReturn(cover !== null);
+  const { remember, sendTo } = useFocusReturn(cover !== null);
   const close = useCallback(() => setCover(null), []);
 
   const show = (from: HTMLElement, next: Cover) => {
-    rememberFocus(from);
+    remember(from);
     setCover(next);
   };
   const showNew = (from: HTMLElement, preset?: Preset) => show(from, { kind: "new", preset: preset ?? null });
@@ -64,6 +71,11 @@ export function App() {
     void refresh();
   }
 
+  function finishNew(id: string) {
+    sendTo(id);
+    close();
+  }
+
   function entriesFor(app: SiteApp) {
     const { id } = app;
     const entry = (kind: "settings" | "problem" | "delete", label: string) => ({
@@ -86,7 +98,7 @@ export function App() {
   }
 
   return (
-    <div className="window" onContextMenu={keepPageMenuAway}>
+    <div className="window" onContextMenu={keepPageMenuAway} onDragOver={refuseFiles} onDrop={refuseFiles}>
       <header className="title-bar" data-tauri-drag-region>
         <span>{t("app.name")}</span>
       </header>
@@ -130,7 +142,8 @@ export function App() {
           preset={cover.preset}
           iconSet={iconSet}
           refresh={refresh}
-          onDelete={close}
+          onDone={finishNew}
+          onDeleted={finishDelete}
           onClose={close}
         />
       )}
@@ -140,7 +153,8 @@ export function App() {
           preset={null}
           iconSet={iconSet}
           refresh={refresh}
-          onDelete={() => setCover({ kind: "delete", id: covered.id })}
+          onDone={close}
+          onDeleted={finishDelete}
           onClose={close}
         />
       )}

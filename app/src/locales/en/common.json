@@ -59,6 +59,13 @@
     "quitFirst": "Quit and delete",
     "working": "Deleting…"
   },
+  "clear": {
+    "title": "Clear the data of {{name}}?",
+    "text": "This removes everything the website stored on this Mac. You'll be signed out, and the app stays.",
+    "confirm": "Clear data",
+    "quitFirst": "Quit and clear",
+    "working": "Clearing…"
+  },
   "leftovers": {
     "title": "{{name}} is deleted",
     "text_one": "islnd couldn't tell if {{paths}} belongs to this app, so it's still there.",
@@ -71,7 +78,79 @@
   },
   "sheet": {
     "newApp": "New app",
-    "settings": "Settings for {{name}}"
+    "settings": "Settings for {{name}}",
+    "typeAddress": "Type an address",
+    "suggestions": "Suggestions",
+    "continue": "Continue",
+    "name": "Name",
+    "address": "Address",
+    "changeIcon": "Change icon",
+    "make": "Make app",
+    "making": "Making…",
+    "save": "Save",
+    "saving": "Saving…",
+    "quitAndSave": "Quit and save",
+    "delete": "Delete app…",
+    "isOpen": "{{name}} is open. It has to quit before its name or icon can change."
+  },
+  "discard": {
+    "title": "Discard your changes?",
+    "confirm": "Discard",
+    "keep": "Keep editing"
+  },
+  "switches": {
+    "toolbar": "Toolbar",
+    "toolbarHint": "Back, forward, reload and home",
+    "tabs": "Tabs",
+    "tabsHint": "Several pages in one window",
+    "notifications": "Notifications",
+    "unreadCount": "Unread count",
+    "comingSoon": "Coming soon"
+  },
+  "facts": {
+    "lastOpened": "Last opened",
+    "openNow": "Open now",
+    "neverOpened": "Not yet",
+    "data": "Data",
+    "reading": "Reading…",
+    "noData": "Nothing stored",
+    "clear": "Clear data…"
+  },
+  "icon": {
+    "back": "Back",
+    "kinds": "Kind of icon",
+    "site": "Site",
+    "symbol": "Symbol",
+    "letter": "Letter",
+    "picture": "Picture",
+    "search": "Search symbols",
+    "symbols": "Symbols",
+    "noSymbols": "No symbols found for “{{query}}”.",
+    "noLetter": "islnd can only draw a Latin letter or a digit. Try a symbol instead.",
+    "color": "Color",
+    "fill": "Fill the icon",
+    "chooseFile": "Choose a file…",
+    "dropHint": "You can also drop or paste a picture here.",
+    "keptPicture": "This is the picture your app has now."
+  },
+  "site": {
+    "looking": "Asking {{host}} for its icon…",
+    "found": "This icon comes from {{host}}.",
+    "kept": "This is the icon your app has now.",
+    "none": "{{host}} has no icon islnd can use.",
+    "again": "Look again"
+  },
+  "colors": {
+    "red": "Red",
+    "orange": "Orange",
+    "yellow": "Gold",
+    "green": "Green",
+    "teal": "Teal",
+    "blue": "Blue",
+    "purple": "Purple",
+    "pink": "Pink",
+    "graphite": "Graphite",
+    "white": "White"
   },
   "actions": {
     "cancel": "Cancel",

@@ -1,0 +1,119 @@
+import type { Preset } from "@islnd/ui";
+import { lazy, Suspense, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { shorten } from "../../address";
+import { changeApp, makeApp, type App, type IconSet } from "../../bindings";
+import { useAppDraft } from "../../hooks/useAppDraft";
+import { useWork } from "../../hooks/useWork";
+import { ClearSheet } from "../ClearSheet";
+import { DeleteSheet } from "../DeleteSheet";
+import { Dialog } from "../Dialog";
+import { DiscardSheet } from "../DiscardSheet";
+import { AddressStep } from "./AddressStep";
+import { AppForm } from "./AppForm";
+
+const IconPicker = lazy(() => import("./IconPicker"));
+
+type Props = {
+  /** The app to change, or null to make one. */
+  app: App | null;
+  preset: Preset | null;
+  iconSet: IconSet;
+  refresh: () => Promise<void>;
+  onDone: (id: string) => void;
+  onDeleted: (app: App, leftovers: string[]) => void;
+  onClose: () => void;
+};
+
+export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onClose }: Props) {
+  const { t } = useTranslation();
+  const [page, setPage] = useState<"address" | "form" | "icon">(app || preset ? "form" : "address");
+  const [wasPicking, setWasPicking] = useState(false);
+  const [question, setQuestion] = useState<"discard" | "clear" | "delete" | null>(null);
+  const draft = useAppDraft(app, preset, iconSet);
+
+  const work = useWork({
+    id: app?.id ?? "",
+    isOpen: Boolean(app?.open) && draft.changesLooks,
+    change: async () => {
+      const wanted = await draft.toSend();
+      draft.site.stop();
+      try {
+        const { id } = app ? await changeApp(app.id, wanted) : await makeApp(wanted);
+        await refresh();
+        onDone(id);
+      } catch (error) {
+        await refresh();
+        throw error;
+      }
+    },
+  });
+
+  const wouldLose = draft.hasChanges || (!app && draft.address !== shorten(preset?.url ?? ""));
+  const leave = () => (wouldLose ? setQuestion("discard") : onClose());
+
+  function start(address: string) {
+    draft.edit({ address });
+    draft.lookUp(address);
+    setPage("form");
+  }
+
+  function closePicker() {
+    setWasPicking(true);
+    setPage("form");
+  }
+
+  return (
+    <Dialog
+      className={page === "address" ? "sheet is-address" : "sheet is-app"}
+      aria-label={app ? t("sheet.settings", { name: app.name }) : t("sheet.newApp")}
+      canClose={!work.isBusy}
+      onClose={page === "icon" ? closePicker : leave}
+    >
+      {page === "address" && (
+        <AddressStep
+          address={draft.address}
+          onChange={(address) => draft.edit({ address })}
+          onStart={start}
+          onCancel={leave}
+        />
+      )}
+      {page === "form" && (
+        <AppForm
+          app={app}
+          draft={draft}
+          work={work}
+          focusOnIcon={wasPicking}
+          onChangeIcon={() => setPage("icon")}
+          onCancel={leave}
+          onUnchanged={onClose}
+          onClear={() => setQuestion("clear")}
+          onDelete={() => setQuestion("delete")}
+        />
+      )}
+      {page === "icon" && (
+        <Suspense>
+          <IconPicker draft={draft} onBack={closePicker} />
+        </Suspense>
+      )}
+      {question === "discard" && <DiscardSheet onDiscard={onClose} onClose={() => setQuestion(null)} />}
+      {question === "clear" && app && (
+        <ClearSheet
+          app={app}
+          iconSet={iconSet}
+          onCleared={() => void draft.about.read()}
+          onClose={() => setQuestion(null)}
+        />
+      )}
+      {question === "delete" && app && (
+        <DeleteSheet
+          app={app}
+          iconSet={iconSet}
+          refresh={refresh}
+          onDeleted={(leftovers) => onDeleted(app, leftovers)}
+          onClose={() => setQuestion(null)}
+        />
+      )}
+    </Dialog>
+  );
+}

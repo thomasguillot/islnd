@@ -4,7 +4,7 @@ import type { IconSpec } from "@islnd/ui";
 import { findSymbol } from "@islnd/ui/symbols";
 
 export type Scene = { name: string | null; icon: IconSpec | "gmail" | "docs" | null; status?: Status } & Partial<
-  Pick<App, "open" | "waitingForUpdate">
+  Pick<App, "open" | "waitingForUpdate" | "lastOpened">
 >;
 
 const symbol = (name: string, color: Extract<IconSpec, { kind: "symbol" }>["color"]): IconSpec => ({
@@ -62,5 +62,6 @@ export const scenes: Record<string, Scene[]> = {
     { ...docs, open: true, waitingForUpdate: true },
     calendar,
   ],
+  open: [{ ...gmail, name: "Work Gmail", open: true }, { ...docs, lastOpened: 1_798_561_313 }],
   "waiting-one": [{ ...gmail, open: true, waitingForUpdate: true }, docs],
 };

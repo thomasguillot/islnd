@@ -47,6 +47,7 @@ const pairs: [front: string, ground: string, use: keyof typeof uses][] = [
   ["bad", "soft", "disabled"],
   ["bad", "bg", "disabled"],
   ["on-accent", "accent", "disabled"],
+  ["sub", "bg", "disabled"],
 ];
 const decorative = ["line"];
 
