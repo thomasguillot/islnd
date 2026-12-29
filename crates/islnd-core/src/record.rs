@@ -89,6 +89,8 @@ pub struct AppRecord {
     pub icon_design: Option<serde_json::Value>,
     #[serde(default = "shown")]
     pub toolbar: bool,
+    #[serde(default = "shown")]
+    pub tabs: bool,
     #[serde(default)]
     pub notifications: bool,
     #[serde(default)]
@@ -109,6 +111,7 @@ impl AppRecord {
             icon,
             icon_design: None,
             toolbar: shown(),
+            tabs: shown(),
             notifications: false,
             unread_count: false,
         };

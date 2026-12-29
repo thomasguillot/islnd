@@ -32,6 +32,7 @@ fn a_saved_record_loads_back_equal() {
     let mut saved = record("Mail");
     saved.icon = IconSource::Custom;
     saved.toolbar = false;
+    saved.tabs = false;
     saved.notifications = true;
     saved.unread_count = true;
     store.save(&saved).unwrap();
@@ -107,6 +108,7 @@ fn unknown_fields_are_ignored_and_switches_take_defaults() {
     .unwrap();
     let loaded = store.load(&AppId::parse("abcd2345").unwrap()).unwrap();
     assert!(loaded.toolbar);
+    assert!(loaded.tabs);
     assert!(!loaded.notifications);
     assert!(!loaded.unread_count);
     assert_eq!(loaded.icon, IconSource::Preset("gmail".into()));

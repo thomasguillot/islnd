@@ -1465,6 +1465,7 @@ name = "islnd-make"
 version = "0.1.0"
 dependencies = [
  "islnd-core",
+ "serde_json",
  "tempfile",
 ]
 
