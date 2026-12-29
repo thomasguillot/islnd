@@ -1,18 +1,24 @@
 import { tileColors } from "@islnd/ui/palette";
 import { describe, expect, it } from "vitest";
-import { appLetter, demo, firstLetter, moveTo, readHost, suggestColor, suggestName, type App } from "./app";
+import { appLetter, demo, moveTo, readHost, suggestColor, suggestName, type App } from "./app";
 
 describe("readHost", () => {
   it.each([
     ["example.com", "example.com"],
     ["  HTTPS://Mail.Example.com/inbox?a=1#b ", "mail.example.com"],
-    ["example.com and more", "example.com"],
+    ["www.example.com", "example.com"],
     ["my-site.co.uk", "my-site.co.uk"],
+    ["example.com:8443", "example.com"],
+    ["localhost:3000", "localhost"],
+    ["http://192.168.1.10", "192.168.1.10"],
+    ["münchen.de", "münchen.de"],
+    ["пример.рф", "пример.рф"],
+    ["例え.jp", "例え.jp"],
+    ["xn--mnchen-3ya.de", "münchen.de"],
   ])("reads %j", (text, host) => expect(readHost(text)).toBe(host));
 
-  it.each(["", "example", "localhost", "example.c", "exa_mple.com", "example.com:8080", "https://"])(
-    "refuses %j",
-    (text) => expect(readHost(text)).toBe(""),
+  it.each(["", " ", "gmail", "two words", "a b.com", "https://", "example.com and more"])("refuses %j", (text) =>
+    expect(readHost(text)).toBe(""),
   );
 });
 
@@ -20,9 +26,16 @@ describe("suggestName", () => {
   it.each([
     [demo.host, "Postcard"],
     ["example.com", "Example"],
-    ["www.example.com", "Example"],
     ["mail.example.com", "Example"],
+    ["example.com.", "Example"],
+    ["münchen.de", "München"],
+    ["localhost", "Localhost"],
+    ["192.168.1.10", "192.168.1.10"],
   ])("names %s", (host, name) => expect(suggestName(host)).toBe(name));
+
+  it("keeps to the 24 characters a name may have", () => {
+    expect(suggestName(`${"a".repeat(300)}.com`)).toBe(`A${"a".repeat(23)}`);
+  });
 });
 
 describe("suggestColor", () => {
@@ -34,24 +47,22 @@ describe("suggestColor", () => {
   });
 });
 
-describe("the letter", () => {
+describe("the letter, as the app picks it", () => {
   it.each([
-    ["Éclair", "E"],
-    ["øl", "O"],
-    ["Łódź", "L"],
+    ["Éclair", "É"],
+    ["øl", "Ø"],
+    ["Łódź", "Ł"],
     ["ßa", "S"],
     ["42 things", "4"],
     ["🌴 Palm", "P"],
     ["  …quiet", "Q"],
-    ["🌴", ""],
-    ["", ""],
-    ["日本", ""],
-  ])("of %j is %j", (name, letter) => expect(firstLetter(name)).toBe(letter));
+  ])("of %j is %j", (name, letter) => expect(appLetter(name, "example.com")).toBe(letter));
 
-  it("falls back to the address, then to A", () => {
-    expect(appLetter("🌴", "example.com")).toBe("E");
-    expect(appLetter("", "")).toBe("A");
+  it.each(["", "🌴", "日本"])("comes from the address for %j", (name) => {
+    expect(appLetter(name, "example.com")).toBe("E");
   });
+
+  it("is A when neither has one", () => expect(appLetter("", "例え.例え")).toBe("A"));
 });
 
 describe("moving to another address", () => {
