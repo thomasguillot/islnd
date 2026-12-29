@@ -43,7 +43,7 @@
 }
 
 .button[aria-disabled="true"] {
-  opacity: 0.55;
+  opacity: var(--faded);
 }
 
 .actions {

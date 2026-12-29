@@ -4,8 +4,18 @@ import { apca, fade, toRgb, wcag } from "./contrast.fixture";
 
 const css = readFileSync(new URL("../tokens.css", import.meta.url), "utf8");
 const [light = "", dark = ""] = css.split("@media (prefers-color-scheme: dark)");
-const colorsIn = (block: string) =>
-  Object.fromEntries([...block.matchAll(/--([\w-]+): (#[\da-f]+);/g)].map(([, name, value]) => [name!, value!]));
+const isPlain = /^(?:-?[\d.]+(?:px|rem|em|%)?|"[^#]*|-apple-system.*)$/;
+
+function colorsIn(block: string) {
+  const colors: Record<string, string> = {};
+  for (const [, name, value] of block.matchAll(/--([\w-]+):\s*([^;]+);/g)) {
+    if (/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value!)) colors[name!] = value!;
+    else if (!isPlain.test(value!)) throw new Error(`--${name} has a color this check can't read: ${value}`);
+  }
+  return colors;
+}
+
+const faded = Number(/--faded: ([\d.]+);/.exec(css)?.[1]);
 const themes = { light: colorsIn(light), dark: { ...colorsIn(light), ...colorsIn(dark) } };
 
 /** What it is used for, with the lowest APCA contrast (Lc) and WCAG 2 ratio it may have. */
@@ -13,7 +23,7 @@ const uses = {
   body: { lc: 90, ratio: 4.5 },
   text: { lc: 75, ratio: 4.5 },
   shape: { lc: 45, ratio: 3 },
-  disabled: { lc: 30, ratio: 1, opacity: 0.55 },
+  disabled: { lc: 30, ratio: 1, opacity: faded },
 };
 
 const pairs: [front: string, ground: string, use: keyof typeof uses][] = [
@@ -54,6 +64,12 @@ test("every color is either checked or only decoration", () => {
   const checked = new Set([...pairs.flatMap(([front, ground]) => [front, ground]), ...decorative]);
   expect([...checked].sort()).toEqual(Object.keys(themes.light).sort());
   expect(Object.keys(themes.light)).toEqual(expect.arrayContaining(Object.keys(colorsIn(dark))));
+});
+
+test("a color it can't read is a failure, not a gap", () => {
+  for (const color of ["rgb(0 0 0)", "oklch(50% 0 0)", "gray", "#11223344", "var(--ink)"]) {
+    expect(() => colorsIn(`--new: ${color};`), color).toThrow("--new");
+  }
 });
 
 test("the measure matches APCA's published values", () => {

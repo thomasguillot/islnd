@@ -14,3 +14,11 @@ test("nothing moves unless the Mac allows motion", () => {
     expect(readFileSync(join(folder, file), "utf8").replace(allowed, ""), file).not.toMatch(moves);
   }
 });
+
+test("no code moves anything past that check", () => {
+  const source = join(folder, "..");
+  const moving = /\.animate\(|startViewTransition|behavior:\s*["']smooth|\btransition\b\s*[:=]|animation(?:Name)?\s*[:=]|requestAnimationFrame/;
+  const code = readdirSync(source, { recursive: true, encoding: "utf8" }).filter((name) => /(?<!\.test)\.tsx?$/.test(name));
+  expect(code).toContain("App.tsx");
+  for (const file of code) expect(readFileSync(join(source, file), "utf8"), file).not.toMatch(moving);
+});

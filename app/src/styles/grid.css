@@ -99,18 +99,18 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-small);
-  color: var(--edge);
 }
 
 .dots svg {
   width: 1.375rem;
   height: 1.375rem;
+  fill: var(--edge);
 }
 
-.app:hover .dots,
-.dots:focus-visible,
-.dots[aria-expanded="true"] {
-  color: var(--ink);
+.app:hover .dots svg,
+.dots:focus-visible svg,
+.dots[aria-expanded="true"] svg {
+  fill: var(--ink);
 }
 
 .dots:hover,
