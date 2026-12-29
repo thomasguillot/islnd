@@ -1,18 +1,22 @@
 use std::{io, path::PathBuf};
 
 mod bundle;
+mod downloads;
 mod lifecycle;
 mod paths;
 mod presets;
 mod record;
 mod store;
+mod tabs;
 
 pub use bundle::{Template, find_installed, install, installed_version, macos_major};
+pub use downloads::free_name;
 pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, update};
 pub use paths::Paths;
 pub use presets::{Preset, presets};
 pub use record::{AppId, AppRecord, BUNDLE_PREFIX, IconSource, parse_address, parse_name};
 pub use store::Store;
+pub use tabs::{Closed, Tab, TabList};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
