@@ -1,3 +1,7 @@
+#[path = "../../islnd-core/tests/common/mod.rs"]
+mod common;
+
+use common::processes;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -48,6 +52,8 @@ impl Setup {
     }
 
     fn run(&self, args: &[&str]) -> Ran {
+        // Refreshing asks which apps are running, and core's tests start stand-ins.
+        let _turn = (args.first() == Some(&"refresh")).then(processes);
         ran(self.command(Path::new(env!("CARGO_BIN_EXE_islnd-make")), args))
     }
 

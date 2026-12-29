@@ -1,14 +1,17 @@
+mod common;
+
 use std::{
     cell::Cell,
     fs::{self, File},
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, Command},
-    sync::{Mutex, MutexGuard, PoisonError, mpsc},
+    sync::mpsc,
     thread,
     time::{Duration, SystemTime},
 };
 
+use common::processes;
 use islnd_core::{
     AppRecord, Error, IconSource, Paths, Refreshed, Running, Store, SystemRunning, Template,
     create, find_installed, installed_version, refresh, update,
@@ -747,11 +750,6 @@ impl Drop for Ended {
 }
 
 // A process with a deleted executable counts for every bundle, so these tests take turns.
-static PROCESSES: Mutex<()> = Mutex::new(());
-
-fn processes() -> MutexGuard<'static, ()> {
-    PROCESSES.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 // A bundle holding a copy of sleep under the given name, and that copy running.
 fn start_inside(s: &Setup, name: &str) -> (PathBuf, PathBuf, Ended) {

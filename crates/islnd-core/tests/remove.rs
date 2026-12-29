@@ -1,14 +1,17 @@
+mod common;
+
 use std::{
     cell::{Cell, RefCell},
     fs::{self, File},
     os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::Command,
-    sync::{Mutex, PoisonError, mpsc},
+    sync::mpsc,
     thread,
     time::Duration,
 };
 
+use common::processes;
 use islnd_core::{
     AppId, AppRecord, Error, Frame, IconSource, Paths, Running, SessionState, SiteData, Store,
     SystemRunning, SystemTrash, Template, Trash, clear_data, create, delete,
@@ -16,9 +19,6 @@ use islnd_core::{
 use tempfile::TempDir;
 
 const ICON: &[u8] = b"icns\0\0\0\x08";
-
-// Both look at the processes on this Mac, and one of them starts one.
-static PROCESSES: Mutex<()> = Mutex::new(());
 
 struct Fake(bool);
 
@@ -703,7 +703,7 @@ fn delete_and_clear_wait_for_the_records_lock() {
 
 #[test]
 fn an_app_that_is_gone_and_not_open_is_not_taken_for_running() {
-    let _turn = PROCESSES.lock().unwrap_or_else(PoisonError::into_inner);
+    let _turn = processes();
     let s = setup();
     let (record, app) = s.app("Mail");
     fs::remove_dir_all(&app).unwrap();
@@ -730,7 +730,7 @@ fn the_system_trash_reports_what_it_cant_move() {
 // Stands for an app left open while its bundle was moved away.
 #[test]
 fn an_app_left_open_after_its_bundle_moved_counts_as_running() {
-    let _turn = PROCESSES.lock().unwrap_or_else(PoisonError::into_inner);
+    let _turn = processes();
     let s = setup();
     let (record, app) = s.app("Mail");
     let moved = s.dir.path().join("Moved.app");
