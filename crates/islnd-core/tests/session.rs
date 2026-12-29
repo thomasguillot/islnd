@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use islnd_core::{AppId, Error, Frame, Paths, SavedTab, SessionState};
+use islnd_core::{AppId, Detected, Error, Frame, Paths, SavedTab, SessionState};
 use tempfile::TempDir;
 use url::Url;
 
@@ -70,6 +70,13 @@ fn a_saved_state_loads_back_equal() {
     let saved = SessionState {
         last_opened: Some(1_800_000_000),
         frame: Some(frame()),
+        detected: Detected {
+            notifications: true,
+            unread_count: true,
+        },
+        mac_refuses: true,
+        told_refused: true,
+        blocking_refused: Some(3),
         ..state(vec![page(1), page(2)], 1)
     };
     saved.save(&paths, &id).unwrap();
@@ -85,6 +92,10 @@ fn the_default_is_empty_with_the_current_schema() {
     assert_eq!(default.frame, None);
     assert!(default.tabs.is_empty());
     assert_eq!(default.active, 0);
+    assert_eq!(default.detected, Detected::default());
+    assert!(!default.mac_refuses);
+    assert!(!default.told_refused);
+    assert_eq!(default.blocking_refused, None);
 }
 
 #[test]
@@ -336,5 +347,35 @@ fn the_zoom_is_kept_within_limits() {
     }
     for zoom in ["", r#","zoom":"big""#, r#","zoom":null"#, r#","zoom":9"#] {
         assert_eq!(load_tabs(&format!(r#""tabs":[]{zoom}"#)).zoom, 1.0);
+    }
+}
+
+#[test]
+fn a_state_from_before_detection_has_nothing_detected() {
+    let loaded = load_tabs(r#""tabs":[{"url":"https://example.com/1"}],"active":0,"zoom":1.25"#);
+    assert_eq!(loaded.detected, Detected::default());
+    assert!(!loaded.mac_refuses);
+    assert!(!loaded.told_refused);
+    assert_eq!(loaded.blocking_refused, None);
+    assert_eq!(addresses(&loaded.tabs), [page(1)]);
+}
+
+#[test]
+fn damaged_answers_are_dropped_without_the_rest() {
+    for damaged in [
+        r#""detected":"yes""#,
+        r#""detected":null"#,
+        r#""detected":{"notifications":true,"unread_count":7}"#,
+        r#""mac_refuses":"yes","told_refused":1,"blocking_refused":-1"#,
+        r#""blocking_refused":4294967296"#,
+    ] {
+        let loaded = load_tabs(&format!(
+            r#""tabs":[{{"url":"https://example.com/1"}}],"active":0,{damaged}"#
+        ));
+        assert_eq!(loaded.detected, Detected::default(), "{damaged}");
+        assert!(!loaded.mac_refuses, "{damaged}");
+        assert!(!loaded.told_refused, "{damaged}");
+        assert_eq!(loaded.blocking_refused, None, "{damaged}");
+        assert_eq!(addresses(&loaded.tabs), [page(1)], "{damaged}");
     }
 }

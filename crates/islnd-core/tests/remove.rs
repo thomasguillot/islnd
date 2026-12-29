@@ -13,8 +13,9 @@ use std::{
 
 use common::processes;
 use islnd_core::{
-    AppId, AppRecord, Error, Frame, IconSource, Paths, Running, SavedTab, SessionState, SiteData,
-    Store, SystemRunning, SystemTrash, Template, Trash, clear_data, create, delete, hold_open,
+    AppId, AppRecord, Detected, Error, Frame, IconSource, Paths, Running, SavedTab, SessionState,
+    SiteData, Store, SystemRunning, SystemTrash, Template, Trash, clear_data, create, delete,
+    hold_open,
 };
 use tempfile::TempDir;
 
@@ -499,6 +500,13 @@ fn clearing_forgets_the_tabs_and_keeps_the_window() {
             title: "My private page".into(),
         }],
         active: 0,
+        detected: Detected {
+            notifications: true,
+            unread_count: true,
+        },
+        mac_refuses: true,
+        told_refused: true,
+        blocking_refused: Some(2),
         ..SessionState::default()
     };
     state.save(&s.paths, &record.id).unwrap();
@@ -509,6 +517,10 @@ fn clearing_forgets_the_tabs_and_keeps_the_window() {
     assert_eq!(kept.tabs, []);
     assert_eq!(kept.last_opened, state.last_opened);
     assert_eq!(kept.frame, state.frame);
+    assert_eq!(kept.detected, state.detected);
+    assert!(kept.mac_refuses);
+    assert!(kept.told_refused);
+    assert_eq!(kept.blocking_refused, Some(2));
     let [_, file, ..] = s.kept(&record.id);
     assert!(!fs::read_to_string(&file).unwrap().contains("private"));
 

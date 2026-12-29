@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
-use crate::{Error, presets};
+use crate::{Error, SessionState, presets};
 
 pub const BUNDLE_PREFIX: &str = "com.thomasguillot.islnd.site.";
 
@@ -87,17 +87,22 @@ pub struct AppRecord {
     /// How a custom icon was made, so that it can be edited again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_design: Option<serde_json::Value>,
-    #[serde(default = "shown")]
+    #[serde(default = "on")]
     pub toolbar: bool,
-    #[serde(default = "shown")]
+    #[serde(default = "on")]
     pub tabs: bool,
     #[serde(default)]
     pub notifications: bool,
     #[serde(default)]
     pub unread_count: bool,
+    #[serde(default = "on")]
+    pub blocking: bool,
+    /// Counts up when blocking is switched on again, which outdates an earlier refusal.
+    #[serde(default)]
+    pub blocking_asked: u32,
 }
 
-fn shown() -> bool {
+fn on() -> bool {
     true
 }
 
@@ -110,10 +115,12 @@ impl AppRecord {
             url,
             icon,
             icon_design: None,
-            toolbar: shown(),
-            tabs: shown(),
+            toolbar: on(),
+            tabs: on(),
             notifications: false,
             unread_count: false,
+            blocking: on(),
+            blocking_asked: 0,
         };
         record.validate()?;
         Ok(record)
@@ -160,6 +167,17 @@ impl AppRecord {
             _ => Ok(()),
         }
     }
+}
+
+pub fn blocks(record: &AppRecord, state: &SessionState) -> bool {
+    record.blocking && state.blocking_refused != Some(record.blocking_asked)
+}
+
+pub fn set_blocking(record: &mut AppRecord, state: &SessionState, on: bool) {
+    if on && !blocks(record, state) {
+        record.blocking_asked = record.blocking_asked.wrapping_add(1);
+    }
+    record.blocking = on;
 }
 
 pub fn parse_name(input: &str) -> Result<String, Error> {

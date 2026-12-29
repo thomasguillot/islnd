@@ -3,6 +3,7 @@ use std::{io, path::PathBuf};
 mod agent;
 mod bundle;
 mod downloads;
+mod filters;
 mod icns;
 mod leftovers;
 mod lifecycle;
@@ -13,6 +14,7 @@ mod remove;
 mod session;
 mod store;
 mod tabs;
+mod unread;
 
 pub use agent::{safari_user_agent, safari_version};
 pub use bundle::{
@@ -20,21 +22,23 @@ pub use bundle::{
     macos_major,
 };
 pub use downloads::free_name;
+pub use filters::{Current, Filters, wants_filters};
 pub use icns::{IconPng, IconSet, pack_icns};
 pub use leftovers::{clear_unplaced_builds, unrecorded};
 pub use lifecycle::{
     Refreshed, Running, SystemRunning, change, create, lock as lock_app, refresh, repair, update,
 };
 pub use paths::Paths;
-pub use presets::{Preset, presets};
+pub use presets::{Preset, known, presets};
 pub use record::{
-    AppId, AppRecord, BUNDLE_PREFIX, IconSource, NAME_BYTE_LIMIT, NAME_LIMIT, parse_address,
-    parse_name,
+    AppId, AppRecord, BUNDLE_PREFIX, IconSource, NAME_BYTE_LIMIT, NAME_LIMIT, blocks,
+    parse_address, parse_name, set_blocking,
 };
 pub use remove::{SiteData, SystemTrash, Trash, clear_data, delete, hold_open};
-pub use session::{Frame, SavedTab, SessionState};
+pub use session::{Detected, Frame, SavedTab, SessionState};
 pub use store::Store;
 pub use tabs::{Closed, Tab, TabList};
+pub use unread::{Unread, badge};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

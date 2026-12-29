@@ -1,5 +1,6 @@
 use islnd_core::{
-    AppId, AppRecord, BUNDLE_PREFIX, Error, IconSource, parse_address, parse_name, presets,
+    AppId, AppRecord, BUNDLE_PREFIX, Detected, Error, IconSource, SessionState, blocks, known,
+    parse_address, parse_name, presets, set_blocking,
 };
 use url::Url;
 
@@ -200,6 +201,8 @@ fn new_records_have_default_switches() {
     assert!(record.tabs);
     assert!(!record.notifications);
     assert!(!record.unread_count);
+    assert!(record.blocking);
+    assert_eq!(record.blocking_asked, 0);
     assert!(AppRecord::new("a/b", url, IconSource::Preset("gmail".into())).is_err());
 }
 
@@ -243,5 +246,85 @@ fn has_presets() {
     for preset in presets() {
         assert_eq!(parse_address(preset.url).unwrap().as_str(), preset.url);
         assert_eq!(parse_name(preset.name).unwrap(), preset.name);
+    }
+}
+
+#[test]
+fn a_record_from_before_blocking_blocks() {
+    let record: AppRecord = serde_json::from_str(
+        r#"{"schema":1,"id":"abcdefgh","name":"Mail","url":"https://mail.google.com/",
+            "icon":{"preset":"gmail"},"toolbar":true,"tabs":true,
+            "notifications":false,"unread_count":false}"#,
+    )
+    .unwrap();
+    assert!(record.blocking);
+    assert_eq!(record.blocking_asked, 0);
+}
+
+fn mail() -> AppRecord {
+    let url = Url::parse("https://mail.google.com/").unwrap();
+    AppRecord::new("Mail", url, IconSource::Preset("gmail".into())).unwrap()
+}
+
+#[test]
+fn a_refusal_holds_until_blocking_is_switched_on_again() {
+    let mut record = mail();
+    let mut state = SessionState::default();
+    assert!(blocks(&record, &state));
+    state.blocking_refused = Some(0);
+    assert!(!blocks(&record, &state));
+    set_blocking(&mut record, &state, true);
+    assert!(record.blocking);
+    assert_eq!(record.blocking_asked, 1);
+    assert!(blocks(&record, &state));
+    set_blocking(&mut record, &state, true);
+    assert_eq!(record.blocking_asked, 1);
+}
+
+#[test]
+fn blocking_can_be_switched_off_and_on() {
+    let mut record = mail();
+    let mut state = SessionState::default();
+    set_blocking(&mut record, &state, false);
+    assert!(!blocks(&record, &state));
+    state.blocking_refused = Some(record.blocking_asked);
+    set_blocking(&mut record, &state, true);
+    assert!(blocks(&record, &state));
+}
+
+#[test]
+fn some_sites_are_known_to_notify_and_count() {
+    let found = |address: &str| known(&Url::parse(address).unwrap());
+    let both = Detected {
+        notifications: true,
+        unread_count: true,
+    };
+    let notifications = Detected {
+        notifications: true,
+        unread_count: false,
+    };
+    for address in [
+        "https://mail.google.com/mail/u/0/",
+        "https://web.whatsapp.com/",
+        "https://discord.com/app",
+        "https://DISCORD.com./app",
+    ] {
+        assert_eq!(found(address), both, "{address}");
+    }
+    for address in [
+        "https://calendar.google.com/",
+        "https://app.slack.com/client",
+        "https://outlook.office.com/mail/",
+    ] {
+        assert_eq!(found(address), notifications, "{address}");
+    }
+    for address in [
+        "https://docs.google.com/",
+        "https://google.com/",
+        "https://slack.com/",
+        "https://evil.discord.com.example.com/",
+        "http://localhost:3000/",
+    ] {
+        assert_eq!(found(address), Detected::default(), "{address}");
     }
 }
