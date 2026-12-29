@@ -1,5 +1,6 @@
 use std::{io, path::PathBuf};
 
+mod agent;
 mod bundle;
 mod downloads;
 mod icns;
@@ -12,6 +13,7 @@ mod session;
 mod store;
 mod tabs;
 
+pub use agent::{safari_user_agent, safari_version};
 pub use bundle::{
     Template, find_all_installed, find_installed, install, installed_version, macos_major,
 };
