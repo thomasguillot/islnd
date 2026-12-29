@@ -1,3 +1,71 @@
 # islnd
 
-islnd turns websites into standalone Mac apps.
+islnd turns websites into standalone Mac apps. Each one has its own name, icon,
+Dock presence and login, apart from your browser and from each other. Links stay
+inside the app.
+
+It runs on macOS 13 or later, on Apple silicon.
+
+## How it fits together
+
+- `app/` is islnd.app, where you make and change apps (Tauri and React).
+- `runtime/` is the program inside every app islnd makes. islnd.app carries a
+  template of it and copies it for each new app.
+- `crates/islnd-core` holds the logic both share, `crates/islnd-site` reads a
+  website's name and icon, and `crates/islnd-make` is a command line tool that
+  makes apps.
+- `packages/ui` holds the colors, type and icon artwork.
+
+## What you need
+
+- The Xcode command line tools.
+- Rust, from [rustup.rs](https://rustup.rs).
+- Node 22 or later and pnpm.
+- `librsvg`, only to redraw the committed icons: `brew install librsvg`.
+
+## Build
+
+```sh
+pnpm install
+scripts/build-app.sh
+```
+
+This makes `target/release/islnd.app`, signed ad hoc, with the runtime template
+and the license texts inside. It checks the signature, and stops if a file in the
+repo or in the app holds the address of a private package registry. It does not
+install anything.
+
+`scripts/build-app.sh --for-tests` makes `target/debug/islnd.app` with its own
+bundle ID. It takes its folders from `ISLND_DATA`, `ISLND_APPS` and
+`ISLND_TEMPLATE`, and must never ship. The same variables work with `islnd-make`.
+
+To try the app's screens in a browser with made-up apps:
+
+```sh
+pnpm --dir app harness
+```
+
+## Test
+
+```sh
+pnpm test
+pnpm typecheck
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check
+```
+
+One test, of the sandbox that draws pictures, needs a logged-in Mac.
+
+`pnpm --dir app check:focus` checks where keyboard focus goes, in WebKit, which
+the other tests can't show. It needs Playwright's WebKit, installed once with:
+
+```sh
+pnpm --dir app exec playwright-core install webkit
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE). The app uses [Phosphor icons](https://phosphoricons.com)
+(MIT) and [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
+(SIL Open Font License). About islnd lists everything else it includes.
