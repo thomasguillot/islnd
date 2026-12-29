@@ -349,6 +349,18 @@ fn files_no_list_names_go_when_a_run_fails() {
     assert_eq!(data.files("compiled"), [""; 0]);
 }
 
+// What a program that was killed while writing current.json or the last try leaves.
+fn temporary_files_are_cleared() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    fs::create_dir_all(&data.filters.folder).unwrap();
+    fs::write(data.filters.folder.join(".tmpAb12Cd"), "half").unwrap();
+    assert_eq!(data.refresh(&server, NOW), Outcome::Updated);
+    assert_eq!(
+        data.files(""),
+        ["compiled", "current.json", "lock", "tried"]
+    );
+}
+
 fn an_older_list_is_refused() {
     let (server, data) = (Server::with_lists(), Data::new());
     server.publish("easylist", NEWER, "||ads.test^");
@@ -612,7 +624,7 @@ fn the_program_says_when_it_failed() {
 
 // WebKit answers on the main thread, which the usual test runner doesn't give a test.
 fn main() {
-    let tests: [(&str, fn()); 22] = [
+    let tests: [(&str, fn()); 23] = [
         (
             "a first run compiles every part",
             a_first_run_compiles_every_part,
@@ -645,6 +657,7 @@ fn main() {
             "files no list names go when a run fails",
             files_no_list_names_go_when_a_run_fails,
         ),
+        ("temporary files are cleared", temporary_files_are_cleared),
         ("an older list is refused", an_older_list_is_refused),
         (
             "a part that does not compile changes nothing",

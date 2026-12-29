@@ -207,6 +207,7 @@ pub fn update_within(
         Ok(None) => return then(Outcome::Busy),
         Err(e) => return then(not_saved(e)),
     };
+    remove_temporary(&filters.folder);
     let refresh = Refresh {
         filters: Filters {
             folder: filters.folder.clone(),
@@ -302,6 +303,16 @@ fn remove_others(compiled: &Path, ids: &[String]) {
             && let Err(e) = fs::remove_file(file.path())
         {
             eprintln!("Couldn't remove old block lists: {e}");
+        }
+    }
+}
+
+// What a run that was killed while writing a file leaves. Only with the lock held.
+fn remove_temporary(folder: &Path) {
+    let files = fs::read_dir(folder).into_iter().flatten().flatten();
+    for file in files.filter(|file| file.file_name().to_string_lossy().starts_with(".tmp")) {
+        if let Err(e) = fs::remove_file(file.path()) {
+            eprintln!("Couldn't remove a temporary file of the block lists: {e}");
         }
     }
 }
