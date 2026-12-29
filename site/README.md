@@ -9,7 +9,10 @@ pnpm --filter @islnd/site build     # type check, then build into site/dist
 pnpm --filter @islnd/site preview
 pnpm --filter @islnd/site test
 pnpm --filter @islnd/site lint
+pnpm --filter @islnd/site check:narrow  # builds, then measures the hero at every width from 320 to 400 px
 ```
+
+`check:narrow` needs Playwright's Chromium and WebKit on the machine.
 
 ## Where things are
 

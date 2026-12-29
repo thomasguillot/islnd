@@ -18,7 +18,7 @@
   .actions { gap: 10px }
   .button.white, .button.clear { padding: 0 17px }
 }
-@media (max-width: 374px) {
+@media (max-width: 389.98px) {
   .actions { gap: 8px }
   .button { font-size: 16px }
   .button.white { padding: 0 13px }
