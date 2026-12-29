@@ -35,11 +35,11 @@ pub fn open(
     }
     let background = input::take(id, Use::Window)?;
     if kind == NewWindow::Tab && !site::tab_count().0 {
-        if !sends_data(action) {
+        if is_link(action) {
             follow_here(webview, action, &url);
             return None;
         }
-        // A form's data can't be sent again from here, but a window of its own gets it.
+        // A script may talk to its window, and a form's data can't be sent again from here.
         kind = NewWindow::Popup;
     }
     let configuration = configuration.retain();
@@ -95,9 +95,10 @@ fn has_referrer(action: &WKNavigationAction) -> bool {
     referrer.is_some()
 }
 
-fn sends_data(action: &WKNavigationAction) -> bool {
+fn is_link(action: &WKNavigationAction) -> bool {
     let method = unsafe { action.request() }.HTTPMethod();
-    method.is_some_and(|method| method.to_string() != "GET")
+    let gets = method.is_none_or(|method| method.to_string() == "GET");
+    gets && unsafe { action.navigationType() } == WKNavigationType::LinkActivated
 }
 
 fn quoted(url: &Url) -> String {

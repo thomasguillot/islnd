@@ -141,8 +141,30 @@ impl Driver {
         self.open("/tabs");
         self.click(&self.site, "sized");
         self.wait("a sized window is still a pop-up", || shown() == (1, 1));
-        self.popups()[0].main(|window| window.performClose(None));
-        self.wait("which closes too", || self.popups().is_empty());
+        self.click(&self.site, "twice");
+        sleep(Duration::from_millis(1000));
+        expect(
+            "so is one without a size, once per click",
+            js(
+                &self.site,
+                "pair.map(Boolean).join()+(pair[0].opener===window)",
+            ),
+            "true,falsetrue",
+        );
+        self.click(&self.site, "twice");
+        self.wait("and another", || shown() == (1, 3));
+        let places: Vec<_> = self
+            .popups()
+            .iter()
+            .map(|popup| popup.main(|window| window.frame().origin))
+            .collect();
+        check(
+            "beside the one before",
+            places[1] != places[2],
+            format!("{places:?}"),
+        );
+        expect("the page stays", self.title(), "Tabs");
+        self.tidy();
     }
 
     pub fn hiding(&self) {

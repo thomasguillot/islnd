@@ -2,6 +2,7 @@ pub const TOOLBAR_HEIGHT: f64 = 44.0;
 const STRIP_HEIGHT: f64 = 28.0;
 const POPUP: (f64, f64) = (520.0, 640.0);
 const POPUP_MIN: (f64, f64) = (320.0, 240.0);
+const BESIDE: f64 = 24.0;
 /// The smallest main window.
 pub const WINDOW_MIN: (f64, f64) = (640.0, 320.0);
 
@@ -40,12 +41,13 @@ pub fn layout(width: f64, height: f64, toolbar: bool) -> Layout {
 }
 
 /// Where a pop-up goes, counted from the top left. A page can't make it tiny, larger than the
-/// screen, or put it out of sight.
+/// screen, or put it out of sight. One without a place of its own goes beside those already there.
 pub fn popup_frame(
     size: (Option<f64>, Option<f64>),
     position: (Option<f64>, Option<f64>),
     parent: Rect,
     screen: Rect,
+    others: &[Rect],
 ) -> Rect {
     let known = |value: Option<f64>| value.filter(|value| value.is_finite());
     let fit = |wanted: Option<f64>, usual: f64, least: f64, most: f64| {
@@ -58,13 +60,20 @@ pub fn popup_frame(
         parent.x + (parent.width - width) / 2.0,
         parent.y + (parent.height - height) / 2.0,
     );
-    Rect {
-        x: known(position.0).unwrap_or(center.0),
-        y: known(position.1).unwrap_or(center.1),
-        width,
-        height,
-    }
-    .inside(screen)
+    let shifted = |steps: usize| {
+        let by = steps as f64 * BESIDE;
+        Rect {
+            x: known(position.0).unwrap_or(center.0 + by),
+            y: known(position.1).unwrap_or(center.1 + by),
+            width,
+            height,
+        }
+        .inside(screen)
+    };
+    (0..others.len())
+        .map(shifted)
+        .find(|frame| !others.iter().any(|other| frame.covers_corner_of(*other)))
+        .unwrap_or_else(|| shifted(others.len()))
 }
 
 /// Where the main window comes back: on the screen that shows most of it, whole and not too
@@ -94,6 +103,10 @@ impl Rect {
             y: place(self.y, screen.y, screen.height - self.height),
             ..self
         }
+    }
+
+    fn covers_corner_of(self, other: Self) -> bool {
+        (self.x - other.x).abs() < BESIDE / 2.0 && (self.y - other.y).abs() < BESIDE / 2.0
     }
 
     fn overlap(self, other: Self) -> f64 {
@@ -148,18 +161,38 @@ mod tests {
             (Some(50.0), Some(60.0)),
             PARENT,
             SCREEN,
+            &[],
         );
         assert_eq!((asked.x, asked.y), (50.0, 60.0));
         assert_eq!((asked.width, asked.height), (400.0, 300.0));
-        let centered = popup_frame((Some(400.0), Some(300.0)), (None, None), PARENT, SCREEN);
+        let centered = popup_frame(
+            (Some(400.0), Some(300.0)),
+            (None, None),
+            PARENT,
+            SCREEN,
+            &[],
+        );
         assert_eq!((centered.x, centered.y), (500.0, 300.0));
+    }
+
+    #[test]
+    fn popups_do_not_lie_on_top_of_each_other() {
+        let mut open = Vec::new();
+        for _ in 0..3 {
+            let frame = popup_frame((None, None), (None, None), PARENT, SCREEN, &open);
+            assert!(open.iter().all(|other: &Rect| other.x != frame.x));
+            open.push(frame);
+        }
+        let first = open.remove(0);
+        let again = popup_frame((None, None), (None, None), PARENT, SCREEN, &open);
+        assert_eq!(again, first);
     }
 
     #[test]
     fn a_popup_is_never_tiny_huge_or_out_of_sight() {
         for wild in [-5000.0, 0.0, 1.0, 99999.0, f64::NAN, f64::INFINITY] {
             let value = Some(wild);
-            let frame = popup_frame((value, value), (value, value), PARENT, SCREEN);
+            let frame = popup_frame((value, value), (value, value), PARENT, SCREEN, &[]);
             assert!(frame.width >= 320.0 && frame.height >= 240.0, "{wild}");
             assert!(frame.x >= SCREEN.x && frame.y >= SCREEN.y, "{wild}");
             assert!(frame.x + frame.width <= SCREEN.x + SCREEN.width, "{wild}");

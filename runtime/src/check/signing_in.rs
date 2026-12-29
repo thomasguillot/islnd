@@ -3,7 +3,6 @@
 use std::{collections::HashMap, thread::sleep, time::Duration};
 
 use super::{
-    check,
     driver::{Driver, js},
     expect,
 };
@@ -89,22 +88,9 @@ impl Driver {
         js(&self.site, "(location.reload(),1)");
         sleep(Duration::from_millis(500));
         self.click(&self.site, "unsized");
-        sleep(Duration::from_millis(1500));
-        let seen = state();
-        if tabs {
-            expect(
-                "so does a new tab that keeps its opener",
-                seen,
-                "signed in as Robin",
-            );
-        } else {
-            check(
-                "a sign-in in a new tab without a size can't report back without tabs",
-                self.title() == "ID",
-                self.title(),
-            );
-            self.go_to(&format!("http://shop.test:{port}/shop"), "Shop");
-        }
+        self.wait(&format!("so does a window without a size {how}"), || {
+            state() == "signed in as Robin" && self.popups().is_empty()
+        });
         self.click(&self.site, "redirect");
         self.wait(&format!("a redirect signs in {how}"), || {
             state() == "signed in by redirect"
