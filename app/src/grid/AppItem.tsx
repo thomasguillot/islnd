@@ -37,8 +37,18 @@ export function AppItem({ app, iconSet, tabIndex, opening, hasMenu, onPress, onM
     openMenuAt(isPointed ? { x: event.clientX, y: event.clientY, byKeyboard: false } : {}, icon.current);
   }
 
+  function dismiss() {
+    icon.current!.focus();
+    onDismiss();
+  }
+
+  function retry() {
+    icon.current!.focus();
+    onPress(icon.current!);
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLLIElement>) {
-    if (event.key === "Escape") onDismiss();
+    if (event.key === "Escape" && opening?.step === "failed") dismiss();
     if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
     event.preventDefault();
     openMenuAt({}, event.target === dots.current ? dots.current : icon.current);
@@ -79,7 +89,7 @@ export function AppItem({ app, iconSet, tabIndex, opening, hasMenu, onPress, onM
         <DotsThree aria-hidden />
       </button>
       {opening?.step === "failed" && !problem && (
-        <OpenFailure failure={opening.failure} onRetry={() => onPress(icon.current!)} onDismiss={onDismiss} />
+        <OpenFailure failure={opening.failure} onRetry={retry} onDismiss={dismiss} />
       )}
     </li>
   );

@@ -1,24 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { quitApp, type Failure } from "../bindings";
+import { useSlow } from "./useSlow";
+import { useSteadyPress } from "./useSteadyPress";
 
-const saySoAfter = 1000;
+type Work = {
+  id: string;
+  /** Whether the app is open as far as the page knows. It may turn out to be when the change is refused. */
+  isOpen: boolean;
+  change: () => Promise<void>;
+};
 
-/** Runs one change to an app at a time. Once the app turns out to be open, the next try quits it first. */
-export function useWork(id: string, change: () => Promise<void>) {
+/** Runs one change to an app at a time, and quits the app first when it is open. */
+export function useWork({ id, isOpen, change }: Work) {
   const [isBusy, setBusy] = useState(false);
-  const [isSlow, setSlow] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const running = useRef(false);
-  const mustQuit = failure?.code === "app_open" || failure?.code === "still_open";
-
-  useEffect(() => {
-    if (!isBusy) return;
-    const timer = setTimeout(() => setSlow(true), saySoAfter);
-    return () => {
-      clearTimeout(timer);
-      setSlow(false);
-    };
-  }, [isBusy]);
+  const isSlow = useSlow(isBusy);
+  const mustQuit = isOpen || failure?.code === "app_open" || failure?.code === "still_open";
+  const isMeant = useSteadyPress(mustQuit);
 
   async function run() {
     if (running.current) return;
@@ -35,5 +34,11 @@ export function useWork(id: string, change: () => Promise<void>) {
     }
   }
 
-  return { run, isBusy, isSlow, mustQuit, failure: isBusy ? null : failure };
+  return {
+    press: (event: MouseEvent) => void (isMeant(event) && run()),
+    isBusy,
+    isSlow,
+    mustQuit,
+    failure: isBusy ? null : failure,
+  };
 }

@@ -1,47 +1,26 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { Tile } from "../grid/Tile";
+import { useId, type ReactNode } from "react";
 import type { IconSet } from "../bindings";
+import { Tile } from "../grid/Tile";
+import { Dialog } from "./Dialog";
 
 type Props = {
   title: string;
-  icon: { picture: string | null; set?: IconSet };
-  /** False while something is running that can't be stopped. */
+  icon?: { picture: string | null; set?: IconSet };
   canClose?: boolean;
   onClose: () => void;
   children: ReactNode;
 };
 
-/** Focus goes to the element marked with `data-autofocus`. */
-export function Sheet({ title, icon, canClose = true, onClose, children }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+/** A small sheet with a title, a few words and buttons. */
+export function Sheet({ title, icon, canClose, onClose, children }: Props) {
   const titleId = useId();
-
-  useLayoutEffect(() => {
-    const sheet = dialog.current!;
-    if (!sheet.open) sheet.showModal();
-    sheet.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-  }, []);
-
   return (
-    <dialog
-      ref={dialog}
-      className="sheet"
-      aria-labelledby={titleId}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        if (canClose) onClose();
-      }}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (canClose) onClose();
-      }}
-    >
+    <Dialog className="sheet" aria-labelledby={titleId} canClose={canClose} onClose={onClose}>
       <div className="sheet-head">
-        <Tile {...icon} />
+        {icon && <Tile {...icon} />}
         <h2 id={titleId}>{title}</h2>
       </div>
       {children}
-    </dialog>
+    </Dialog>
   );
 }

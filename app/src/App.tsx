@@ -6,19 +6,22 @@ import { AppGrid } from "./grid/AppGrid";
 import { AppMenu, type MenuPlace } from "./grid/AppMenu";
 import { FirstLaunch } from "./grid/FirstLaunch";
 import { LoadFailure } from "./grid/LoadFailure";
+import { Waiting } from "./grid/Waiting";
 import { useFocusReturn } from "./hooks/useFocusReturn";
 import { useLibrary } from "./hooks/useLibrary";
 import { useOpening } from "./hooks/useOpening";
 import { canRepair, hasSettings, problemOf } from "./problems";
 import { AppSheet } from "./sheets/AppSheet";
 import { DeleteSheet } from "./sheets/DeleteSheet";
+import { LeftoverSheet } from "./sheets/LeftoverSheet";
 import { ProblemSheet } from "./sheets/ProblemSheet";
 
 /** What covers the grid. Only one thing does at a time. */
 type Cover =
   | { kind: "menu"; id: string; place: MenuPlace }
   | { kind: "new"; preset: Preset | null }
-  | { kind: "settings" | "problem" | "delete"; id: string };
+  | { kind: "settings" | "problem" | "delete"; id: string }
+  | { kind: "leftovers"; name: string; paths: string[] };
 
 function keepPageMenuAway(event: MouseEvent) {
   if (!(event.target as Element).closest("input, textarea")) event.preventDefault();
@@ -26,8 +29,8 @@ function keepPageMenuAway(event: MouseEvent) {
 
 export function App() {
   const { t } = useTranslation();
-  const { library, failure, refresh } = useLibrary();
-  const { openings, open, forget } = useOpening(refresh);
+  const { library, failure, refresh, remove } = useLibrary();
+  const { openings, open, forget } = useOpening(library?.apps, refresh);
   const [cover, setCover] = useState<Cover | null>(null);
   const rememberFocus = useFocusReturn(cover !== null);
   const close = useCallback(() => setCover(null), []);
@@ -51,18 +54,30 @@ export function App() {
   const problem = covered ? problemOf(covered) : null;
   const iconSet = library?.iconSet ?? "default";
 
-  if (cover && cover.kind !== "new" && (!covered || (cover.kind === "problem" && !problem))) setCover(null);
+  if (cover && "id" in cover && (!covered || (cover.kind === "problem" && !problem))) setCover(null);
 
-  function menuFor(app: SiteApp) {
+  function finishDelete(app: SiteApp, paths: string[]) {
+    remove(app.id);
+    setCover(paths.length > 0 ? { kind: "leftovers", name: nameOf(app), paths } : null);
+    void refresh();
+  }
+
+  function entriesFor(app: SiteApp) {
     const { id } = app;
     const entry = (kind: "settings" | "problem" | "delete", label: string) => ({
       label,
       run: () => setCover({ kind, id }),
     });
+    const openEntry = {
+      label: t("menu.open"),
+      run: () => {
+        close();
+        void open(id);
+      },
+    };
     return [
-      ...(problem
-        ? canRepair(problem) ? [entry("problem", t("menu.repair"))] : []
-        : [{ label: t("menu.open"), run: () => (close(), void open(id)) }]),
+      ...(problem ? [] : [openEntry]),
+      ...(problem && canRepair(problem) ? [entry("problem", t("menu.repair"))] : []),
       ...(hasSettings(app) ? [entry("settings", t("menu.settings"))] : []),
       entry("delete", t("menu.delete")),
     ];
@@ -92,6 +107,7 @@ export function App() {
             {waiting > 0 && <p className="waiting">{t("updates.waiting", { count: waiting })}</p>}
           </div>
         )}
+        {!library && !failure && <Waiting />}
         {!library && failure && <LoadFailure failure={failure} onRetry={refresh} />}
       </main>
       <p className="for-screen-readers" role="status">
@@ -102,7 +118,7 @@ export function App() {
         <AppMenu
           label={t("grid.options", { name: nameOf(covered) })}
           place={cover.place}
-          entries={menuFor(covered)}
+          entries={entriesFor(covered)}
           onClose={close}
         />
       )}
@@ -137,8 +153,15 @@ export function App() {
         />
       )}
       {cover?.kind === "delete" && covered && (
-        <DeleteSheet app={covered} iconSet={iconSet} refresh={refresh} onClose={close} />
+        <DeleteSheet
+          app={covered}
+          iconSet={iconSet}
+          refresh={refresh}
+          onDeleted={(paths) => finishDelete(covered, paths)}
+          onClose={close}
+        />
       )}
+      {cover?.kind === "leftovers" && <LeftoverSheet name={cover.name} paths={cover.paths} onClose={close} />}
     </div>
   );
 }

@@ -18,6 +18,10 @@ export function useLibrary() {
     }
   }, []);
 
+  const remove = useCallback((id: string) => {
+    setLibrary((before) => before && { ...before, apps: before.apps.filter((app) => app.id !== id) });
+  }, []);
+
   useEffect(() => {
     let isGone = false;
     let stopListening: (() => void) | undefined;
@@ -40,5 +44,5 @@ export function useLibrary() {
     };
   }, [refresh]);
 
-  return { library, failure, refresh };
+  return { library, failure, refresh, remove };
 }

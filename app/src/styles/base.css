@@ -55,6 +55,12 @@ h2 {
   color: var(--on-accent);
 }
 
+.is-selectable {
+  -webkit-user-select: text;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
 .for-screen-readers {
   position: absolute;
   width: 1px;

@@ -22,6 +22,10 @@ export function AppMenu({ label, place, entries, onClose }: Props) {
   }, [place]);
 
   useLayoutEffect(() => {
+    if (!menu.current!.contains(document.activeElement)) menu.current!.focus({ preventScroll: true });
+  }, [entries]);
+
+  useLayoutEffect(() => {
     window.addEventListener("resize", onClose);
     window.addEventListener("blur", onClose);
     return () => {

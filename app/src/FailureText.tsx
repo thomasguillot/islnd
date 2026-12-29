@@ -9,7 +9,7 @@ export function FailureText({ failure }: { failure: Failure }) {
       {failure.detail && (
         <details>
           <summary tabIndex={0}>{t("actions.details")}</summary>
-          <p>{failure.detail}</p>
+          <p className="is-selectable">{failure.detail}</p>
         </details>
       )}
     </div>

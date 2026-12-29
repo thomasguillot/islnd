@@ -16,10 +16,14 @@ type Props = {
 
 export function ProblemSheet({ app, problem, iconSet, refresh, onDelete, onClose }: Props) {
   const { t } = useTranslation();
-  const { run, isBusy, isSlow, mustQuit, failure } = useWork(app.id, async () => {
-    await repairApp(app.id);
-    await refresh();
-    onClose();
+  const { press, isBusy, isSlow, mustQuit, failure } = useWork({
+    id: app.id,
+    isOpen: app.open,
+    change: async () => {
+      await repairApp(app.id);
+      await refresh();
+      onClose();
+    },
   });
   const label = isSlow ? "repair.working" : mustQuit ? "repair.quitFirst" : "repair.confirm";
   const isRepairable = canRepair(problem);
@@ -60,7 +64,7 @@ export function ProblemSheet({ app, problem, iconSet, refresh, onDelete, onClose
             tabIndex={0}
             data-autofocus
             aria-disabled={isBusy}
-            onClick={run}
+            onClick={press}
           >
             {t(label)}
           </button>

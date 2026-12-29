@@ -8,7 +8,8 @@
     "options": "Options for {{name}}",
     "unnamed": "Unknown app",
     "opening": "Opening…",
-    "openingApp": "Opening {{name}}…"
+    "openingApp": "Opening {{name}}…",
+    "looking": "Looking for your apps…"
   },
   "status": {
     "missing": "Not found",
@@ -58,6 +59,11 @@
     "quitFirst": "Quit and delete",
     "working": "Deleting…"
   },
+  "leftovers": {
+    "title": "{{name}} is deleted",
+    "text_one": "islnd couldn't tell if {{paths}} belongs to this app, so it's still there.",
+    "text_other": "islnd couldn't tell if {{paths}} belong to this app, so they're still there."
+  },
   "repair": {
     "confirm": "Repair",
     "quitFirst": "Quit and repair",
@@ -71,7 +77,8 @@
     "cancel": "Cancel",
     "close": "Close",
     "tryAgain": "Try again",
-    "details": "Details"
+    "details": "Details",
+    "trying": "Trying again…"
   },
   "errors": {
     "name_invalid": "This name can't be used. Try one without / or : characters.",

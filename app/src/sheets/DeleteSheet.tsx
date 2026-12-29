@@ -5,21 +5,29 @@ import { useWork } from "../hooks/useWork";
 import { problemOf } from "../problems";
 import { Sheet } from "./Sheet";
 
-type Props = { app: App; iconSet: IconSet; refresh: () => Promise<void>; onClose: () => void };
+type Props = {
+  app: App;
+  iconSet: IconSet;
+  refresh: () => Promise<void>;
+  onDeleted: (leftovers: string[]) => void;
+  onClose: () => void;
+};
 
-export function DeleteSheet({ app, iconSet, refresh, onClose }: Props) {
+export function DeleteSheet({ app, iconSet, refresh, onDeleted, onClose }: Props) {
   const { t } = useTranslation();
   const problem = problemOf(app);
-  const isAlreadyGone = problem !== null && problem !== "broken";
-  const { run, isBusy, isSlow, mustQuit, failure } = useWork(app.id, async () => {
-    try {
-      await deleteApp(app.id, isAlreadyGone);
-    } catch (error) {
-      await refresh();
-      throw error;
-    }
-    await refresh();
-    onClose();
+  const removeDataAnyway = problem !== null && problem !== "broken";
+  const { press, isBusy, isSlow, mustQuit, failure } = useWork({
+    id: app.id,
+    isOpen: app.open,
+    change: async () => {
+      try {
+        onDeleted((await deleteApp(app.id, removeDataAnyway)).leftovers);
+      } catch (error) {
+        await refresh();
+        throw error;
+      }
+    },
   });
   const label = isSlow ? "delete.working" : mustQuit ? "delete.quitFirst" : "delete.confirm";
 
@@ -43,7 +51,7 @@ export function DeleteSheet({ app, iconSet, refresh, onClose }: Props) {
         >
           {t("actions.cancel")}
         </button>
-        <button type="button" className="button is-delete" tabIndex={0} aria-disabled={isBusy} onClick={run}>
+        <button type="button" className="button is-delete" tabIndex={0} aria-disabled={isBusy} onClick={press}>
           {t(label)}
         </button>
       </div>

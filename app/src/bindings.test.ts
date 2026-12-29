@@ -3,6 +3,7 @@ import { deleteApp, listApps, toFailure } from "./bindings";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.unmock("./bindings");
 
 beforeEach(() => {
   invoke.mockReset();
