@@ -31,7 +31,7 @@ pub use error::ErrorCode;
 pub use maker::{Maker, Setup, System};
 
 const QUIT_WAIT: Duration = Duration::from_secs(10);
-// How long quitting Islnd waits for the changes to apps under way to end.
+// How long quitting islnd waits for the changes to apps under way to end.
 const EXIT_WAIT: Duration = Duration::from_secs(15);
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -111,9 +111,9 @@ pub fn run() {
             }
             return;
         }
-        // A lock that can't be taken at all must not keep Islnd from starting.
+        // A lock that can't be taken at all must not keep islnd from starting.
         Claim::Unknown(e) => {
-            eprintln!("Couldn't check for another Islnd: {e}");
+            eprintln!("Couldn't check for another islnd: {e}");
             None
         }
     };

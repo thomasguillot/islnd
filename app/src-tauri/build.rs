@@ -2,7 +2,7 @@ use std::{env, fs, path::Path};
 
 include!("src/command_names.rs");
 
-const PLACEHOLDER: &str = "<!doctype html><title>Islnd</title><p>Build the page first.</p>\n";
+const PLACEHOLDER: &str = "<!doctype html><title>islnd</title><p>Build the page first.</p>\n";
 
 fn main() {
     // Lets cargo build and test without Node, but never lets a release ship without the page.

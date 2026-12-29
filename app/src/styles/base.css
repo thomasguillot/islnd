@@ -86,6 +86,7 @@ h2 {
 }
 
 .title-bar span {
+  font-variation-settings: var(--rounded);
   pointer-events: none;
 }
 

@@ -35,7 +35,7 @@ const finished: Record<string, string> = {
   docs: new URL("../icons/docs/classic.svg", import.meta.url).href,
 };
 
-/** The address of a picture with its own glass edge, to show in Islnd's window. */
+/** The address of a picture with its own glass edge, to show in islnd's window. */
 export function presetPicture({ slug, symbol, color }: Preset): string {
   return finished[slug] ?? svgDataUrl(tileSvg({ kind: "symbol", name: symbol, color }, "classic", 256));
 }

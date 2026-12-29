@@ -1,3 +1,3 @@
-# Islnd
+# islnd
 
-Islnd turns websites into standalone Mac apps.
+islnd turns websites into standalone Mac apps.

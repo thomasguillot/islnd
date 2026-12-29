@@ -1,5 +1,5 @@
 {
-  "productName": "Islnd",
+  "productName": "islnd",
   "version": "0.1.0",
   "identifier": "com.thomasguillot.islnd",
   "build": { "frontendDist": "../dist" },
@@ -9,7 +9,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Islnd",
+        "title": "islnd",
         "width": 1000,
         "height": 680,
         "minWidth": 720,

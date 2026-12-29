@@ -167,7 +167,7 @@ pub fn remember_place(window: *mut c_void) {
     window.setFrameAutosaveName(name);
 }
 
-/// Brings the Islnd that is already running to the front.
+/// Brings the islnd that is already running to the front.
 pub fn bring_forward(process: i32) {
     if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(process) {
         app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);

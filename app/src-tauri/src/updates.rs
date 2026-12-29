@@ -15,7 +15,7 @@ enum Update {
     /// Missing, or deleted meanwhile.
     Gone,
     Failed,
-    /// Islnd is quitting.
+    /// islnd is quitting.
     Stopped,
 }
 
@@ -25,7 +25,7 @@ impl Maker {
         self.refreshing.set(()).is_ok()
     }
 
-    /// Brings every closed app up to this version of Islnd, one at a time.
+    /// Brings every closed app up to this version of islnd, one at a time.
     pub fn refresh_all(&self) -> Refreshed {
         let mut report = Refreshed::default();
         {
@@ -58,7 +58,7 @@ impl Maker {
         report
     }
 
-    /// Brings an app that has just quit up to this version of Islnd. Gives what to report,
+    /// Brings an app that has just quit up to this version of islnd. Gives what to report,
     /// if anything changed.
     pub fn app_quit(&self, bundle_id: &str) -> Option<Refreshed> {
         let id = AppId::from_bundle_id(bundle_id)?;

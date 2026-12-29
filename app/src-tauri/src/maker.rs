@@ -92,7 +92,7 @@ impl Maker {
     fn begin_change(&self) -> Result<Change<'_>, Failure> {
         self.changes
             .begin()
-            .ok_or_else(|| Failure::new(ErrorCode::Unexpected, "Islnd is quitting"))
+            .ok_or_else(|| Failure::new(ErrorCode::Unexpected, "islnd is quitting"))
     }
 
     fn icon_set(&self) -> Set {
