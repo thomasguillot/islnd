@@ -1,6 +1,7 @@
 use std::{thread::sleep, time::Duration};
 
 use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSEventType};
+use objc2_foundation::NSPoint;
 use objc2_web_kit::WKFullscreenState;
 
 use crate::site;
@@ -8,7 +9,7 @@ use crate::site;
 use super::{
     check,
     driver::{Driver, collect_text, js, main_thread},
-    events::key_event,
+    events::{key_event, mouse_event},
     expect,
 };
 
@@ -31,6 +32,12 @@ impl Driver {
         });
         sleep(Duration::from_millis(3200));
         expect("the notice goes after a while", self.notice(), "");
+        self.point(200.0);
+        expect("the pointer alone doesn't bring it back", self.notice(), "");
+        self.point(0.0);
+        self.wait("at the top edge it does", || !self.notice().is_empty());
+        sleep(Duration::from_millis(3200));
+        expect("for a while", self.notice(), "");
         self.escape();
         self.wait("Escape leaves, though the page stops the key", || {
             self.fills() == "false"
@@ -93,6 +100,19 @@ impl Driver {
             }
             texts.join(" ")
         })
+    }
+
+    /// Moves the pointer this far below the top edge, for the app only.
+    fn point(&self, below: f64) {
+        self.native(move |page| {
+            let window = page.window().unwrap();
+            let place = NSPoint::new(300.0, window.frame().size.height - below);
+            let keys = NSEventModifierFlags::empty();
+            let event = mouse_event(&window, NSEventType::MouseMoved, place, keys);
+            let app = NSApplication::sharedApplication(main_thread());
+            app.postEvent_atStart(&event, false);
+        });
+        sleep(Duration::from_millis(300));
     }
 
     fn escape(&self) {

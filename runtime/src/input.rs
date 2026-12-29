@@ -119,7 +119,8 @@ pub fn watch() {
         | NSEventMask::LeftMouseUp
         | NSEventMask::RightMouseDown
         | NSEventMask::OtherMouseDown
-        | NSEventMask::KeyDown;
+        | NSEventMask::KeyDown
+        | NSEventMask::MouseMoved;
     unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &handler) };
 }
 
@@ -127,6 +128,10 @@ fn seen(event: &NSEvent, mtm: MainThreadMarker) -> bool {
     let Some(window) = event.window(mtm) else {
         return false;
     };
+    if event.r#type() == NSEventType::MouseMoved {
+        fullscreen::pointed(&window, event.locationInWindow());
+        return false;
+    }
     let focused = window
         .firstResponder()
         .and_then(|responder| responder.downcast::<NSView>().ok())

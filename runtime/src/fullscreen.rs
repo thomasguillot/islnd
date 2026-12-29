@@ -16,6 +16,8 @@ use crate::{address, later::later, leaving::HANGS_AFTER, links, private, site, w
 const SHOWN_FOR: f64 = 3.0;
 const BACK_BY: f64 = 0.5;
 const FROM_TOP: f64 = 64.0;
+/// How close to the top edge the pointer has to come.
+const EDGE: f64 = 4.0;
 const PADDING: (f64, f64) = (24.0, 14.0);
 /// How much of the screen's width the notice may take.
 const WIDEST: f64 = 0.8;
@@ -53,10 +55,19 @@ pub fn check(id: u32) {
 
 /// Escape always works, whatever the page does with it. Says whether it was for this.
 pub fn escape(window: &NSWindow) -> bool {
-    let mut views = filling().into_iter().filter_map(site::view);
-    let here = views.find(|view| view.window().is_some_and(|place| *place == *window));
-    here.as_deref().into_iter().for_each(leave);
+    let here = filling_in(window);
+    if let Some((_, view)) = &here {
+        leave(view);
+    }
     here.is_some()
+}
+
+fn filling_in(window: &NSWindow) -> Option<(u32, Retained<WKWebView>)> {
+    let views = filling()
+        .into_iter()
+        .filter_map(|id| Some((id, site::view(id)?)));
+    let mut here = views.filter(|(_, view)| view.window().is_some_and(|place| *place == *window));
+    here.next()
 }
 
 /// Ends it for a tab that is no longer in front.
@@ -105,20 +116,45 @@ fn fills(view: &WKWebView) -> bool {
 }
 
 fn enter(id: u32, view: &WKWebView, host: Option<String>) {
-    let notice = view
-        .window()
-        .map(|window| notice(&window, host.as_deref().unwrap_or("This page")));
     FILLED.with_borrow_mut(|all| {
         all.push(Filled {
             site: id,
             host,
-            notice,
+            notice: None,
         });
+    });
+    if let Some(window) = view.window() {
+        window.setAcceptsMouseMovedEvents(true);
+        announce(id, &window);
+    }
+}
+
+/// Shows the notice again when the pointer reaches the top edge, where the top row would be.
+pub fn pointed(window: &NSWindow, place: NSPoint) {
+    if window.frame().size.height - place.y <= EDGE
+        && let Some((id, _)) = filling_in(window)
+    {
+        announce(id, window);
+    }
+}
+
+fn announce(id: u32, window: &NSWindow) {
+    let host = FILLED.with_borrow(|all| {
+        let mut waiting = all.iter().filter(|filled| filled.notice.is_none());
+        let filled = waiting.find(|filled| filled.site == id)?;
+        Some(filled.host.clone())
+    });
+    let Some(host) = host else { return };
+    let shown = notice(window, host.as_deref().unwrap_or("This page"));
+    FILLED.with_borrow_mut(|all| {
+        if let Some(filled) = all.iter_mut().find(|filled| filled.site == id) {
+            filled.notice = Some(shown.clone());
+        }
     });
     later(SHOWN_FOR, move || {
         let notice = FILLED.with_borrow_mut(|all| {
             let filled = all.iter_mut().find(|filled| filled.site == id)?;
-            filled.notice.take()
+            filled.notice.take_if(|notice| *notice == shown)
         });
         notice.as_deref().into_iter().for_each(remove);
     });

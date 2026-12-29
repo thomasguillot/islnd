@@ -159,7 +159,7 @@ fn spot(view: &Webview, element: &str) -> (f64, f64) {
     (x.parse().unwrap(), y.parse().unwrap())
 }
 
-fn mouse_event(
+pub fn mouse_event(
     window: &NSWindow,
     kind: NSEventType,
     place: NSPoint,
