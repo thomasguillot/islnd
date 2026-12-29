@@ -6,7 +6,8 @@ use std::cell::{Cell, RefCell};
 use block2::RcBlock;
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSTextField, NSWindow,
+    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSColor, NSFont, NSModalResponse,
+    NSScrollView, NSTextField, NSTextView, NSView, NSWindow,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -16,7 +17,10 @@ const SET_ASIDE: NSModalResponse = -7001;
 const CAREFUL_FOR: f64 = 0.5;
 const RETRY: f64 = 0.1;
 const WAITING_LIMIT: usize = 20;
-const TEXT_LIMIT: usize = 1000;
+const TEXT_LIMIT: usize = 10_000;
+const FEW_LINES: usize = 8;
+const FEW_LETTERS: usize = 400;
+const WIDTH: f64 = 260.0;
 
 #[derive(Default)]
 pub struct Question {
@@ -174,7 +178,11 @@ fn show(id: u64, parent: Retained<NSWindow>) {
         let entry = all.iter_mut().find(|entry| entry.id == id)?;
         let question = &entry.question;
         alert.setMessageText(&NSString::from_str(&question.title));
-        alert.setInformativeText(&NSString::from_str(&short(&question.text)));
+        let text = short(&question.text);
+        let long = is_long(&text).then(|| scrolling(&text, mtm));
+        if long.is_none() {
+            alert.setInformativeText(&NSString::from_str(&text));
+        }
         for (index, title) in question.buttons.iter().enumerate() {
             if title.is_empty() {
                 continue;
@@ -194,7 +202,7 @@ fn show(id: u64, parent: Retained<NSWindow>) {
             }
         }
         let field = question.field.as_ref().map(|text| {
-            let frame = NSRect::new(NSPoint::ZERO, NSSize::new(260.0, 24.0));
+            let frame = NSRect::new(NSPoint::ZERO, NSSize::new(WIDTH, 24.0));
             let field = NSTextField::initWithFrame(NSTextField::alloc(mtm), frame);
             field.setStringValue(&NSString::from_str(text));
             field.setAccessibilityLabel(Some(&NSString::from_str("Answer")));
@@ -206,10 +214,14 @@ fn show(id: u64, parent: Retained<NSWindow>) {
                 field.setTarget(ok.as_ref().map(|button| (**button).as_ref()));
                 field.setAction(Some(sel!(performClick:)));
             }
-            alert.setAccessoryView(Some(&field));
             alert.window().setInitialFirstResponder(Some(&field));
             field
         });
+        let parts = [
+            long.map(Retained::into_super),
+            field.clone().map(|field| field.into_super().into_super()),
+        ];
+        alert.setAccessoryView(stacked(parts.into_iter().flatten().collect(), mtm).as_deref());
         entry.sheet = Some(Sheet {
             alert: alert.clone(),
             parent: parent.clone(),
@@ -256,6 +268,52 @@ fn finished(id: u64, code: NSModalResponse) {
     later(0.0, refresh);
 }
 
+// Long text would push the buttons off the screen, so it scrolls instead.
+fn is_long(text: &str) -> bool {
+    text.lines().count() > FEW_LINES || text.chars().count() > FEW_LETTERS
+}
+
+fn scrolling(text: &str, mtm: MainThreadMarker) -> Retained<NSScrollView> {
+    let view = NSTextView::scrollableTextView(mtm);
+    view.setFrame(NSRect::new(NSPoint::ZERO, NSSize::new(WIDTH, 160.0)));
+    view.setDrawsBackground(false);
+    let words = view.documentView();
+    if let Some(words) = words.and_then(|words| words.downcast::<NSTextView>().ok()) {
+        words.setString(&NSString::from_str(text));
+        words.setEditable(false);
+        words.setDrawsBackground(false);
+        words.setFont(Some(&NSFont::systemFontOfSize(
+            NSFont::smallSystemFontSize(),
+        )));
+        words.setTextColor(Some(&NSColor::labelColor()));
+    }
+    view
+}
+
+/// One view with these below each other.
+fn stacked(parts: Vec<Retained<NSView>>, mtm: MainThreadMarker) -> Option<Retained<NSView>> {
+    const GAP: f64 = 8.0;
+    if parts.len() < 2 {
+        return parts.into_iter().next();
+    }
+    let gaps = GAP * (parts.len() - 1) as f64;
+    let height = gaps
+        + parts
+            .iter()
+            .map(|part| part.frame().size.height)
+            .sum::<f64>();
+    let frame = NSRect::new(NSPoint::ZERO, NSSize::new(WIDTH, height));
+    let whole = NSView::initWithFrame(NSView::alloc(mtm), frame);
+    let mut top = height;
+    for part in parts {
+        top -= part.frame().size.height;
+        part.setFrameOrigin(NSPoint::new(0.0, top));
+        whole.addSubview(&part);
+        top -= GAP;
+    }
+    Some(whole)
+}
+
 fn short(text: &str) -> String {
     if text.chars().count() <= TEXT_LIMIT {
         return text.to_owned();
@@ -268,9 +326,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn many_lines_or_letters_scroll() {
+        assert!(!is_long("Sure?"));
+        assert!(!is_long(&"line\n".repeat(FEW_LINES)));
+        assert!(is_long(&"\n".repeat(FEW_LINES + 1)));
+        assert!(is_long(&"word ".repeat(100)));
+    }
+
+    #[test]
     fn a_long_question_is_cut() {
         assert_eq!(short("Sure?"), "Sure?");
-        let cut = short(&"é".repeat(5000));
+        let cut = short(&"é".repeat(20_000));
         assert_eq!(cut.chars().count(), TEXT_LIMIT + 1);
         assert!(cut.ends_with('…'));
     }
