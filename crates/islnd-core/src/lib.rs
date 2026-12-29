@@ -1,15 +1,14 @@
 use std::{io, path::PathBuf};
 
 mod bundle;
+mod lifecycle;
 mod paths;
 mod presets;
 mod record;
 mod store;
 
-pub use bundle::{
-    Refreshed, Running, SystemRunning, Template, create, find_installed, install,
-    installed_version, refresh, update,
-};
+pub use bundle::{Template, find_installed, install, installed_version};
+pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, update};
 pub use paths::Paths;
 pub use presets::{Preset, presets};
 pub use record::{AppId, AppRecord, BUNDLE_PREFIX, IconSource, parse_address, parse_name};
