@@ -7,6 +7,7 @@ mod downloads;
 mod driver;
 mod events;
 mod fullscreen;
+mod notifications;
 mod page;
 mod popups;
 mod restart;
@@ -26,6 +27,7 @@ use tauri::{
 };
 
 use driver::Driver;
+pub use notifications::StandIn;
 
 static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -110,9 +112,14 @@ pub fn prepare(record: AppRecord) -> AppRecord {
     }
     clipboard::use_private();
     server::start(record.url.port().unwrap());
+    let is_refused = env::var("ISLND_CHECK_ONLY").as_deref() == Ok("refused");
+    if is_refused {
+        notifications::refuse();
+    }
     let record = AppRecord {
         tabs: true,
         toolbar: true,
+        notifications: is_refused,
         ..record
     };
     Store::new(&crate::paths()).save(&record).unwrap();
@@ -128,7 +135,9 @@ pub fn start(app: &App) {
         let run = std::panic::AssertUnwindSafe(|| {
             let wanted = env::var("ISLND_CHECK_ONLY").unwrap_or("page".into());
             driver.wait("the first page", || {
-                wanted.starts_with("restored") || driver.title().starts_with("Home")
+                wanted.starts_with("restored")
+                    || wanted == "refused"
+                    || driver.title().starts_with("Home")
             });
             for part in wanted.split(',') {
                 log(&format!("== {part}"));
@@ -147,6 +156,8 @@ pub fn start(app: &App) {
                     "still" => driver.still(),
                     "dialogs" => driver.dialogs(),
                     "downloads" => driver.downloads(),
+                    "notifications" => driver.notifications(),
+                    "refused" => driver.still_refused(),
                     _ => panic!("no check called {part}"),
                 }
             }

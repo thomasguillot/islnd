@@ -1,5 +1,6 @@
 mod actions;
 mod address;
+mod center;
 #[cfg(debug_assertions)]
 mod check;
 mod closing;
@@ -22,7 +23,10 @@ mod lights;
 mod links;
 mod menu;
 mod new_window;
+mod notifications;
+mod notifier;
 mod opening;
+mod pages;
 mod permission;
 mod popup;
 mod private;
@@ -136,6 +140,7 @@ fn run(record: AppRecord, held: File) {
                 RunEvent::Reopen { .. } => window::show(),
                 RunEvent::Exit => {
                     session::finish();
+                    notifier::finish();
                     questions::abandon();
                     downloads::abandon();
                 }
@@ -158,6 +163,7 @@ fn open(app: &mut App, record: AppRecord) -> tauri::Result<()> {
     quit::watch(mtm);
     menu::install(&record.name, record.tabs, mtm);
     site::start(app.handle(), &record, &saved);
+    notifier::start(app.handle(), record.notifications, saved.mac_refuses);
     window::build(app, &record.name, saved.frame)?;
     site::show_first();
     for name in private::missing() {

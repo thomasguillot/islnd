@@ -193,6 +193,27 @@ pub fn active() -> Option<Retained<WKWebView>> {
     view(active_id()?)
 }
 
+pub fn id_of(view: &WKWebView) -> Option<u32> {
+    read(|sites| {
+        let mut open = sites.open.iter();
+        let site = open.find(|site| *site.attached.webview == *view)?;
+        Some(site.id)
+    })
+}
+
+/// Every page there is, pop-ups too.
+pub fn views() -> Vec<(u32, Retained<WKWebView>)> {
+    let views = read(|sites| {
+        let views = sites.open.iter();
+        Some(
+            views
+                .map(|site| (site.id, site.attached.webview.clone()))
+                .collect(),
+        )
+    });
+    views.unwrap_or_default()
+}
+
 pub fn tab_views() -> Vec<Retained<WKWebView>> {
     let views = read(|sites| {
         let tabs = sites.open.iter().filter(|site| site.popup.is_none());

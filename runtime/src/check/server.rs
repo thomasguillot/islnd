@@ -12,6 +12,10 @@ use std::{
 
 use super::signing_in;
 
+const STRICT: &str = "Content-Security-Policy: default-src 'none'; \
+                      script-src 'nonce-check'; frame-src http:; \
+                      require-trusted-types-for 'script'\r\n";
+
 pub static UP: AtomicBool = AtomicBool::new(true);
 static PORT: AtomicUsize = AtomicUsize::new(0);
 
@@ -80,6 +84,8 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
         "/shop" => include_str!("../../tests/fixtures/shop.html"),
         "/words" => include_str!("../../tests/fixtures/words.html"),
         "/unsaved" => include_str!("../../tests/fixtures/unsaved.html"),
+        "/notify" => include_str!("../../tests/fixtures/notify.html"),
+        "/notify-frame" => include_str!("../../tests/fixtures/notify-frame.html"),
         "/file" => return file(stream, query),
         "/slow" => {
             sleep(Duration::from_secs(3));
@@ -88,9 +94,14 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
         _ => "",
     };
     let page = page.replace("{headers}", &serde_json::to_string(&headers).unwrap());
+    let policy = if path.starts_with("/notify") {
+        STRICT
+    } else {
+        ""
+    };
     write!(
         stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\n\
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\n{policy}\
          Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
         page.len()
     )

@@ -1,0 +1,384 @@
+//! Passes the notifications of pages to macOS, and clicks on them back to the pages.
+
+use std::{cell::RefCell, collections::HashMap, ptr::NonNull, rc::Rc, time::Instant};
+
+use block2::RcBlock;
+use objc2::{MainThreadMarker, Message as _, rc::Retained};
+use objc2_app_kit::{NSApplication, NSApplicationDidBecomeActiveNotification};
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSString, NSURL};
+use objc2_web_kit::{WKFrameInfo, WKScriptMessage};
+use tauri::AppHandle;
+
+use crate::{
+    center::{Center, MacCenter, Then},
+    input,
+    later::later,
+    links,
+    notifications::{self, Mac, Message, Origin, Pace, Recent, Shown},
+    pages, private,
+    questions::{self, Question},
+    session, site, window,
+};
+
+const FRAME_LIMIT: usize = 50;
+// macOS is suspected of refusing without a prompt when it is asked right after the launch.
+const SHOWN_FOR: f64 = 1.0;
+const SETTINGS: &str = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=";
+
+pub enum Reply {
+    Permission(&'static str),
+    Done(bool),
+}
+
+struct Notifier {
+    app: AppHandle,
+    center: Rc<dyn Center>,
+    on: bool,
+    mac: Mac,
+    will_ask: bool,
+    /// Once each time the setting is turned on, even if macOS gives no clear answer.
+    has_asked: bool,
+    recent: Recent<Retained<WKFrameInfo>>,
+    paces: HashMap<u32, Pace>,
+    /// The frames inside each page that ever sent a message.
+    frames: HashMap<u32, Vec<Retained<WKFrameInfo>>>,
+}
+
+thread_local! {
+    static NOTIFIER: RefCell<Option<Notifier>> = const { RefCell::new(None) };
+}
+
+fn with<T>(act: impl FnOnce(&mut Notifier) -> T) -> Option<T> {
+    NOTIFIER.with_borrow_mut(|notifier| notifier.as_mut().map(act))
+}
+
+/// Call it before the first page is made and before the app has finished launching.
+pub fn start(app: &AppHandle, on: bool, was_refused: bool) {
+    let center = center(app);
+    // The pages these came from are gone.
+    center.remove_all();
+    NOTIFIER.set(Some(Notifier {
+        app: app.clone(),
+        center,
+        on,
+        mac: if was_refused {
+            Mac::Refused
+        } else {
+            Mac::NotAsked
+        },
+        will_ask: false,
+        has_asked: false,
+        recent: Recent::default(),
+        paces: HashMap::new(),
+        frames: HashMap::new(),
+    }));
+    if !on {
+        session::keep(|state| state.told_refused = false);
+    }
+    look();
+    let active = RcBlock::new(|_: NonNull<NSNotification>| look());
+    // Followed until the app quits, so nothing has to be removed.
+    unsafe {
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSApplicationDidBecomeActiveNotification),
+            None,
+            None,
+            &active,
+        );
+    }
+}
+
+fn center(app: &AppHandle) -> Rc<dyn Center> {
+    #[cfg(debug_assertions)]
+    if crate::check::on() {
+        return Rc::new(crate::check::StandIn);
+    }
+    let app = app.clone();
+    Rc::new(MacCenter::new(move |key| {
+        site::on_main(&app, move || clicked(&key));
+    }))
+}
+
+/// Before the app quits.
+pub fn finish() {
+    if let Some(center) = with(|notifier| notifier.center.clone()) {
+        center.remove_all();
+    }
+}
+
+pub fn is_on() -> bool {
+    with(|notifier| notifier.on) == Some(true)
+}
+
+/// What pages are told.
+pub fn permission() -> &'static str {
+    with(|notifier| notifications::permission(notifier.on, notifier.mac)).unwrap_or("denied")
+}
+
+/// Follows the person's setting.
+pub fn switch(on: bool) {
+    if is_on() == on {
+        return;
+    }
+    with(|notifier| {
+        notifier.on = on;
+        notifier.has_asked = false;
+    });
+    tell_pages();
+    if on {
+        look();
+    } else {
+        session::keep(|state| state.told_refused = false);
+    }
+}
+
+/// Reads what macOS says now.
+fn look() {
+    ask_center(|center, then| center.status(then));
+}
+
+fn ask_center(ask: impl FnOnce(&dyn Center, Then)) {
+    if let Some((app, center)) = with(|notifier| (notifier.app.clone(), notifier.center.clone())) {
+        ask(
+            &*center,
+            Box::new(move |mac| site::on_main(&app, move || learned(mac))),
+        );
+    }
+}
+
+fn learned(mac: Mac) {
+    let before = permission();
+    with(|notifier| notifier.mac = mac);
+    session::keep(|state| {
+        state.mac_refuses = mac == Mac::Refused;
+        state.told_refused &= mac != Mac::Allowed;
+    });
+    if permission() != before {
+        tell_pages();
+    }
+    follow_up();
+}
+
+fn tell_pages() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    pages::renew_script(mtm);
+    let frames = with(|notifier| notifier.frames.clone()).unwrap_or_default();
+    for (id, view) in site::views() {
+        pages::tell_permission(&view, None);
+        for frame in frames.get(&id).into_iter().flatten() {
+            pages::tell_permission(&view, Some(frame));
+        }
+    }
+}
+
+/// Asks macOS, or tells the person that it refuses, once the window is there to see it.
+pub fn follow_up() {
+    let on = with(|notifier| notifier.on.then_some(notifier.mac));
+    match on.flatten().filter(|_| is_in_front()) {
+        Some(Mac::NotAsked) => ask_soon(),
+        Some(Mac::Refused) => say_refused(),
+        _ => {}
+    }
+}
+
+fn is_in_front() -> bool {
+    let visible = window::native().is_some_and(|window| window.isVisible());
+    #[cfg(debug_assertions)]
+    if crate::check::on() {
+        return visible;
+    }
+    let active =
+        MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive());
+    active && visible
+}
+
+fn ask_soon() {
+    let is_new =
+        with(|notifier| !notifier.has_asked && !std::mem::replace(&mut notifier.will_ask, true));
+    if is_new != Some(true) {
+        return;
+    }
+    later(SHOWN_FOR, || {
+        let in_front = is_in_front();
+        let asks = with(|notifier| {
+            notifier.will_ask = false;
+            let asks = in_front && notifier.on && notifier.mac == Mac::NotAsked;
+            notifier.has_asked |= asks;
+            asks
+        });
+        if asks == Some(true) {
+            ask_center(|center, then| center.ask(then));
+        }
+    });
+}
+
+fn say_refused() {
+    let Some(site) = site::active_id().filter(|_| !session::was_told_refused()) else {
+        return;
+    };
+    session::keep(|state| state.told_refused = true);
+    let question = Question {
+        title: format!("macOS is blocking notifications from {}", site::app_name()),
+        text: "Allow them in System Settings, under Notifications.".to_owned(),
+        buttons: ["Not Now", "Open System Settings"],
+        careful: true,
+        ..Question::default()
+    };
+    questions::ask(site, question, |answer| {
+        if answer.button == Some(1) {
+            open_settings();
+        }
+    });
+}
+
+fn open_settings() {
+    let id = with(|notifier| notifier.app.config().identifier.clone()).unwrap_or_default();
+    if let Some(url) = NSURL::URLWithString(&NSString::from_str(&format!("{SETTINGS}{id}"))) {
+        links::open(&url);
+    }
+}
+
+/// Answers a message from a page. Who sent it comes from the web engine, never from the message.
+pub fn received(message: &WKScriptMessage) -> Reply {
+    let body = unsafe { message.body() }.downcast::<NSString>().ok();
+    let site = unsafe { message.webView() }.and_then(|view| site::id_of(&view));
+    let said = body.and_then(|body| Message::read(&body));
+    let (Some(site), Some(said)) = (site, said) else {
+        return Reply::Done(false);
+    };
+    let frame = unsafe { message.frameInfo() };
+    if !unsafe { frame.isMainFrame() } {
+        remember(site, &frame);
+    } else if !matches!(said, Message::Close { .. }) {
+        session::keep(|state| state.detected.notifications = true);
+    }
+    let origin = origin(&frame);
+    let permission = if origin.may_notify() {
+        permission()
+    } else {
+        "denied"
+    };
+    let allowed = permission == "granted";
+    match said {
+        Message::Ask {} => Reply::Permission(permission),
+        Message::Seen {} => Reply::Done(allowed),
+        Message::Show {
+            page,
+            id,
+            title,
+            body,
+            tag,
+        } => Reply::Done(allowed && show(site, origin, &frame, (page, id), (&title, &body, &tag))),
+        Message::Close { page, id } => Reply::Done(allowed && close(site, &origin, page, id)),
+    }
+}
+
+fn origin(frame: &WKFrameInfo) -> Origin {
+    let origin = unsafe { frame.securityOrigin() };
+    unsafe {
+        Origin {
+            protocol: origin.protocol().to_string(),
+            host: origin.host().to_string(),
+            port: origin.port(),
+        }
+    }
+}
+
+fn remember(site: u32, frame: &WKFrameInfo) {
+    with(|notifier| {
+        let frames = notifier.frames.entry(site).or_default();
+        frames.retain(|known| !private::is_same_frame(known, frame));
+        if frames.len() >= FRAME_LIMIT {
+            frames.remove(0);
+        }
+        frames.push(frame.retain());
+    });
+}
+
+#[cfg(debug_assertions)]
+pub fn known_frames(site: u32) -> usize {
+    with(|notifier| notifier.frames.get(&site).map_or(0, Vec::len)).unwrap_or_default()
+}
+
+fn show(
+    site: u32,
+    origin: Origin,
+    frame: &WKFrameInfo,
+    (page, id): (u32, u32),
+    (title, body, tag): (&str, &str, &str),
+) -> bool {
+    let Some(home) = site::read(|sites| Some(sites.home.clone())) else {
+        return false;
+    };
+    let host = origin.subtitle(&home);
+    let added = with(|notifier| {
+        let pace = notifier.paces.entry(site).or_default();
+        if !pace.allows(Instant::now()) {
+            return None;
+        }
+        let key = notifier.recent.key(&origin, tag);
+        notifier.recent.add(Shown {
+            key: key.clone(),
+            site,
+            origin,
+            frame: (!unsafe { frame.isMainFrame() }).then(|| frame.retain()),
+            page,
+            id,
+            is_left: false,
+        });
+        Some((notifier.center.clone(), key))
+    });
+    let Some((center, key)) = added.flatten() else {
+        return false;
+    };
+    center.show(&key, title, host.as_deref(), body);
+    true
+}
+
+fn close(site: u32, origin: &Origin, page: u32, id: u32) -> bool {
+    let closed = with(|notifier| {
+        let key = notifier.recent.close(site, origin, page, id)?;
+        Some((notifier.center.clone(), key))
+    });
+    let Some((center, key)) = closed.flatten() else {
+        return false;
+    };
+    center.remove(&key);
+    true
+}
+
+/// The person clicked a notification.
+pub fn clicked(key: &str) {
+    let shown = with(|notifier| notifier.recent.find(key).cloned()).flatten();
+    let view = shown.as_ref().and_then(|shown| site::view(shown.site));
+    let (Some(shown), Some(view)) = (shown, view) else {
+        MainThreadMarker::new()
+            .into_iter()
+            .for_each(window::activate);
+        return window::show();
+    };
+    window::bring_forward(shown.site);
+    if !shown.is_left {
+        input::lend_window(shown.site);
+        pages::tell_click(&view, shown.frame.as_deref(), shown.page, shown.id);
+    }
+}
+
+/// A tab shows another page now.
+pub fn left(site: u32) {
+    with(|notifier| notifier.recent.leave(site));
+    // One that comes back from the history missed what changed meanwhile.
+    if let Some(view) = site::view(site) {
+        pages::tell_permission(&view, None);
+    }
+}
+
+pub fn forget(site: u32) {
+    with(|notifier| {
+        notifier.recent.forget(site);
+        notifier.paces.remove(&site);
+        notifier.frames.remove(&site);
+    });
+}

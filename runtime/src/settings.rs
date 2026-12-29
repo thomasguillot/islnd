@@ -14,7 +14,7 @@ use std::{
 use islnd_core::{AppRecord, Paths, Store};
 use tauri::AppHandle;
 
-use crate::{menu, row::push_row, site, window};
+use crate::{menu, notifier, row::push_row, site, window};
 
 pub fn follow(app: AppHandle, paths: &Paths, record: AppRecord) {
     let store = Store::new(paths);
@@ -53,6 +53,7 @@ fn apply(record: &AppRecord) {
     });
     window::arrange();
     menu::show_new_tab(record.tabs);
+    notifier::switch(record.notifications);
     push_row();
 }
 

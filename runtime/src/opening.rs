@@ -12,6 +12,7 @@ use crate::{
     field,
     geometry::Rect,
     leaving::Stage,
+    pages,
     row::push_row,
     session,
     site::{Site, change, common, native, read, show, view},
@@ -85,19 +86,20 @@ pub fn build(
 ) -> tauri::Result<Retained<WKWebView>> {
     let blank = Url::parse("about:blank").expect("a valid address");
     let (url, empty, configuration) = match source {
-        Source::Address(url) => (url.clone(), false, None),
-        Source::Page(url, configuration) => (blank.clone(), *url != blank, Some(configuration)),
+        Source::Address(url) => {
+            let mtm = MainThreadMarker::new().ok_or(tauri::Error::WebviewNotFound)?;
+            (url.clone(), false, pages::configuration(mtm))
+        }
+        Source::Page(url, configuration) => (blank.clone(), *url != blank, configuration),
     };
-    let mut builder = WebviewBuilder::new(format!("site-{id}"), WebviewUrl::External(url))
+    let builder = WebviewBuilder::new(format!("site-{id}"), WebviewUrl::External(url))
         .user_agent(&safari_user_agent(safari_version().as_deref()))
         // Without a handler, wry grants the camera and microphone to every site.
         .on_permission_request(|_, _| PermissionResponse::Default)
         // Tauri's own handler would keep dropped files from the page.
         .disable_drag_drop_handler()
-        .focused(false);
-    if let Some(configuration) = configuration {
-        builder = builder.with_webview_configuration(configuration);
-    }
+        .focused(false)
+        .with_webview_configuration(configuration);
     let webview = window.add_child(
         common(builder),
         LogicalPosition::new(area.x, area.y),

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Notify</title>
+<iframe id="other" title="Other site" width="200" height="60"></iframe>
+<iframe id="boxed" title="Sandboxed" width="200" height="60" sandbox="allow-scripts" src="/notify-frame"></iframe>
+<script nonce="check">
+const log = [];
+const said = { other: [], boxed: [] };
+let rested = false;
+setInterval(() => { if (!navigator.userActivation.isActive) rested = true; }, 100);
+const notify = (title, options) => {
+  const made = new Notification(title, options);
+  for (const type of ["show", "error", "close"]) made.addEventListener(type, () => log.push(`${title} ${type}`));
+  made.onclick = () => {
+    log.push(`${title} click ${rested} ${navigator.userActivation.isActive}`);
+    window.open("/two");
+    window.open("/two");
+  };
+  return made;
+};
+const other = document.getElementById("other");
+const boxed = document.getElementById("boxed");
+const tell = (frame, message) => frame.contentWindow.postMessage(message, "*");
+addEventListener("message", (event) => {
+  const name = event.source === other.contentWindow ? "other" : "boxed";
+  said[name].push(event.data);
+});
+other.src = `http://localhost:${location.port}/notify-frame`;
+</script>
+</html>

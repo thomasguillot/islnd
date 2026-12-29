@@ -46,6 +46,27 @@ pub fn note() {
     }
 }
 
+/// Changes what is known about the site, and saves it at once if it is new.
+pub fn keep(change: impl FnOnce(&mut SessionState)) {
+    KEEPER.with_borrow_mut(|keeper| {
+        let Some(keeper) = keeper else { return };
+        let mut now = keeper.saved.clone();
+        change(&mut now);
+        if now != keeper.saved {
+            keeper.saved = now;
+            keeper.write();
+        }
+    });
+}
+
+pub fn was_told_refused() -> bool {
+    KEEPER.with_borrow(|keeper| {
+        keeper
+            .as_ref()
+            .is_some_and(|keeper| keeper.saved.told_refused)
+    })
+}
+
 /// Saves before the app quits.
 pub fn finish() {
     save(|now, saved| now != saved);
@@ -104,6 +125,28 @@ mod tests {
             }],
             ..SessionState::default()
         }
+    }
+
+    #[test]
+    fn what_was_found_is_saved_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = || Paths {
+            data: dir.path().into(),
+            apps: dir.path().join("Applications"),
+        };
+        let id = AppId::random();
+        let file = dir.path().join(format!("state/{}.json", id.as_str()));
+        start(paths(), id.clone());
+        keep(|state| state.detected.notifications = true);
+        assert!(SessionState::load(&paths(), &id).detected.notifications);
+        std::fs::remove_file(&file).unwrap();
+        keep(|state| state.detected.notifications = true);
+        assert!(!file.exists());
+        keep(|state| state.told_refused = true);
+        assert!(was_told_refused());
+        let saved = SessionState::load(&paths(), &id);
+        assert!(saved.detected.notifications && saved.told_refused);
+        assert!(saved.last_opened.is_some());
     }
 
     #[test]

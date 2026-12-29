@@ -23,7 +23,7 @@ use tauri::{
 use crate::{
     field,
     geometry::{self, Rect, WINDOW_MIN, layout},
-    lights, questions,
+    lights, notifier, questions,
     row::push_row,
     screens, session,
     site::{self, read},
@@ -222,6 +222,7 @@ pub fn show() {
     }
     window.makeKeyAndOrderFront(None);
     questions::refresh();
+    notifier::follow_up();
 }
 
 pub fn hide() {

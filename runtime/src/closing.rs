@@ -10,7 +10,7 @@ use crate::{
     fullscreen, input,
     later::later,
     leaving::{Goal, HANGS_AFTER, Next, Stage},
-    private,
+    notifier, private,
     questions::{self, Question, Topic},
     quit, session,
     site::{change, change_site, read, read_site, show_active, top_row, view},
@@ -167,6 +167,7 @@ pub fn close(id: u32) {
     questions::forget(id);
     input::forget(id);
     fullscreen::forget(id);
+    notifier::forget(id);
     drop(site.attached);
     let closed = site.webview.close();
     match site.popup {

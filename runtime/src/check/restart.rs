@@ -20,7 +20,7 @@ impl Driver {
         self.until(|| self.main(move |_| site::tab_count().0) == on);
     }
 
-    fn change_record(&self, change: impl FnOnce(&mut AppRecord)) {
+    pub fn change_record(&self, change: impl FnOnce(&mut AppRecord)) {
         let (store, mut record) = stored();
         change(&mut record);
         store.save(&record).unwrap();
@@ -356,7 +356,7 @@ fn paths() -> Paths {
     crate::paths()
 }
 
-fn stored() -> (Store, AppRecord) {
+pub fn stored() -> (Store, AppRecord) {
     let store = Store::new(&paths());
     let id = objc2_foundation::NSBundle::mainBundle()
         .bundleIdentifier()

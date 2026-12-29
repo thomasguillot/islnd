@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Notify from a frame</title>
+<script nonce="check">
+const say = (text) => parent.postMessage(text, "*");
+const raw = (message) => webkit.messageHandlers.islndNotifications.postMessage(message);
+const acts = {
+  read: () => say(Notification.permission),
+  ask: async () => say(await Notification.requestPermission()),
+  show: () => {
+    const made = new Notification("From a frame", { body: "Buy" });
+    for (const type of ["show", "error", "click"]) made.addEventListener(type, () => say(type));
+  },
+  force: async () => say(String(await raw(JSON.stringify({ kind: "show", page: 1, id: 1, title: "Forced", body: "", tag: "" })))),
+  command: () => {
+    const call = { cmd: "home", callback: 1, error: 2, payload: {}, options: {}, __TAURI_INVOKE_KEY__: "guess" };
+    webkit.messageHandlers.ipc.postMessage(JSON.stringify(call));
+    say(`sent, ${typeof window.__TAURI_INTERNALS__}`);
+  },
+};
+addEventListener("message", (event) => acts[event.data]());
+</script>
+</html>

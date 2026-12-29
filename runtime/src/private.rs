@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use objc2::{ClassType, msg_send, rc::Retained, runtime::Sel, sel};
 use objc2_foundation::NSURL;
-use objc2_web_kit::WKWebView;
+use objc2_web_kit::{WKFrameInfo, WKWebView};
 
 thread_local! {
     static ASKS_BEFORE_LEAVING: Cell<bool> = const { Cell::new(false) };
@@ -33,6 +33,14 @@ pub fn committed_url(webview: &WKWebView) -> Option<Option<Retained<NSURL>>> {
     has(sel!(_committedURL)).then(|| unsafe { msg_send![webview, _committedURL] })
 }
 
+/// Two of these can stand for one frame, as each message comes with a new one. Without this they
+/// count as different.
+pub fn is_same_frame(one: &WKFrameInfo, other: &WKFrameInfo) -> bool {
+    let selector = sel!(_isSameFrame:);
+    let can = WKFrameInfo::class().instance_method(selector).is_some();
+    can && unsafe { msg_send![one, _isSameFrame: other] }
+}
+
 /// Ends the program behind a page, as a crash would.
 pub fn end_process(webview: &WKWebView) {
     if has(sel!(_webProcessIdentifier)) {
@@ -51,6 +59,12 @@ pub fn missing() -> Vec<&'static str> {
         ("_tryClose", has(sel!(_tryClose))),
         ("_committedURL", has(sel!(_committedURL))),
         ("_webProcessIdentifier", has(sel!(_webProcessIdentifier))),
+        (
+            "_isSameFrame",
+            WKFrameInfo::class()
+                .instance_method(sel!(_isSameFrame:))
+                .is_some(),
+        ),
         ("the question before leaving", ASKS_BEFORE_LEAVING.get()),
     ]
     .into_iter()

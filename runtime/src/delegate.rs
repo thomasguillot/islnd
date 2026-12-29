@@ -28,7 +28,7 @@ use crate::{
     dialogs::{self, Patience, Turn},
     downloads, failure,
     later::later,
-    links, new_window, permission, private, questions, row,
+    links, new_window, notifier, permission, private, questions, row,
     shell::{LinkAction, can_download, classify},
 };
 
@@ -191,6 +191,7 @@ define_class!(
                 let _: () =
                     unsafe { msg_send![&wry, webView: webview, didCommitNavigation: navigation] };
             }
+            notifier::left(self.ivars().id);
             row::changed(self.ivars().id);
         }
 

@@ -59,6 +59,18 @@ impl Presses {
         );
     }
 
+    fn lend_window(&mut self, site: u32, at: Instant) {
+        let used = [false, true, true];
+        self.0.insert(
+            site,
+            Press {
+                at,
+                tab: None,
+                used,
+            },
+        );
+    }
+
     fn take(&mut self, site: u32, what: Use, now: Instant) -> Option<bool> {
         let press = self.0.get_mut(&site)?;
         let fresh = now.duration_since(press.at) < FRESH;
@@ -88,6 +100,11 @@ pub fn take(site: u32, what: Use) -> Option<bool> {
 /// Lets a window opened by a click start the download the click was for.
 pub fn lend_download(site: u32) {
     PRESSES.with_borrow_mut(|presses| presses.lend_download(site, Instant::now()));
+}
+
+/// Lets a page open one window for a click on its notification.
+pub fn lend_window(site: u32) {
+    PRESSES.with_borrow_mut(|presses| presses.lend_window(site, Instant::now()));
 }
 
 /// Whether the last click asked for its link in a tab.
@@ -266,6 +283,16 @@ mod tests {
         assert!(presses.take(1, Use::Download, now).is_some());
         assert!(presses.take(1, Use::Question, now).is_some());
         assert!(presses.take(1, Use::Download, now).is_none());
+    }
+
+    #[test]
+    fn a_clicked_notification_opens_one_window_and_nothing_else() {
+        let (mut presses, now) = (Presses::default(), Instant::now());
+        presses.lend_window(1, now);
+        assert!(presses.take(1, Use::Question, now).is_none());
+        assert!(presses.take(1, Use::Download, now).is_none());
+        assert_eq!(presses.take(1, Use::Window, now), Some(false));
+        assert!(presses.take(1, Use::Window, now).is_none());
     }
 
     #[test]
