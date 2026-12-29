@@ -18,7 +18,10 @@ pub use icns::{IconPng, IconSet, pack_icns};
 pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, update};
 pub use paths::Paths;
 pub use presets::{Preset, presets};
-pub use record::{AppId, AppRecord, BUNDLE_PREFIX, IconSource, parse_address, parse_name};
+pub use record::{
+    AppId, AppRecord, BUNDLE_PREFIX, IconSource, NAME_BYTE_LIMIT, NAME_LIMIT, parse_address,
+    parse_name,
+};
 pub use remove::{SiteData, SystemTrash, Trash, clear_data, delete};
 pub use session::{Frame, SessionState};
 pub use store::Store;

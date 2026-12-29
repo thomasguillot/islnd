@@ -44,6 +44,9 @@ impl Net for Fake {
     fn resolve(&self, url: &Url) -> Vec<SocketAddr> {
         let host = url.host_str().unwrap();
         self.asked.lock().unwrap().push(host.to_owned());
+        if host == "slow.example" {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+        }
         self.hosts
             .iter()
             .filter(|(name, _)| *name == host)
@@ -143,6 +146,41 @@ fn a_local_address_may_stay_local_until_it_goes_public() {
 }
 
 #[test]
+fn a_manifest_from_outside_cannot_point_back_in() {
+    for manifest in ["http://public.example/m", "/m"] {
+        let server = Server::new(move |path| match path {
+            "/" => Reply::Ok(format!(r#"<link rel="manifest" href="{manifest}">"#).into_bytes()),
+            // The local one sends on to the public one.
+            "/m" => Reply::To("http://public.example/out".to_owned()),
+            "/out" => Reply::Ok(
+                br#"{"icons": [{"src": "http://router.example/secret", "sizes": "512x512"}]}"#
+                    .to_vec(),
+            ),
+            _ => Reply::Status(404),
+        });
+        let net = Fake::new(&server, &[PUBLIC, ROUTER, ("mine.test", "127.0.0.1")]);
+        net.look_up("http://mine.test/");
+        let paths = server.paths();
+        assert!(paths.contains(&"/out".to_owned()), "{paths:?}");
+        assert!(!paths.contains(&"/secret".to_owned()), "{paths:?}");
+    }
+}
+
+#[test]
+fn a_name_that_is_slow_to_look_up_costs_only_its_own_icon() {
+    let server = Server::new(|path| match path {
+        "/" => html(r#"<link rel="apple-touch-icon" href="http://slow.example/icon">"#),
+        "/favicon.ico" => Reply::Ok(b"<svg></svg>".to_vec()),
+        _ => Reply::Status(404),
+    });
+    let net = Fake::new(&server, &[PUBLIC, ("slow.example", PUBLIC.1)]);
+    let started = std::time::Instant::now();
+    let info = net.look_up("http://public.example/");
+    assert!(info.icon.is_some());
+    assert!(started.elapsed() < std::time::Duration::from_millis(1600));
+}
+
+#[test]
 fn local_addresses_are_recognized() {
     let local = [
         "http://localhost:3000/",
@@ -235,4 +273,57 @@ fn a_page_that_is_slow_to_parse_is_given_up_on() {
     });
     assert_eq!(page.name.as_deref(), Some("Early"));
     assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+fn kept(icons: &[crate::page::Candidate]) -> (usize, usize) {
+    let longest = icons.iter().map(|icon| icon.href.len()).max();
+    (icons.len(), longest.unwrap_or(0))
+}
+
+#[test]
+fn a_page_keeps_few_and_short_icon_addresses() {
+    let url: Url = "https://example.com/".parse().unwrap();
+    let parse = |html: &str| crate::page::parse(html, &url, &|| false);
+    let base = format!(r#"<base href="/{}/">"#, "a".repeat(200_000));
+    let links: String = (0..6000)
+        .map(|n| format!(r#"<link rel="icon" href="{n}">"#))
+        .collect();
+    let page = parse(&(base + &links));
+    assert_eq!(kept(&page.icons), (100, 2));
+    // The long base is refused, so these stay at the page's own address.
+    assert_eq!(
+        page.icons[0].url().unwrap().as_str(),
+        "https://example.com/0"
+    );
+
+    let long = "b".repeat(5000);
+    let data = format!("data:image/svg+xml,<svg>{long}</svg>");
+    let page = parse(&format!(
+        r#"<link rel="manifest" href="/{long}"><link rel="icon" href="/{long}">
+        <link rel="icon" href='{data}'>"#
+    ));
+    assert_eq!(page.manifest, None);
+    assert_eq!(kept(&page.icons), (1, data.len()));
+
+    // Each part fits, and the two together do not.
+    let half = "c".repeat(3000);
+    let page = parse(&format!(
+        r#"<base href="/{half}/"><link rel="manifest" href="{half}"><link rel="icon" href="{half}">"#
+    ));
+    assert_eq!(page.manifest, None);
+    assert_eq!(page.icons[0].url(), None);
+}
+
+#[test]
+fn a_manifest_keeps_few_and_short_icon_addresses() {
+    let url: Url = format!("https://example.com/{}/m", "a".repeat(3000))
+        .parse()
+        .unwrap();
+    let long = "b".repeat(5000);
+    let icons: Vec<_> = std::iter::once(format!(r#"{{"src": "{long}"}}"#))
+        .chain((0..6000).map(|n| format!(r#"{{"src": "{n}"}}"#)))
+        .collect();
+    let json = format!(r#"{{"icons": [{}]}}"#, icons.join(","));
+    let icons = crate::page::manifest_icons(json.as_bytes(), &url);
+    assert_eq!(kept(&icons), (100, 2));
 }

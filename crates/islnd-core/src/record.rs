@@ -9,9 +9,10 @@ pub const BUNDLE_PREFIX: &str = "com.thomasguillot.islnd.site.";
 
 const ID_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 const ID_LENGTH: usize = 8;
-const NAME_LIMIT: usize = 64;
+/// In characters.
+pub const NAME_LIMIT: usize = 64;
 // A file name holds 255 bytes, and the app's also needs ".app".
-const NAME_BYTE_LIMIT: usize = 240;
+pub const NAME_BYTE_LIMIT: usize = 240;
 const SCHEMA: u32 = 1;
 const DESIGN_LIMIT: usize = 4096;
 

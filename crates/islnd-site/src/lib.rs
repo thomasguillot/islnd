@@ -28,15 +28,19 @@ use url::Url;
 
 use crate::{
     net::{Net, SystemNet, is_local, is_public},
-    page::{Candidate, Page},
+    page::{Candidate, LARGE, PIXEL_LIMIT, Page},
 };
 
 const TIME_LIMIT: Duration = Duration::from_secs(5);
 const STOP_CHECK: Duration = Duration::from_millis(50);
+// Each thing asked for has its own limit, so that one which hangs doesn't cost the rest.
+const PAGE_TIME: Duration = Duration::from_millis(2500);
+const RESOURCE_TIME: Duration = Duration::from_secs(1);
 // Leaves the rest of the time for the icon.
 const PARSE_LIMIT: Duration = Duration::from_secs(1);
 const REDIRECT_LIMIT: usize = 5;
 const HTML_LIMIT: usize = 1 << 20;
+const MANIFEST_LIMIT: usize = 1 << 20;
 const ICON_LIMIT: usize = 3 << 20;
 // Of those the page lists, how many are tried before the favicon.
 const ICON_TRIES: usize = 7;
@@ -52,7 +56,8 @@ pub struct SiteIcon {
     /// As the site sent them. Nothing here has checked that they decode.
     pub bytes: Vec<u8>,
     pub kind: ImageKind,
-    /// The shorter side, where the bytes say.
+    /// The shorter side that the file's header gives. Like the sizes a page lists, it is a
+    /// claim: nothing here has decoded the image.
     pub pixels: Option<u32>,
 }
 
@@ -70,7 +75,7 @@ pub fn look_up(url: &Url, user_agent: &str, stop: &AtomicBool) -> SiteInfo {
     look_up_with(url, user_agent, stop, SystemNet)
 }
 
-fn look_up_with(url: &Url, user_agent: &str, stop: &AtomicBool, net: impl Net) -> SiteInfo {
+fn look_up_with(url: &Url, user_agent: &str, stop: &AtomicBool, net: impl Net + Sync) -> SiteInfo {
     let found = Arc::new(Mutex::new(SiteInfo {
         name: page::host_name(url),
         icon: None,
@@ -79,14 +84,13 @@ fn look_up_with(url: &Url, user_agent: &str, stop: &AtomicBool, net: impl Net) -
         return locked(&found).clone();
     }
 
-    let pinned = Pinned::default();
-    let agent = agent(user_agent, pinned.clone());
+    let agents: Arc<Mutex<Vec<Agent>>> = Arc::default();
     let cancelled = Arc::new(AtomicBool::new(false));
     let deadline = Instant::now() + TIME_LIMIT;
     let search = Search {
-        net,
-        agent: agent.clone(),
-        pinned,
+        net: Arc::new(net),
+        user_agent: user_agent.to_owned(),
+        agents: agents.clone(),
         asked_local: is_local(url),
         deadline,
         cancelled: cancelled.clone(),
@@ -107,7 +111,9 @@ fn look_up_with(url: &Url, user_agent: &str, stop: &AtomicBool, net: impl Net) -
         }
     }
     cancelled.store(true, Ordering::Relaxed);
-    agent.shutdown();
+    for agent in locked(&agents).drain(..) {
+        agent.shutdown();
+    }
     locked(&found).clone()
 }
 
@@ -116,8 +122,8 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 // Hands out the addresses that were checked, so a name is never looked up a second time.
-#[derive(Debug, Clone, Default)]
-struct Pinned(Arc<Mutex<Vec<SocketAddr>>>);
+#[derive(Debug)]
+struct Pinned(Vec<SocketAddr>);
 
 impl Resolver for Pinned {
     fn resolve(
@@ -127,7 +133,7 @@ impl Resolver for Pinned {
         _: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let mut addresses = self.empty();
-        for &address in locked(&self.0).iter().take(16) {
+        for &address in self.0.iter().take(16) {
             addresses.push(address);
         }
         if addresses.is_empty() {
@@ -160,93 +166,146 @@ enum TooLong {
 }
 
 struct Search<N> {
-    net: N,
-    agent: Agent,
-    pinned: Pinned,
+    net: Arc<N>,
+    user_agent: String,
+    // Every agent in use, so that they can all be shut down.
+    agents: Arc<Mutex<Vec<Agent>>>,
     asked_local: bool,
     deadline: Instant,
     cancelled: Arc<AtomicBool>,
     found: Arc<Mutex<SiteInfo>>,
 }
 
-impl<N: Net> Search<N> {
+struct Fetched {
+    url: Url,
+    bytes: Vec<u8>,
+    content_type: Option<String>,
+}
+
+// An icon, and whether asking for it may still reach into this network.
+type Listed = (Candidate, bool);
+
+#[derive(Default)]
+struct Picked {
+    score: (u8, u32),
+    tried: Vec<Url>,
+}
+
+impl<N: Net + Sync> Search<N> {
     fn run(&self, url: &Url) {
         let mut private_ok = self.asked_local;
-        let fetched = self.fetch(url, &mut private_ok, HTML_LIMIT, TooLong::Cut);
+        let fetched = self.fetch(url, &mut private_ok, HTML_LIMIT, TooLong::Cut, PAGE_TIME);
         let (address, page) = match fetched {
-            Some((address, html)) => {
+            Some(fetched) => {
                 let until = Instant::now() + PARSE_LIMIT;
                 let give_up = || self.cancelled.load(Ordering::Relaxed) || Instant::now() > until;
-                let page = page::parse(&String::from_utf8_lossy(&html), &address, &give_up);
-                (address, page)
+                let html = page::decode(&fetched.bytes, fetched.content_type.as_deref());
+                let page = page::parse(&html, &fetched.url, &give_up);
+                (fetched.url, page)
             }
             None => {
                 private_ok = self.asked_local;
                 (url.clone(), Page::default())
             }
         };
-        let Page {
-            name,
-            manifest,
-            mut icons,
-        } = page;
-        if let Some(name) = name {
+        if let Some(name) = page.name {
             locked(&self.found).name = Some(name);
         }
+        let mut icons: Vec<Listed> = page
+            .icons
+            .into_iter()
+            .map(|icon| (icon, private_ok))
+            .collect();
+        icons.sort_by_key(|(icon, _)| icon.rank());
 
-        if let Some(manifest) = manifest
-            && let Some((address, json)) = self.fetch(
-                &manifest,
-                &mut private_ok.clone(),
-                HTML_LIMIT,
-                TooLong::Refuse,
-            )
-        {
-            icons.extend(page::manifest_icons(&json, &address));
+        let mut picked = Picked::default();
+        if let Some(manifest) = page.manifest {
+            thread::scope(|scope| {
+                let listed = thread::Builder::new()
+                    .spawn_scoped(scope, || self.manifest_icons(&manifest, private_ok));
+                if let Some(first) = icons.first() {
+                    self.try_icon(first, &mut picked);
+                }
+                if let Ok(Ok(listed)) = listed.map(|thread| thread.join()) {
+                    icons.extend(listed);
+                }
+            });
+            icons.sort_by_key(|(icon, _)| icon.rank());
         }
-        self.find_icon(icons, &address, private_ok);
+
+        for icon in &icons {
+            // Once one is good enough, only a larger claim is worth asking for.
+            let claim = icon.0.claim();
+            if picked.score.0 < 2 || (claim >= LARGE && claim > picked.score.1) {
+                self.try_icon(icon, &mut picked);
+            }
+        }
+        if picked.score.0 < 2
+            && let Ok(favicon) = address.join("/favicon.ico")
+            && !picked.tried.contains(&favicon)
+        {
+            self.consider(&favicon, private_ok, &mut picked);
+        }
     }
 
-    fn find_icon(&self, mut icons: Vec<Candidate>, address: &Url, private_ok: bool) {
-        icons.sort_by_key(Candidate::rank);
-        let mut urls: Vec<Url> = Vec::new();
-        for icon in icons {
-            if urls.len() < ICON_TRIES && !urls.contains(&icon.url) {
-                urls.push(icon.url);
-            }
-        }
-        if let Ok(favicon) = address.join("/favicon.ico")
-            && !urls.contains(&favicon)
-        {
-            urls.push(favicon);
-        }
+    fn manifest_icons(&self, address: &Url, mut private_ok: bool) -> Vec<Listed> {
+        let fetched = self.fetch(
+            address,
+            &mut private_ok,
+            MANIFEST_LIMIT,
+            TooLong::Refuse,
+            RESOURCE_TIME,
+        );
+        let Some(fetched) = fetched else {
+            return Vec::new();
+        };
+        // A manifest that led outside lists nothing inside.
+        page::manifest_icons(&fetched.bytes, &fetched.url)
+            .into_iter()
+            .map(|icon| (icon, private_ok))
+            .collect()
+    }
 
-        let mut best = (0, 0);
-        for url in urls {
-            if self.cancelled.load(Ordering::Relaxed) {
-                return;
-            }
-            let bytes = if url.scheme() == "data" {
-                image::from_data_url(&url, ICON_LIMIT)
-            } else {
-                self.fetch(&url, &mut private_ok.clone(), ICON_LIMIT, TooLong::Refuse)
-                    .map(|(_, bytes)| bytes)
-            };
-            let Some(icon) = bytes.and_then(image::read) else {
-                continue;
-            };
-            let score = match (icon.kind, icon.pixels) {
-                (_, Some(pixels)) if pixels >= 180 => (3, pixels),
-                (ImageKind::Svg, _) => (2, 0),
-                (_, pixels) => (1, pixels.unwrap_or(0)),
-            };
-            if score > best {
-                best = score;
-                locked(&self.found).icon = Some(icon);
-            }
-            if best.0 >= 2 {
-                return;
-            }
+    fn try_icon(&self, (icon, private_ok): &Listed, picked: &mut Picked) {
+        if picked.tried.len() >= ICON_TRIES {
+            return;
+        }
+        if let Some(url) = icon.url()
+            && !picked.tried.contains(&url)
+        {
+            self.consider(&url, *private_ok, picked);
+        }
+    }
+
+    fn consider(&self, url: &Url, mut private_ok: bool, picked: &mut Picked) {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return;
+        }
+        picked.tried.push(url.clone());
+        let bytes = if url.scheme() == "data" {
+            image::from_data_url(url, ICON_LIMIT)
+        } else {
+            self.fetch(
+                url,
+                &mut private_ok,
+                ICON_LIMIT,
+                TooLong::Refuse,
+                RESOURCE_TIME,
+            )
+            .map(|fetched| fetched.bytes)
+        };
+        let Some(icon) = bytes.and_then(image::read) else {
+            return;
+        };
+        let pixels = icon.pixels.filter(|&pixels| pixels <= PIXEL_LIMIT);
+        let score = match (icon.kind, pixels) {
+            (_, Some(pixels)) if pixels >= LARGE => (3, pixels),
+            (ImageKind::Svg, _) => (2, 0),
+            (_, pixels) => (1, pixels.unwrap_or(0)),
+        };
+        if score > picked.score {
+            picked.score = score;
+            locked(&self.found).icon = Some(icon);
         }
     }
 
@@ -258,26 +317,28 @@ impl<N: Net> Search<N> {
         private_ok: &mut bool,
         limit: usize,
         too_long: TooLong,
-    ) -> Option<(Url, Vec<u8>)> {
+        time: Duration,
+    ) -> Option<Fetched> {
+        let until = self.deadline.min(Instant::now() + time);
         let mut url = url.clone();
         for _ in 0..=REDIRECT_LIMIT {
             url.set_fragment(None);
             if self.cancelled.load(Ordering::Relaxed) || !self.may_ask(&url) {
                 return None;
             }
-            let mut addresses = self.net.resolve(&url);
+            let mut addresses = self.resolve(&url, until);
             addresses.retain(|address| *private_ok || is_public(address.ip()));
             if addresses.iter().any(|address| is_public(address.ip())) {
                 *private_ok = false;
             }
-            *locked(&self.pinned.0) = addresses
+            let pinned = addresses
                 .into_iter()
                 .map(|address| self.net.route(address))
                 .collect();
 
-            let left = self.deadline.checked_duration_since(Instant::now())?;
+            let left = until.checked_duration_since(Instant::now())?;
             let response = self
-                .agent
+                .agent(Pinned(pinned))?
                 .get(url.as_str())
                 .config()
                 .timeout_global(Some(left))
@@ -294,20 +355,51 @@ impl<N: Net> Search<N> {
                 return None;
             }
 
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
             let mut bytes = Vec::new();
             let read = response
                 .into_body()
                 .into_reader()
                 .take(limit as u64 + 1)
                 .read_to_end(&mut bytes);
+            // A page that is cut is kept as far as it came, whether by size or by time.
             if too_long == TooLong::Cut {
                 bytes.truncate(limit);
             } else if read.is_err() || bytes.len() > limit {
                 return None;
             }
-            return Some((url, bytes));
+            return Some(Fetched {
+                url,
+                bytes,
+                content_type,
+            });
         }
         None
+    }
+
+    // The system's lookup takes as long as it likes, so it is left behind when time is up.
+    fn resolve(&self, url: &Url, until: Instant) -> Vec<SocketAddr> {
+        let (send, receive) = mpsc::channel();
+        let (net, url) = (self.net.clone(), url.clone());
+        let _ = thread::Builder::new().spawn(move || send.send(net.resolve(&url)));
+        receive
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+            .unwrap_or_default()
+    }
+
+    // None once the search is over.
+    fn agent(&self, pinned: Pinned) -> Option<Agent> {
+        let mut agents = locked(&self.agents);
+        if self.cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        let agent = agent(&self.user_agent, pinned);
+        agents.push(agent.clone());
+        Some(agent)
     }
 
     fn may_ask(&self, url: &Url) -> bool {

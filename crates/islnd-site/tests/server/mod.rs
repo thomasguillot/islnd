@@ -17,7 +17,11 @@ pub struct Request {
 pub enum Reply {
     Ok(Vec<u8>),
     To(String),
+    /// With this Content-Type.
+    Typed(&'static str, Vec<u8>),
     Status(u16),
+    /// Headers and the start of a body that then stops coming.
+    Stall(Vec<u8>),
     /// Headers and then filler with no end.
     Endless(Vec<u8>),
     /// Says nothing until the other side hangs up.
@@ -119,6 +123,21 @@ fn serve(
         Reply::Status(status) => {
             let head = format!("{}Content-Length: 0\r\n\r\n", top(&format!("{status} No")));
             let _ = stream.write_all(head.as_bytes());
+        }
+        Reply::Typed(kind, body) => {
+            let head = format!(
+                "{}Content-Type: {kind}\r\nContent-Length: {}\r\n\r\n",
+                top("200 OK"),
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        }
+        Reply::Stall(start) => {
+            let _ = stream.write_all(format!("{}\r\n", top("200 OK")).as_bytes());
+            let _ = stream.write_all(&start);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+            let _ = stream.read(&mut byte);
         }
         Reply::Endless(start) => {
             let _ = stream.write_all(format!("{}\r\n", top("200 OK")).as_bytes());

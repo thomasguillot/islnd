@@ -112,7 +112,13 @@ fn the_largest_declared_icon_wins() {
     let icon = icon.unwrap();
     assert_eq!((icon.kind, icon.pixels), (ImageKind::Png, Some(512)));
     assert_eq!(icon.bytes, png(512));
-    assert_eq!(paths, ["/", "/app/site.webmanifest", "/app/big.png"]);
+    // The manifest and the best icon of the page are asked for together.
+    let mut paths = paths;
+    paths.sort();
+    assert_eq!(
+        paths,
+        ["/", "/app/big.png", "/app/site.webmanifest", "/middle.png"]
+    );
 }
 
 #[test]
@@ -307,7 +313,12 @@ fn only_the_user_agent_says_anything_about_us_and_no_cookie_is_returned() {
 #[test]
 fn a_look_up_takes_5_seconds_at_most_and_keeps_what_it_found() {
     let server = Server::new(|path| match path {
-        "/" => html(r#"<title>Slow</title><link rel="icon" href="/never.png">"#),
+        "/" => {
+            let links: String = (0..7)
+                .map(|n| format!(r#"<link rel="icon" href="/{n}.png">"#))
+                .collect();
+            Reply::Stall(format!("<title>Slow</title>{links}").into_bytes())
+        }
         _ => Reply::Silent,
     });
     let started = Instant::now();
@@ -368,4 +379,120 @@ fn a_page_that_is_slow_to_parse_still_leaves_time_for_its_icon() {
     assert_eq!(info.name.as_deref(), Some("Deep"));
     assert_eq!(icon_side(&info), Some(200));
     assert!(started.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+fn a_manifest_that_hangs_costs_no_icon() {
+    let server = Server::new(|path| match path {
+        "/" => html(
+            r#"<link rel="manifest" href="/never.json">
+            <link rel="apple-touch-icon" href="/touch.png">"#,
+        ),
+        "/touch.png" => Reply::Ok(png(180)),
+        _ => Reply::Silent,
+    });
+    let started = Instant::now();
+    assert_eq!(icon_side(&find(&server)), Some(180));
+    let took = started.elapsed();
+    assert!(took < Duration::from_millis(1600), "{took:?}");
+}
+
+#[test]
+fn a_dead_first_icon_leaves_time_for_the_favicon() {
+    let server = Server::new(|path| match path {
+        "/" => html(r#"<link rel="apple-touch-icon" href="/never.png">"#),
+        "/favicon.ico" => Reply::Ok(png(48)),
+        _ => Reply::Silent,
+    });
+    let started = Instant::now();
+    assert_eq!(icon_side(&find(&server)), Some(48));
+    let took = started.elapsed();
+    assert!(took < Duration::from_millis(1600), "{took:?}");
+}
+
+#[test]
+fn a_page_whose_body_never_ends_is_read_as_far_as_it_came() {
+    let server = Server::new(|path| match path {
+        "/" => {
+            Reply::Stall(br#"<title>Partial</title><link rel="icon" href="/icon.png"><p>"#.to_vec())
+        }
+        "/icon.png" => Reply::Ok(png(200)),
+        _ => Reply::Status(404),
+    });
+    let started = Instant::now();
+    let info = find(&server);
+    assert_eq!(info.name.as_deref(), Some("Partial"));
+    assert_eq!(icon_side(&info), Some(200));
+    let took = started.elapsed();
+    assert!(took < Duration::from_millis(3500), "{took:?}");
+}
+
+fn name_of(kind: &'static str, page: &'static [u8]) -> Option<String> {
+    let server = Server::new(move |path| match path {
+        "/" => Reply::Typed(kind, page.to_vec()),
+        _ => Reply::Status(404),
+    });
+    find(&server).name
+}
+
+#[test]
+fn the_page_is_read_in_the_charset_it_names() {
+    let cafe = Some("Caf\u{e9}".to_owned());
+    let latin = b"<title>Caf\xE9</title>";
+    assert_eq!(name_of("text/html; charset=windows-1252", latin), cafe);
+    assert_eq!(name_of("text/html; Charset=\"ISO-8859-1\"", latin), cafe);
+    let meta = b"<meta charset='windows-1252'><title>Caf\xE9</title>";
+    assert_eq!(name_of("text/html", meta), cafe);
+    let old = b"<META HTTP-EQUIV=Content-Type CONTENT=\"text/html; charset=Shift_JIS\">\
+        <title>\x93\xfa\x96\x7b</title>";
+    assert_eq!(
+        name_of("text/html", old).as_deref(),
+        Some("\u{65e5}\u{672c}")
+    );
+    // The header counts for more than the page.
+    let both = b"<meta charset=windows-1252><title>Caf\xC3\xA9</title>";
+    assert_eq!(name_of("text/html; charset=utf-8", both), cafe);
+}
+
+#[test]
+fn a_name_that_was_not_read_right_is_not_used() {
+    let broken = b"<meta property='og:site_name' content='Caf\xE9'><title>Mail</title>";
+    assert_eq!(name_of("text/html", broken).as_deref(), Some("Mail"));
+    let all = b"<title>Caf\xE9</title>";
+    assert_eq!(name_of("text/html", all).as_deref(), Some("127.0.0.1"));
+}
+
+#[test]
+fn an_icon_address_over_4_kb_is_not_asked_for() {
+    let server = Server::new(|path| match path {
+        "/" => {
+            let long = "a".repeat(5000);
+            Reply::Ok(
+                format!(r#"<link rel="manifest" href="/{long}"><link rel="icon" href="/{long}">"#)
+                    .into_bytes(),
+            )
+        }
+        _ => Reply::Status(404),
+    });
+    find(&server);
+    assert_eq!(server.paths(), ["/", "/favicon.ico"]);
+}
+
+#[test]
+fn a_claim_of_a_huge_icon_is_not_believed() {
+    let head = r#"<link rel="icon" sizes="99999x99999" href="/claims.png">
+        <link rel="icon" sizes="512x512" href="/real.png">"#;
+    let (icon, paths) = icon_from(head, |path| {
+        Some(png(if path == "/real.png" { 512 } else { 100_000 }))
+    });
+    assert_eq!(icon.unwrap().pixels, Some(512));
+    assert_eq!(paths, ["/", "/real.png"]);
+
+    let head = r#"<link rel="icon" href="/huge.png"><link rel="icon" sizes="64x64" href="/a.png">"#;
+    let (icon, _) = icon_from(head, |path| match path {
+        "/huge.png" => Some(png(100_000)),
+        "/a.png" => Some(png(64)),
+        _ => None,
+    });
+    assert_eq!(icon.unwrap().pixels, Some(64));
 }
