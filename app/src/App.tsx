@@ -10,6 +10,7 @@ import { Waiting } from "./grid/Waiting";
 import { useFocusReturn } from "./hooks/useFocusReturn";
 import { useLibrary } from "./hooks/useLibrary";
 import { useOpening } from "./hooks/useOpening";
+import { useRedraw } from "./hooks/useRedraw";
 import { canRepair, hasSettings, problemOf } from "./problems";
 import { AppSheet } from "./sheets/AppSheet";
 import { DeleteSheet } from "./sheets/DeleteSheet";
@@ -31,6 +32,7 @@ export function App() {
   const { t } = useTranslation();
   const { library, failure, refresh, remove } = useLibrary();
   const { openings, open, forget } = useOpening(library?.apps, refresh);
+  useRedraw(library, refresh);
   const [cover, setCover] = useState<Cover | null>(null);
   const rememberFocus = useFocusReturn(cover !== null);
   const close = useCallback(() => setCover(null), []);

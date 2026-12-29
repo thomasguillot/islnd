@@ -6,6 +6,7 @@ import { App } from "../App";
 import * as bindings from "../bindings";
 import type { App as SiteApp } from "../bindings";
 import { setUpI18n } from "../i18n";
+import { anApp } from "./apps";
 
 export const backend = vi.mocked(bindings);
 
@@ -24,6 +25,24 @@ export function resetBackend(...apps: SiteApp[]) {
     return () => undefined;
   });
   for (const command of ["openApp", "quitApp"] as const) backend[command].mockResolvedValue(null);
+  backend.clearAppData.mockResolvedValue(null);
+  backend.cancelLookUp.mockResolvedValue(null);
+  backend.lookUpSite.mockResolvedValue({ url: "", name: null, icon: null });
+  backend.appDetails.mockImplementation(async (id) => ({
+    app: library.apps.find((app) => app.id === id)!,
+    dataSize: 0,
+    preset: null,
+    iconDesign: null,
+  }));
+  backend.makeApp.mockImplementation(async ({ name }) => {
+    const app = anApp(name);
+    library.apps = [...library.apps, app];
+    return app;
+  });
+  backend.changeApp.mockImplementation(async (id, { name }) => {
+    library.apps = library.apps.map((app) => (app.id === id ? { ...app, name } : app));
+    return library.apps.find((app) => app.id === id)!;
+  });
   backend.repairApp.mockImplementation(async (id) => {
     library.apps = library.apps.map((app) => (app.id === id ? { ...app, status: "ok" } : app));
     return library.apps.find((app) => app.id === id)!;

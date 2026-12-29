@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anApp } from "../test/apps";
+import { hang } from "../test/hang";
 import { backend, library, renderPage, resetBackend } from "../test/page";
 
 beforeEach(() => resetBackend(anApp("Gmail"), anApp("Work Docs")));
@@ -31,7 +32,7 @@ describe("opening an app", () => {
   });
 
   test("ignores a second click while it opens", async () => {
-    backend.openApp.mockReturnValue(new Promise(() => undefined));
+    backend.openApp.mockReturnValue(hang());
     const { user } = renderPage(vi.advanceTimersByTime);
     await user.dblClick(await icon("Gmail"));
     expect(backend.openApp).toHaveBeenCalledOnce();
@@ -92,7 +93,7 @@ describe("opening an app", () => {
   });
 
   test("Escape doesn't hide that an app is still opening", async () => {
-    backend.openApp.mockReturnValue(new Promise(() => undefined));
+    backend.openApp.mockReturnValue(hang());
     const { user } = renderPage(vi.advanceTimersByTime);
     const gmail = await icon("Gmail");
     await user.click(gmail);

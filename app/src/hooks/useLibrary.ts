@@ -4,18 +4,20 @@ import { listApps, onAppsRefreshed, type Failure, type Library } from "../bindin
 export function useLibrary() {
   const [library, setLibrary] = useState<Library | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const latest = useRef(0);
+  const newest = useRef<Promise<void> | null>(null);
 
-  const refresh = useCallback(async () => {
-    const request = ++latest.current;
-    try {
-      const found = await listApps();
-      if (request !== latest.current) return;
+  /** Ends when what is shown is up to date, also when a newer request took over. */
+  const refresh = useCallback((): Promise<void> => {
+    const run = async (): Promise<void> => {
+      const found = await listApps().catch((error: Failure) => ({ error }));
+      if (newest.current !== request) return newest.current ?? undefined;
+      if ("error" in found) return setFailure(found.error);
       setLibrary(found);
       setFailure(null);
-    } catch (error) {
-      if (request === latest.current) setFailure(error as Failure);
-    }
+    };
+    const request: Promise<void> = run();
+    newest.current = request;
+    return request;
   }, []);
 
   const remove = useCallback((id: string) => {

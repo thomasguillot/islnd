@@ -39,7 +39,8 @@ const finished: Record<string, string> = {
 /** Presets with a drawing of their own. The rest are their symbol on a tile. */
 export const isFinished = ({ slug }: Preset) => slug in finished;
 
-export const presetIcon = ({ symbol, color }: Preset): IconSpec => ({ kind: "symbol", path: paths[symbol], color });
+export const presetIcon = ({ symbol, color }: Preset) =>
+  ({ kind: "symbol", path: paths[symbol], color }) satisfies IconSpec;
 
 /** The address of a picture with its own glass edge, to show in islnd's window. */
 export function presetPicture(preset: Preset): string {

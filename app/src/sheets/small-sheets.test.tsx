@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { anApp } from "../test/apps";
+import { hang } from "../test/hang";
 import { backend, library, renderPage, resetBackend } from "../test/page";
 
 beforeEach(() => resetBackend(anApp("Gmail"), anApp("Work Docs")));
@@ -126,7 +127,7 @@ describe("deleting an app", () => {
   });
 
   test("can't be closed or repeated while it works", async () => {
-    backend.deleteApp.mockReturnValue(new Promise(() => undefined));
+    backend.deleteApp.mockReturnValue(hang());
     const { user, sheet } = await ask("Gmail");
     await user.dblClick(sheet.getByRole("button", { name: "Delete" }));
     fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
@@ -138,7 +139,7 @@ describe("deleting an app", () => {
 
   test("says what it is doing after a second", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    backend.deleteApp.mockReturnValue(new Promise(() => undefined));
+    backend.deleteApp.mockReturnValue(hang());
     const { user, sheet } = await ask("Gmail");
     await user.click(sheet.getByRole("button", { name: "Delete" }));
     expect(sheet.queryByText("Deleting…")).toBeNull();

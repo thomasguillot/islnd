@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anApp } from "./test/apps";
+import { hang } from "./test/hang";
 import { appsRefreshed, backend, library, renderPage, resetBackend } from "./test/page";
 
 beforeEach(() => resetBackend(anApp("Gmail"), anApp("Work Docs")));
@@ -27,7 +28,7 @@ describe("the grid", () => {
   });
 
   test("shows nothing until the apps are known", async () => {
-    backend.listApps.mockReturnValue(new Promise(() => undefined));
+    backend.listApps.mockReturnValue(hang());
     renderPage();
     await act(async () => undefined);
     expect(screen.queryByRole("list")).toBeNull();
@@ -63,7 +64,7 @@ describe("waiting for the apps", () => {
   const wait = (by: number) => act(() => vi.advanceTimersByTimeAsync(by));
 
   test("says so after a second", async () => {
-    backend.listApps.mockReturnValue(new Promise(() => undefined));
+    backend.listApps.mockReturnValue(hang());
     renderPage(vi.advanceTimersByTime);
     await wait(500);
     expect(screen.queryByText("Looking for your apps…")).toBeNull();

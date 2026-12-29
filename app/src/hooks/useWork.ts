@@ -1,9 +1,10 @@
 import { useRef, useState, type MouseEvent } from "react";
 import { quitApp, type Failure } from "../bindings";
+import { inTurn } from "../turns";
 import { useSlow } from "./useSlow";
 import { useSteadyPress } from "./useSteadyPress";
 
-type Work = {
+type Options = {
   id: string;
   /** Whether the app is open as far as the page knows. It may turn out to be when the change is refused. */
   isOpen: boolean;
@@ -11,7 +12,7 @@ type Work = {
 };
 
 /** Runs one change to an app at a time, and quits the app first when it is open. */
-export function useWork({ id, isOpen, change }: Work) {
+export function useWork({ id, isOpen, change }: Options) {
   const [isBusy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const running = useRef(false);
@@ -25,7 +26,7 @@ export function useWork({ id, isOpen, change }: Work) {
     setBusy(true);
     try {
       if (mustQuit) await quitApp(id);
-      await change();
+      await inTurn(id, change);
     } catch (error) {
       setFailure(error as Failure);
     } finally {
@@ -40,5 +41,8 @@ export function useWork({ id, isOpen, change }: Work) {
     isSlow,
     mustQuit,
     failure: isBusy ? null : failure,
+    forgetFailure: () => setFailure(null),
   };
 }
+
+export type Work = ReturnType<typeof useWork>;
