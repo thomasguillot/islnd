@@ -13,6 +13,7 @@ pub struct Draft {
     pub tabs: bool,
     pub notifications: bool,
     pub unread_count: bool,
+    pub blocking: bool,
     #[serde(default)]
     pub icon_design: Option<Value>,
 }
@@ -57,6 +58,13 @@ pub enum Status {
     Unknown,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Detected {
+    pub notifications: bool,
+    pub unread_count: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct App {
@@ -71,6 +79,12 @@ pub struct App {
     pub tabs: bool,
     pub notifications: bool,
     pub unread_count: bool,
+    /// Off when turned off from the app itself.
+    pub blocking: bool,
+    /// What the app's site was seen or is known to do.
+    pub detected: Detected,
+    /// macOS blocks this app's notifications.
+    pub notifications_refused: bool,
     pub icon: Option<String>,
     pub waiting_for_update: bool,
 }
@@ -144,6 +158,12 @@ mod tests {
             tabs: true,
             notifications: true,
             unread_count: true,
+            blocking: true,
+            detected: Detected {
+                notifications: true,
+                unread_count: true,
+            },
+            notifications_refused: true,
             icon: Some("data:image/png;base64,AA==".into()),
             waiting_for_update: true,
         }

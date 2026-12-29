@@ -103,9 +103,16 @@
     "toolbarHint": "Back, forward, reload and home",
     "tabs": "Tabs",
     "tabsHint": "Several pages in one window",
+    "blocking": "Block ads and trackers",
+    "blockingHint": "Updated every week from easylist.to",
     "notifications": "Notifications",
+    "notificationsHint": "Only while the app is open",
+    "notificationsRefused": "macOS is blocking these.",
+    "openSettings": "Open System Settings…",
+    "openSettingsName": "Open System Settings for notifications",
     "unreadCount": "Unread count",
-    "comingSoon": "Coming soon"
+    "unreadCountHint": "On the icon in the Dock",
+    "notDetected": "Not detected yet. Use the app for a bit first."
   },
   "facts": {
     "lastOpened": "Last opened",

@@ -112,6 +112,12 @@ await check("Return held on Save", "scene=4", "Options for Mail", async ({ page,
   await button("Save").focus();
   await hold(page);
 });
+await check("System Settings opened", "scene=refused", "Open System Settings for notifications", async ({ page, settings, press }) => {
+  await settings("Gmail");
+  await page.getByRole("switch", { name: "Notifications" }).focus();
+  await press("Tab");
+  await press("Enter");
+});
 await check("icon picked", "scene=4", "Change icon", async ({ button, settings, press }) => {
   await settings("Gmail");
   await button("Change icon").click();

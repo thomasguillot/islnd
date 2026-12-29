@@ -27,6 +27,7 @@ export function resetBackend(...apps: SiteApp[]) {
   });
   for (const command of ["openApp", "quitApp"] as const) backend[command].mockResolvedValue(null);
   backend.clearAppData.mockResolvedValue(null);
+  backend.openNotificationSettings.mockResolvedValue(null);
   backend.cancelLookUp.mockResolvedValue(null);
   backend.lookUpSite.mockResolvedValue({ url: "", name: null, icon: null });
   backend.readPicture.mockResolvedValue(aPicture);

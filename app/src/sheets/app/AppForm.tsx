@@ -9,6 +9,7 @@ import type { Work } from "../../hooks/useWork";
 import { AppFacts } from "./AppFacts";
 import { AppIcon } from "./AppIcon";
 import { placeOf } from "./failures";
+import { OpenSettings } from "./OpenSettings";
 
 const longestName = 64;
 
@@ -32,6 +33,8 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
   const { isBusy, failure } = work;
   const place = failure && placeOf(failure);
   const at = (wanted: ReturnType<typeof placeOf>) => (place === wanted ? failure : null);
+  const isRefused = app !== null && app.notificationsRefused && draft.notifications;
+  const unseen = t("switches.notDetected");
 
   useLayoutEffect(() => {
     form.current!.querySelector<HTMLElement>("[data-autofocus]")!.focus();
@@ -106,8 +109,34 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
               isBusy={isBusy}
               onChange={(tabs) => edit({ tabs })}
             />
-            <Switch label={t("switches.notifications")} hint={t("switches.comingSoon")} isOn={false} isDisabled />
-            <Switch label={t("switches.unreadCount")} hint={t("switches.comingSoon")} isOn={false} isDisabled />
+            <Switch
+              label={t("switches.blocking")}
+              hint={t("switches.blockingHint")}
+              isOn={draft.blocking}
+              isBusy={isBusy}
+              onChange={(blocking) => edit({ blocking })}
+            />
+            <Switch
+              label={t("switches.notifications")}
+              hint={
+                !draft.works("notifications")
+                  ? unseen
+                  : t(isRefused ? "switches.notificationsRefused" : "switches.notificationsHint")
+              }
+              isOn={draft.notifications}
+              isDisabled={!draft.works("notifications")}
+              isBusy={isBusy}
+              onChange={(notifications) => edit({ notifications })}
+              action={isRefused && <OpenSettings id={app.id} isBusy={isBusy} />}
+            />
+            <Switch
+              label={t("switches.unreadCount")}
+              hint={draft.works("unreadCount") ? t("switches.unreadCountHint") : unseen}
+              isOn={draft.unreadCount}
+              isDisabled={!draft.works("unreadCount")}
+              isBusy={isBusy}
+              onChange={(unreadCount) => edit({ unreadCount })}
+            />
           </div>
           {app && <AppFacts app={app} about={draft.about} isBusy={isBusy} onClear={onClear} />}
         </div>

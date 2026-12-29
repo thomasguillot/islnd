@@ -163,3 +163,104 @@ describe("Delete app", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Work Docs" }));
   });
 });
+
+const toggle = (name: string) => sheet().getByRole<HTMLInputElement>("switch", { name });
+const described = (name: string) =>
+  document.getElementById(toggle(name).getAttribute("aria-describedby")!)!.textContent;
+const state = (name: string) => [toggle(name).disabled, toggle(name).checked];
+const save = async (user: Awaited<ReturnType<typeof start>>["user"]) => {
+  await user.click(button("Save"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  return backend.changeApp.mock.calls[0]![1];
+};
+
+const unseen = "Not detected yet. Use the app for a bit first.";
+const plain = "https://example.com/";
+
+describe("blocking, notifications and the unread count", () => {
+  test("come after Tabs, each saying what it does", async () => {
+    await start();
+    const names = sheet()
+      .getAllByRole("switch")
+      .map((one) => (one as HTMLInputElement).labels![0]!.textContent);
+    expect(names).toEqual(["Toolbar", "Tabs", "Block ads and trackers", "Notifications", "Unread count"]);
+    expect(described("Block ads and trackers")).toBe("Updated every week from easylist.to");
+    expect(described("Notifications")).toBe("Only while the app is open");
+    expect(described("Unread count")).toBe("On the icon in the Dock");
+    expect(sheet().queryByText(/Coming soon/)).toBeNull();
+  });
+
+  test("blocking is turned off and saved", async () => {
+    const { user } = await start();
+    expect(state("Block ads and trackers")).toEqual([false, true]);
+    await user.click(toggle("Block ads and trackers"));
+    expect(await save(user)).toMatchObject({ blocking: false, notifications: false, unreadCount: false });
+  });
+
+  test("can't be turned on before the app was seen to have the feature", async () => {
+    await start({ url: plain });
+    for (const name of ["Notifications", "Unread count"]) {
+      expect(state(name)).toEqual([true, false]);
+      expect(described(name)).toBe(unseen);
+    }
+  });
+
+  test("can be turned on once it was seen", async () => {
+    const { user } = await start({ url: plain, detected: { notifications: true, unreadCount: false } });
+    expect(state("Unread count")).toEqual([true, false]);
+    await user.click(toggle("Notifications"));
+    expect(await save(user)).toMatchObject({ notifications: true, unreadCount: false });
+  });
+
+  test("can always be turned off, and on again", async () => {
+    const { user } = await start({ url: plain, notifications: true, unreadCount: true });
+    await user.click(toggle("Unread count"));
+    expect(state("Unread count")).toEqual([false, false]);
+    expect(described("Unread count")).toBe("On the icon in the Dock");
+    await user.click(toggle("Notifications"));
+    await user.click(toggle("Notifications"));
+    expect(await save(user)).toMatchObject({ notifications: true, unreadCount: false });
+  });
+
+  describe("when macOS refuses", () => {
+    const refused = { notifications: true, notificationsRefused: true };
+    const settingsButton = () => sheet().queryByRole("button", { name: "Open System Settings for notifications" });
+
+    test("says so and leads to System Settings", async () => {
+      const { user } = await start(refused);
+      expect(described("Notifications")).toBe("macOS is blocking these.");
+      expect(settingsButton()!.textContent).toBe("Open System Settings…");
+      toggle("Notifications").focus();
+      await user.tab();
+      expect(document.activeElement).toBe(settingsButton());
+      await user.keyboard("{Enter}");
+      expect(backend.openNotificationSettings).toHaveBeenCalledExactlyOnceWith("gmail");
+      expect(screen.getByRole("dialog", { name: "Settings for Gmail" })).toBeTruthy();
+    });
+
+    test("says why System Settings didn't open", async () => {
+      backend.openNotificationSettings.mockRejectedValue({ code: "unexpected", detail: "no" });
+      const { user } = await start(refused);
+      await user.click(settingsButton()!);
+      expect((await sheet().findByRole("alert")).textContent).toContain("Something went wrong.");
+    });
+
+    test("says nothing while notifications are off", async () => {
+      const { user } = await start(refused);
+      await user.click(toggle("Notifications"));
+      expect(described("Notifications")).toBe("Only while the app is open");
+      expect(settingsButton()).toBeNull();
+    });
+
+    test("follows what changed outside without losing what was typed", async () => {
+      const { user } = await start(refused);
+      await user.type(field("Name"), " two");
+      library.apps = [{ ...library.apps[0]!, notificationsRefused: false, blocking: false }];
+      await act(async () => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(settingsButton()).toBeNull());
+      expect(described("Notifications")).toBe("Only while the app is open");
+      expect(toggle("Block ads and trackers").checked).toBe(false);
+      expect(field("Name").value).toBe("Gmail two");
+    });
+  });
+});

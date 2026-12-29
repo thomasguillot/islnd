@@ -9,6 +9,7 @@ pub const COMMANDS: &[&str] = &[
     "clear_app_data",
     "open_app",
     "quit_app",
+    "open_notification_settings",
     "app_details",
     "choose_picture",
     "read_picture",

@@ -13,8 +13,9 @@ use std::{
 
 use islnd_core::{
     AppId, AppRecord, Error, IconSource, Installed, Paths, Running, SessionState, SiteData, Store,
-    Template, Trash, change, clear_data, create, delete, installed, installed_all,
-    installed_version, lock_app, parse_address, parse_name, presets, repair, unrecorded,
+    Template, Trash, blocks, change, clear_data, create, delete, installed, installed_all,
+    installed_version, known, lock_app, parse_address, parse_name, presets, repair, set_blocking,
+    unrecorded,
 };
 use islnd_site::SiteInfo;
 use tempfile::NamedTempFile;
@@ -22,7 +23,7 @@ use url::Url;
 
 use crate::{
     changes::{Change, Changes},
-    dto::{App, Deleted, Details, Draft, DraftIcon, Library, Set, Site, Status},
+    dto::{App, Deleted, Details, Detected, Draft, DraftIcon, Library, Set, Site, Status},
     error::{ErrorCode, Failure},
     icons::{self, Icons},
     locked,
@@ -31,6 +32,8 @@ use crate::{
 };
 
 const TOKEN_LIMIT: usize = 128;
+const NOTIFICATION_SETTINGS: &str =
+    "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
 pub(crate) const QUIT_CHECK: Duration = Duration::from_millis(100);
 
 /// What the maker asks of the Mac, so that tests can stand in for it.
@@ -40,6 +43,8 @@ pub trait System: Running + Trash + Send + Sync {
     /// A quick answer for the list. Anything that changes an app asks `is_running`.
     fn is_open(&self, bundle_id: &str) -> bool;
     fn ask_to_quit(&self, bundle_id: &str);
+    /// Says whether System Settings could be asked to show the address.
+    fn open_settings(&self, address: &str) -> bool;
     fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo;
     /// None when the person picked nothing.
     fn choose_picture(&self) -> Option<PathBuf>;
@@ -155,17 +160,25 @@ impl Maker {
         };
         // An app that isn't whole still has the icon it was made from.
         let icon = bundle.map_or_else(|| self.source_icon(record), |app| bundle_icon(app));
+        let state = SessionState::load(&self.setup.paths, id);
+        let known = known(&record.url);
         App {
             id: id.as_str().to_owned(),
             name: Some(record.name.clone()),
             url: Some(record.url.to_string()),
             status,
             open: self.system.is_open(&id.bundle_id()),
-            last_opened: SessionState::load(&self.setup.paths, id).last_opened,
+            last_opened: state.last_opened,
             toolbar: record.toolbar,
             tabs: record.tabs,
             notifications: record.notifications,
             unread_count: record.unread_count,
+            blocking: blocks(record, &state),
+            detected: Detected {
+                notifications: state.detected.notifications || known.notifications,
+                unread_count: state.detected.unread_count || known.unread_count,
+            },
+            notifications_refused: state.mac_refuses,
             icon: self.icons.data_url(&icon),
             waiting_for_update: locked(&self.waiting).contains(id),
         }
@@ -183,6 +196,9 @@ impl Maker {
             tabs: false,
             notifications: false,
             unread_count: false,
+            blocking: false,
+            detected: Detected::default(),
+            notifications_refused: false,
             icon: None,
             waiting_for_update: false,
         }
@@ -269,7 +285,7 @@ impl Maker {
             .new_icon(&draft.icon)?
             .ok_or_else(|| invalid("a new app has no icon to keep"))?;
         let mut record = AppRecord::new(&name, url, icon)?;
-        apply(draft, &mut record);
+        apply(draft, &mut record, &SessionState::default());
         record.icon_design.clone_from(&draft.icon_design);
         let (_, saved) = create(&record, &self.template()?, &self.setup.paths)?;
         made.insert(token.clone(), saved.id.clone());
@@ -290,7 +306,7 @@ impl Maker {
         let changed = change(&id, &template, paths, &*self.system, |record| {
             record.name = name;
             record.url = url;
-            apply(draft, record);
+            apply(draft, record, &SessionState::load(paths, &id));
             if let Some(icon) = icon {
                 record.icon = icon;
                 record.icon_design.clone_from(&draft.icon_design);
@@ -401,6 +417,17 @@ impl Maker {
         Ok(())
     }
 
+    pub fn open_notification_settings(&self, id: &str) -> Result<(), Failure> {
+        let id = AppId::parse(id)?;
+        self.load(&id)?;
+        let address = format!("{NOTIFICATION_SETTINGS}?id={}", id.bundle_id());
+        if self.system.open_settings(&address) {
+            Ok(())
+        } else {
+            Err(Failure::new(ErrorCode::Unexpected, address))
+        }
+    }
+
     pub fn details(&self, id: &str) -> Result<Details, Failure> {
         let id = AppId::parse(id)?;
         let record = self.load(&id)?;
@@ -458,9 +485,10 @@ fn invalid(why: &str) -> Failure {
     Failure::new(ErrorCode::InvalidRequest, why)
 }
 
-fn apply(draft: &Draft, record: &mut AppRecord) {
+fn apply(draft: &Draft, record: &mut AppRecord, state: &SessionState) {
     record.toolbar = draft.toolbar;
     record.tabs = draft.tabs;
     record.notifications = draft.notifications;
     record.unread_count = draft.unread_count;
+    set_blocking(record, state, draft.blocking);
 }

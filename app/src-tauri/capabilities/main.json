@@ -15,6 +15,7 @@
     "allow-clear-app-data",
     "allow-open-app",
     "allow-quit-app",
+    "allow-open-notification-settings",
     "allow-app-details",
     "allow-choose-picture",
     "allow-read-picture",

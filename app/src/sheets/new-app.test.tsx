@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { errorCodes, type Draft, type Site } from "../bindings";
 import en from "../locales/en/common.json";
 import { anApp } from "../test/apps";
@@ -184,6 +184,7 @@ describe("making the app", () => {
       tabs: false,
       notifications: false,
       unreadCount: false,
+      blocking: true,
     });
     expect(token).toMatch(/^\w{16,}$/);
     expect(icon).toEqual({ set: "default", png: ["aWNvbg=="] });
@@ -352,14 +353,50 @@ describe("leaving", () => {
   });
 });
 
-test("what is planned is shown but can't be used", async () => {
-  await startWith("example.com");
-  for (const name of ["Notifications", "Unread count"]) {
-    const control = sheet().getByRole<HTMLInputElement>("switch", { name });
-    expect(control.disabled).toBe(true);
-    expect(control.checked).toBe(false);
-    expect(document.getElementById(control.getAttribute("aria-describedby")!)!.textContent).toBe("Coming soon");
+describe("notifications and the unread count of a new app", () => {
+  const toggle = (name: string) => sheet().getByRole<HTMLInputElement>("switch", { name });
+  const state = (name: string) => [toggle(name).disabled, toggle(name).checked];
+  const make = async (user: Awaited<ReturnType<typeof start>>["user"]) => {
+    passTime(600);
+    await user.click(button("Make app"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    return sent();
+  };
+  async function retype(user: Awaited<ReturnType<typeof start>>["user"], address: string) {
+    await user.clear(field("Address"));
+    await user.type(field("Address"), address);
   }
-  expect(sheet().queryByText(/ads/i)).toBeNull();
-  vi.restoreAllMocks();
+
+  test("are off, and both can be turned on for Gmail", async () => {
+    const { user } = await startWith("mail.google.com");
+    expect([state("Notifications"), state("Unread count")]).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+    await user.click(toggle("Notifications"));
+    await user.click(toggle("Unread count"));
+    expect(await make(user)).toMatchObject({ notifications: true, unreadCount: true, blocking: true });
+  });
+
+  test("go by the site of the address, also further in", async () => {
+    const { user } = await startWith("calendar.google.com/calendar/u/1");
+    expect([state("Notifications"), state("Unread count")]).toEqual([
+      [false, false],
+      [true, false],
+    ]);
+    await retype(user, "discord.com");
+    expect(state("Unread count")).toEqual([false, false]);
+  });
+
+  test("are sent as off once the address has no use for them", async () => {
+    const { user } = await startWith("mail.google.com");
+    await user.click(toggle("Notifications"));
+    await user.click(toggle("Unread count"));
+    await retype(user, "example.com");
+    expect([state("Notifications"), state("Unread count")]).toEqual([
+      [true, false],
+      [true, false],
+    ]);
+    expect(await make(user)).toMatchObject({ notifications: false, unreadCount: false });
+  });
 });

@@ -28,6 +28,12 @@ export const isSameAddress = (one: string, other: string) =>
 export const presetAt = (address: string): Preset | null =>
   presets.find(({ url }) => isSameAddress(url, address)) ?? null;
 
+/** What the known site at an address does. Goes by the host, as the maker does. */
+export function supportsAt(address: string): NonNullable<Preset["supports"]> {
+  const host = readAddress(address)?.hostname.replace(/\.$/, "");
+  return presets.find(({ url, supports }) => supports && new URL(url).hostname === host)?.supports ?? {};
+}
+
 /** Known sites whose name or address has the text in it, the closest first. */
 export function suggest(text: string): Preset[] {
   const wanted = text.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "");

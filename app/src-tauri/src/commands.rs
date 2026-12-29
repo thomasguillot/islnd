@@ -103,6 +103,11 @@ pub async fn quit_app(maker: Shared<'_>, id: String) -> Result<(), Failure> {
 }
 
 #[tauri::command]
+pub async fn open_notification_settings(maker: Shared<'_>, id: String) -> Result<(), Failure> {
+    run(maker, move |maker| maker.open_notification_settings(&id)).await
+}
+
+#[tauri::command]
 pub async fn app_details(maker: Shared<'_>, id: String) -> Result<Details, Failure> {
     run(maker, move |maker| maker.details(&id)).await
 }

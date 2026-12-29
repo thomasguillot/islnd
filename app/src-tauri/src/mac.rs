@@ -83,6 +83,11 @@ impl System for Mac {
         }
     }
 
+    fn open_settings(&self, address: &str) -> bool {
+        NSURL::URLWithString(&NSString::from_str(address))
+            .is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
+    }
+
     fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
         let agent = safari_user_agent(safari_version().as_deref());
         islnd_site::look_up(url, &agent, stop, |icon, stop| match icon.kind {

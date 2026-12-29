@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 test("draws icons made for another macOS again, one after the other, and keeps the rest of the app", async () => {
-  start(anApp("Old", { tabs: false }), anApp("New"), anApp("Photo"), anApp("Plain"), anApp("Letter"));
+  start(anApp("Old", { tabs: false, blocking: false }), anApp("New"), anApp("Photo"), anApp("Plain"), anApp("Letter"));
   await waitFor(() => expect(backend.changeApp).toHaveBeenCalledTimes(2));
   const [id, draft] = backend.changeApp.mock.calls[0]!;
   expect(id).toBe("old");
@@ -39,6 +39,7 @@ test("draws icons made for another macOS again, one after the other, and keeps t
     name: "Old",
     url: "https://example.com/",
     tabs: false,
+    blocking: false,
     icon: { set: "default" },
     iconDesign: { kind: "symbol", name: "bell", color: "teal", set: "default" },
   });

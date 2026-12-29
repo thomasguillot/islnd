@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 type Props = {
   label: string;
@@ -8,9 +8,11 @@ type Props = {
   isDisabled?: boolean;
   isBusy?: boolean;
   onChange?: (isOn: boolean) => void;
+  /** What can be done about the hint. */
+  action?: ReactNode;
 };
 
-export function Switch({ label, hint, isOn, isDisabled, isBusy, onChange }: Props) {
+export function Switch({ label, hint, isOn, isDisabled, isBusy, onChange, action }: Props) {
   const id = useId();
   return (
     <div className="switch-row">
@@ -28,6 +30,7 @@ export function Switch({ label, hint, isOn, isDisabled, isBusy, onChange }: Prop
         aria-describedby={hint && `${id}-hint`}
         onChange={(event) => !isBusy && onChange?.(event.target.checked)}
       />
+      {action}
     </div>
   );
 }

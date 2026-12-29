@@ -49,6 +49,9 @@ async function appOf({ icon, name, status = "ok", ...rest }: Scene, id: string):
     tabs: true,
     notifications: false,
     unreadCount: false,
+    blocking: true,
+    detected: { notifications: false, unreadCount: false },
+    notificationsRefused: false,
     icon: await pictureOf(icon),
     waitingForUpdate: false,
     ...rest,
@@ -88,10 +91,10 @@ function siteIcon(look: string): string {
 const designs = new Map<string, Draft["iconDesign"]>();
 const cleared = new Set<string>();
 
-function saved(app: App, { name, url, icon, toolbar, tabs, iconDesign }: Draft): App {
+function saved(app: App, { name, url, icon, iconDesign, token, ...switches }: Draft): App {
   const picture = typeof icon === "object" && "png" in icon ? `data:image/png;base64,${icon.png.at(-2)}` : app.icon;
   if (icon !== "keep") designs.set(app.id, iconDesign);
-  return { ...app, name, url: url.includes("://") ? url : `https://${url}/`, toolbar, tabs, icon: picture };
+  return { ...app, ...switches, name, url: url.includes("://") ? url : `https://${url}/`, icon: picture };
 }
 
 type Args = { id: string; url: string; draft: Draft; picture: string };
@@ -132,6 +135,10 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
     return null;
   },
   quit_app: () => null,
+  open_notification_settings: ({ id }) => {
+    document.documentElement.dataset.settings = id;
+    return null;
+  },
   repair_app: ({ id }) => {
     apps = apps.map((app) => (app.id === id ? { ...app, status: "ok" } : app));
     return apps.find((app) => app.id === id);

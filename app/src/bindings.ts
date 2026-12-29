@@ -12,6 +12,7 @@ export const commandNames = [
   "clear_app_data",
   "open_app",
   "quit_app",
+  "open_notification_settings",
   "app_details",
   "choose_picture",
   "read_picture",
@@ -73,6 +74,7 @@ export interface Draft {
   tabs: boolean;
   notifications: boolean;
   unreadCount: boolean;
+  blocking: boolean;
   /** How a drawn icon was made, to draw it again later. 4 KB at most. */
   iconDesign: Record<string, unknown> | null;
 }
@@ -97,6 +99,12 @@ export interface App {
   tabs: boolean;
   notifications: boolean;
   unreadCount: boolean;
+  /** Off when turned off from the app itself. */
+  blocking: boolean;
+  /** What the app's site was seen or is known to do. */
+  detected: { notifications: boolean; unreadCount: boolean };
+  /** macOS blocks this app's notifications. */
+  notificationsRefused: boolean;
   /** A PNG data URL. */
   icon: string | null;
   waitingForUpdate: boolean;
@@ -159,6 +167,7 @@ export const deleteApp = (id: string, removeDataAnyway: boolean) =>
 export const clearAppData = (id: string) => call<null>("clear_app_data", { id });
 export const openApp = (id: string) => call<null>("open_app", { id });
 export const quitApp = (id: string) => call<null>("quit_app", { id });
+export const openNotificationSettings = (id: string) => call<null>("open_notification_settings", { id });
 export const appDetails = (id: string) => call<Details>("app_details", { id });
 /** A data URL, or null when nothing was chosen. */
 export const choosePicture = () => call<string | null>("choose_picture");
