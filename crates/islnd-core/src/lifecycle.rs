@@ -19,6 +19,7 @@ use crate::{
         icon_file, icon_set, install, install_over, installed_icon_set, installed_version,
         take_back,
     },
+    remove::open_lock,
 };
 
 pub trait Running {
@@ -224,6 +225,7 @@ pub fn update(
     }
     let ready = || closed(&stored, paths, running);
     ready()?;
+    let _closed = open_lock(&record.id, paths)?;
     record.validate()?;
     let icon = stage_icon(&record, template, paths)?;
     let building = built_from(&record, icon.as_ref());
@@ -263,6 +265,10 @@ pub fn refresh(
     {
         return Ok(Refreshed::Current);
     }
+    let _closed = match open_lock(&record.id, paths) {
+        Err(Error::Running) => return Ok(Refreshed::Deferred),
+        closed => closed?,
+    };
     let ready = || closed(&record, paths, running);
     match install_over(&record, &record, template, paths, &ready) {
         Ok(_) => Ok(Refreshed::Updated),

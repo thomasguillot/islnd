@@ -11,7 +11,7 @@ use std::{
 
 use islnd_core::{
     AppRecord, Error, IconSource, Paths, Refreshed, Running, Store, SystemRunning, Template,
-    create, find_installed, installed_version, refresh, update,
+    create, find_installed, hold_open, installed_version, refresh, update,
 };
 use tempfile::TempDir;
 use url::Url;
@@ -261,6 +261,7 @@ fn a_name_or_icon_change_is_refused_while_running() {
     let mut new_icon = renamed.clone();
     renamed.name = "Work".into();
     new_icon.icon = IconSource::Preset("docs".into());
+    drop(hold_open(&renamed.id, &s.paths, Duration::ZERO).unwrap());
     let before = s.state();
     for record in [renamed, new_icon] {
         let opens_later = OpensLater::default();
@@ -269,6 +270,26 @@ fn a_name_or_icon_change_is_refused_while_running() {
             assert_eq!(s.state(), before);
         }
     }
+}
+
+#[test]
+fn an_app_that_holds_its_open_lock_is_not_replaced() {
+    let mut s = setup();
+    let mut record = record("Mail");
+    s.create(&record).unwrap();
+    let held = hold_open(&record.id, &s.paths, Duration::ZERO).unwrap();
+    s.template.version = "2.0.0".into();
+    let refreshed = s.refresh(&record, &Fake(false)).unwrap();
+    assert_eq!(refreshed, Refreshed::Deferred);
+    record.tabs = false;
+    s.update(&record, &Fake(false)).unwrap();
+    record.name = "Work".into();
+    let renamed = s.update(&record, &Fake(false));
+    assert!(matches!(renamed, Err(Error::Running)));
+    assert_eq!(s.entries(), ["Mail.app"]);
+    drop(held);
+    s.update(&record, &Fake(false)).unwrap();
+    assert_eq!(s.entries(), ["Work.app"]);
 }
 
 #[test]
@@ -329,6 +350,7 @@ fn refresh_waits_while_the_app_is_running() {
     let record = record("Mail");
     s.create(&record).unwrap();
     s.template.version = "2.0.0".into();
+    drop(hold_open(&record.id, &s.paths, Duration::ZERO).unwrap());
     let before = s.state();
     let opens_later = OpensLater::default();
     for running in [&Fake(true) as &dyn Running, &opens_later] {
