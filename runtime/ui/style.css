@@ -11,7 +11,7 @@ body {
 }
 
 body {
-  background: var(--bg);
+  background: var(--row);
   color: var(--ink);
   font: var(--text) / var(--text-leading) var(--font);
   -webkit-font-smoothing: antialiased;
@@ -30,7 +30,6 @@ header {
   gap: var(--space-2);
   height: 100%;
   padding: 0 var(--space-12) 0 88px;
-  border-bottom: 1px solid var(--line);
 }
 
 nav {
@@ -55,7 +54,7 @@ button {
 }
 
 button:hover {
-  background: var(--hover);
+  background: var(--track);
 }
 
 button[aria-disabled="true"] {
@@ -95,72 +94,13 @@ svg {
   unicode-bidi: isolate;
 }
 
-#tabs {
-  display: flex;
-  flex: 0 1000 auto;
-  gap: var(--space-2);
-  min-width: 112px;
-  overflow: auto hidden;
-  scrollbar-width: none;
-}
-
-.tab {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  min-width: 72px;
-  max-width: 206px;
-}
-
-.tab[data-active] {
-  min-width: 112px;
-}
-
-[role="tab"] {
-  display: block;
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--space-12);
-  overflow: hidden;
-  border-radius: var(--radius-tab);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  unicode-bidi: isolate;
-}
-
-[role="tab"]:hover {
-  background: none;
-}
-
-[role="tab"][aria-selected="true"] {
-  font-weight: var(--weight-strong);
-}
-
-.close {
-  width: 22px;
-  height: 22px;
-  margin-right: var(--space-4);
-}
-
-.close svg {
-  width: 12px;
-  height: 12px;
-}
-
-.tab:not([data-active]) .close {
-  display: none;
-}
-
 #site {
   display: flex;
   flex: 0 1 auto;
   gap: var(--space-8);
   min-width: 0;
   padding-right: var(--space-12);
-  color: var(--sub);
+  color: var(--row-sub);
 }
 
 #insecure {
@@ -187,7 +127,7 @@ svg {
   gap: var(--space-6);
   min-width: 92px;
   padding: 0 var(--space-8);
-  color: var(--sub);
+  color: var(--row-sub);
 }
 
 #download-name {
@@ -231,36 +171,23 @@ svg {
   position: absolute;
   inset: auto 0 0;
   height: 2px;
-  background: var(--sub);
+  background: var(--row-sub);
   transform: scaleX(var(--progress));
   transform-origin: left;
   transition: transform 0.2s ease-out;
 }
 
-.many #site {
-  order: 1;
-  padding-left: var(--space-8);
-}
-
-.many :is(#grow, #download, [data-command="open_in_browser"]) {
-  order: 2;
-}
-
 @media (max-width: 759px) {
-  #site:not([hidden]) ~ #download {
+  header:has(#site:not([hidden])) #download {
     min-width: 66px;
   }
 
-  #site:not([hidden]) ~ #download > :is(svg, #download-name) {
+  header:has(#site:not([hidden])) #download > :is(svg, #download-name) {
     display: none;
   }
 }
 
 @media (max-height: 40px) {
-  header {
-    border: 0;
-  }
-
   nav,
   #title,
   #tabs,

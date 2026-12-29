@@ -10,7 +10,9 @@ fn main() {
     for name in [
         "index.html",
         "style.css",
+        "tabs.css",
         "field.css",
+        "tabs.js",
         "toolbar.js",
         "field.js",
     ] {

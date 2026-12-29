@@ -337,7 +337,7 @@ impl Driver {
         expect(
             "they shrink, scroll, and show the one in front",
             seen,
-            "true true true 72",
+            "true true true 90",
         );
         self.tidy();
         expect("and close again", self.tab_ids().len().to_string(), "1");

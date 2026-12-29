@@ -14,6 +14,16 @@
   --on-accent: #1c1b19;
   --knob: #fff;
 
+  --row: #eeedea;
+  --row-sub: #5f5d58;
+  --track: #e0deda;
+  --track-edge: #cbc8c2;
+  --pill-top: #fff;
+  --pill-bottom: #fbfbfa;
+  --pill-light: #fff;
+  --pill-outline: #00000014;
+  --pill-shadow: #0000002e;
+
   --font: Geist, -apple-system, sans-serif;
   --text: 14px;
   --text-leading: 20px;
@@ -44,6 +54,7 @@
   --radius-control: 8px;
   --radius-switch: 11px;
   --radius-window: 12px;
+  --radius-track: 16px;
   --radius-pill: 22px;
   --radius-sheet: 28px;
   --radius-icon: 22.5%;
@@ -60,5 +71,15 @@
     --sub: #aaa69e;
     --on-ink: #1b1a19;
     --bad: #ff9b8f;
+
+    --row: #2b2a28;
+    --row-sub: #c4c1ba;
+    --track: #373633;
+    --track-edge: #4d4b47;
+    --pill-top: #4b4945;
+    --pill-bottom: #43413e;
+    --pill-light: #ffffff40;
+    --pill-outline: transparent;
+    --pill-shadow: #00000080;
   }
 }

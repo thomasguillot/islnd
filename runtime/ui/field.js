@@ -27,6 +27,7 @@ window.showField = ([kind, text]) => {
   shownKind = kind;
   const { label, hint, close } = kinds[kind];
   document.body.classList.add("typing");
+  placeSite();
   field.hidden = false;
   byId("previous").hidden = byId("next").hidden = kind !== "find";
   entry.ariaLabel = label;
@@ -42,6 +43,7 @@ window.hideField = () => {
   shownKind = null;
   field.hidden = true;
   document.body.classList.remove("typing");
+  placeSite();
 };
 
 window.showFound = ([text, found]) => {
