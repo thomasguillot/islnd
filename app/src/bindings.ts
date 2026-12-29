@@ -1,0 +1,154 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export const commandNames = [
+  "list_apps",
+  "look_up_site",
+  "cancel_look_up",
+  "make_app",
+  "change_app",
+  "delete_app",
+  "clear_app_data",
+  "open_app",
+  "quit_app",
+  "app_details",
+  "choose_picture",
+] as const;
+
+export const errorCodes = [
+  "name_invalid",
+  "name_taken",
+  "address_invalid",
+  "invalid_request",
+  "icon_invalid",
+  "picture_unsupported",
+  "picture_too_large",
+  "design_invalid",
+  "design_too_large",
+  "app_open",
+  "still_open",
+  "app_not_found",
+  "app_damaged",
+  "template_missing",
+  "build_failed",
+  "open_failed",
+  "not_saved",
+  "not_renamed",
+  "old_version_left",
+  "files_left",
+  "look_up_cancelled",
+  "file_error",
+  "unexpected",
+] as const;
+
+export type CommandName = (typeof commandNames)[number];
+export type ErrorCode = (typeof errorCodes)[number];
+
+export interface Failure {
+  code: ErrorCode;
+  /** Technical, for a "Details" line. */
+  detail: string | null;
+}
+
+export type IconSet = "default" | "classic";
+
+export type DraftIcon =
+  | "keep"
+  | { preset: string }
+  /** PNGs in base64 without a data: prefix, one for each size of the set. */
+  | { set: IconSet; png: string[] };
+
+export interface Draft {
+  /** Made once for each sheet, so that pressing Make twice makes one app. */
+  token: string;
+  name: string;
+  url: string;
+  icon: DraftIcon;
+  toolbar: boolean;
+  tabs: boolean;
+  notifications: boolean;
+  unreadCount: boolean;
+  /** How a drawn icon was made, to draw it again later. 4 KB at most. */
+  iconDesign: Record<string, unknown> | null;
+}
+
+export interface App {
+  id: string;
+  /** Null when the app is damaged, as is the address. */
+  name: string | null;
+  url: string | null;
+  status: "ok" | "missing" | "damaged";
+  open: boolean;
+  /** Seconds since 1970. */
+  lastOpened: number | null;
+  toolbar: boolean;
+  tabs: boolean;
+  notifications: boolean;
+  unreadCount: boolean;
+  /** A PNG data URL. */
+  icon: string | null;
+  waitingForUpdate: boolean;
+}
+
+export interface Library {
+  /** The icon set to draw on this Mac. */
+  iconSet: IconSet;
+  apps: App[];
+}
+
+export interface Site {
+  url: string;
+  name: string | null;
+  icon: { dataUrl: string; kind: "png" | "jpeg" | "svg" | "ico" | "webp" } | null;
+}
+
+export interface Details {
+  app: App;
+  /** In bytes. */
+  dataSize: number;
+  preset: string | null;
+  iconDesign: Record<string, unknown> | null;
+}
+
+export interface Deleted {
+  /** Old copies that were left because they couldn't be identified. Usually none. */
+  leftovers: string[];
+}
+
+export interface Refreshed {
+  updated: number;
+  waiting: number;
+  failed: number;
+}
+
+export function toFailure(error: unknown): Failure {
+  const code = (error as Partial<Failure> | null)?.code;
+  if (code && errorCodes.includes(code)) return error as Failure;
+  return { code: "unexpected", detail: String(error) };
+}
+
+async function call<Result>(command: CommandName, args?: Record<string, unknown>): Promise<Result> {
+  try {
+    return await invoke<Result>(command, args);
+  } catch (error) {
+    throw toFailure(error);
+  }
+}
+
+export const listApps = () => call<Library>("list_apps");
+export const lookUpSite = (url: string) => call<Site>("look_up_site", { url });
+export const cancelLookUp = () => call<null>("cancel_look_up");
+export const makeApp = (draft: Draft) => call<App>("make_app", { draft });
+export const changeApp = (id: string, draft: Draft) => call<App>("change_app", { id, draft });
+export const deleteApp = (id: string, removeDataAnyway: boolean) =>
+  call<Deleted>("delete_app", { id, removeDataAnyway });
+export const clearAppData = (id: string) => call<null>("clear_app_data", { id });
+export const openApp = (id: string) => call<null>("open_app", { id });
+export const quitApp = (id: string) => call<null>("quit_app", { id });
+export const appDetails = (id: string) => call<Details>("app_details", { id });
+/** A data URL, or null when nothing was chosen. */
+export const choosePicture = () => call<string | null>("choose_picture");
+
+/** Listen before the first `listApps`, which starts the update. */
+export const onAppsRefreshed = (run: (report: Refreshed) => void): Promise<UnlistenFn> =>
+  listen<Refreshed>("apps-refreshed", (event) => run(event.payload));

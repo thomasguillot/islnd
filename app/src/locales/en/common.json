@@ -1,0 +1,30 @@
+{
+  "app": {
+    "name": "Islnd"
+  },
+  "errors": {
+    "name_invalid": "This name can't be used. Try one without / or : characters.",
+    "name_taken": "There's already an app with this name. Choose another one.",
+    "address_invalid": "This isn't a web address Islnd can use. Try something like example.com.",
+    "invalid_request": "Islnd couldn't do that. Close this sheet and try again.",
+    "icon_invalid": "This icon couldn't be used. Choose another one.",
+    "picture_unsupported": "This file can't be used as a picture. Choose a PNG, JPEG, WebP or SVG.",
+    "picture_too_large": "This picture is too large. Choose one under 3 MB.",
+    "design_invalid": "This icon's settings couldn't be saved. Choose the icon again.",
+    "design_too_large": "This icon's settings couldn't be saved. Choose the icon again.",
+    "app_open": "This app is open. Quit it first.",
+    "still_open": "The app didn't quit. Look for a page asking you to confirm, then try again.",
+    "app_not_found": "Islnd can't find this app.",
+    "app_damaged": "This app's settings can't be read.",
+    "template_missing": "A part of Islnd is missing. Install Islnd again.",
+    "build_failed": "The app couldn't be built.",
+    "open_failed": "The app couldn't be opened.",
+    "not_saved": "The app was changed, but its settings couldn't be saved.",
+    "not_renamed": "The app was updated, but couldn't be renamed.",
+    "old_version_left": "The app was updated, but its previous version couldn't be removed.",
+    "files_left": "Some of the app's files couldn't be removed. Try again.",
+    "look_up_cancelled": "Stopped looking up the site.",
+    "file_error": "Islnd couldn't read or write a file.",
+    "unexpected": "Something went wrong."
+  }
+}

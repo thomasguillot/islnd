@@ -1,0 +1,12 @@
+:root {
+  color-scheme: light dark;
+  background: Canvas;
+}
+
+body {
+  margin: 0;
+}
+
+.title-bar {
+  height: 52px;
+}
