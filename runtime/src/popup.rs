@@ -111,5 +111,11 @@ fn place(
     };
     screen.height -= TITLE_BAR;
     let parent = screens::from_top(parent.frame(), mtm);
-    Some(geometry::popup_frame(size, position, parent, screen))
+    let others: Vec<_> = site::popup_windows()
+        .iter()
+        .map(|window| screens::from_top(window.frame(), mtm))
+        .collect();
+    Some(geometry::popup_frame(
+        size, position, parent, screen, &others,
+    ))
 }

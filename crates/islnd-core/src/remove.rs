@@ -156,8 +156,8 @@ fn left_at_its_name(id: &AppId, paths: &Paths) -> Option<PathBuf> {
     (exists(&app).unwrap_or(false) && !other).then_some(app)
 }
 
-/// For an app to call when it opens and to keep until it quits, so that nothing deletes it or its
-/// data meanwhile. Waits as long as `patience` for a change that is under way.
+/// For an app to call when it opens and to keep until it quits, so that nothing replaces or
+/// deletes it or its data meanwhile. Waits as long as `patience` for a change that is under way.
 pub fn hold_open(id: &AppId, paths: &Paths, patience: Duration) -> Result<File, Error> {
     let file = open_lock_file(id, paths)?;
     let start = Instant::now();
@@ -181,7 +181,7 @@ fn open_lock_file(id: &AppId, paths: &Paths) -> io::Result<File> {
         .open(dir.join(format!("{}.open", id.as_str())))
 }
 
-fn open_lock(id: &AppId, paths: &Paths) -> Result<File, Error> {
+pub(crate) fn open_lock(id: &AppId, paths: &Paths) -> Result<File, Error> {
     let file = open_lock_file(id, paths)?;
     match file.try_lock() {
         Ok(()) => Ok(file),

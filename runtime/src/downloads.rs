@@ -105,6 +105,11 @@ pub fn line() -> Option<Line> {
     })
 }
 
+pub fn under_way() -> usize {
+    let going = |item: &&Item| matches!(item.state, State::Asked | State::Loading(_));
+    DOWNLOADS.with_borrow(|all| all.items.iter().filter(going).count())
+}
+
 pub fn show(id: u32) {
     let path = DOWNLOADS.with_borrow(|all| {
         all.items.iter().find_map(|item| match &item.state {

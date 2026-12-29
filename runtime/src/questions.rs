@@ -7,11 +7,11 @@ use block2::RcBlock;
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSColor, NSFont, NSModalResponse,
-    NSScrollView, NSTextField, NSTextView, NSView, NSWindow, NSWindowAnimationBehavior,
+    NSScrollView, NSTextField, NSTextView, NSView, NSWindow,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-use crate::{comfort, later::later, site};
+use crate::{closing, later::later, site};
 
 const SET_ASIDE: NSModalResponse = -7001;
 const CAREFUL_FOR: f64 = 0.5;
@@ -21,6 +21,16 @@ const TEXT_LIMIT: usize = 10_000;
 const FEW_LINES: usize = 8;
 const FEW_LETTERS: usize = 400;
 const WIDTH: f64 = 260.0;
+
+/// What a question of a page has to do with closing it.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Topic {
+    #[default]
+    Other,
+    Leaving,
+    /// Asked by us, as the page doesn't answer.
+    Hanging,
+}
 
 #[derive(Default)]
 pub struct Question {
@@ -34,11 +44,13 @@ pub struct Question {
     pub careful: bool,
     pub field: Option<String>,
     pub can_stop: bool,
+    pub topic: Topic,
 }
 
 pub struct Answer {
-    /// Nothing if the page went away first.
     pub button: Option<usize>,
+    /// The page went away first, or doesn't need the answer any more.
+    pub is_gone: bool,
     pub text: String,
     pub stop: bool,
 }
@@ -65,7 +77,7 @@ thread_local! {
 pub fn ask(site: u32, question: Question, answer: impl FnOnce(Answer) + 'static) {
     let waiting = ENTRIES.with_borrow(|all| all.iter().filter(|e| e.site == site).count());
     if waiting >= WAITING_LIMIT {
-        answer(Answer::none());
+        answer(Answer::none(false));
         return;
     }
     let id = NEXT.replace(NEXT.get() + 1);
@@ -81,8 +93,14 @@ pub fn ask(site: u32, question: Question, answer: impl FnOnce(Answer) + 'static)
     refresh();
 }
 
+pub fn any_shown() -> bool {
+    ENTRIES.with_borrow(|all| all.iter().any(|entry| entry.sheet.is_some()))
+}
+
+/// Whether a page has a question of its own.
 pub fn waiting(site: u32) -> bool {
-    ENTRIES.with_borrow(|all| all.iter().any(|entry| entry.site == site))
+    let is_own = |entry: &Entry| entry.site == site && entry.question.topic != Topic::Hanging;
+    ENTRIES.with_borrow(|all| all.iter().any(is_own))
 }
 
 /// Puts up what belongs to the pages on screen and sets the rest aside.
@@ -143,28 +161,36 @@ pub fn forget(site: u32) {
     drop_all(|entry| entry.site == site);
 }
 
+/// Takes back a page's questions of one kind. Says whether there were any.
+pub fn withdraw(site: u32, topic: Topic) -> bool {
+    drop_all(|entry| entry.site == site && entry.question.topic == topic)
+}
+
 /// Drops every question, before the app quits.
 pub fn abandon() {
     drop_all(|_| true);
 }
 
-fn drop_all(gone: impl Fn(&Entry) -> bool) {
+fn drop_all(gone: impl Fn(&Entry) -> bool) -> bool {
     let gone: Vec<_> =
         ENTRIES.with_borrow_mut(|all| all.extract_if(.., |entry| gone(entry)).collect());
+    let any = !gone.is_empty();
     for entry in gone {
         if let Some(sheet) = entry.sheet {
             sheet
                 .parent
                 .endSheet_returnCode(&sheet.alert.window(), SET_ASIDE);
         }
-        (entry.answer)(Answer::none());
+        (entry.answer)(Answer::none(true));
     }
+    any
 }
 
 impl Answer {
-    fn none() -> Self {
+    fn none(is_gone: bool) -> Self {
         Self {
             button: None,
+            is_gone,
             text: String::new(),
             stop: false,
         }
@@ -232,10 +258,6 @@ fn show(id: u64, parent: Retained<NSWindow>) {
     if field.is_none() {
         return;
     }
-    if comfort::is_still() {
-        let behavior = NSWindowAnimationBehavior::None;
-        alert.window().setAnimationBehavior(behavior);
-    }
     let done = RcBlock::new(move |code| finished(id, code));
     alert.beginSheetModalForWindow_completionHandler(&parent, Some(&done));
 }
@@ -265,9 +287,11 @@ fn finished(id: u64, code: NSModalResponse) {
         let button = usize::try_from(code - NSAlertFirstButtonReturn).ok();
         (entry.answer)(Answer {
             button: button.filter(|&button| button < 2),
+            is_gone: false,
             text: text.unwrap_or_default(),
             stop,
         });
+        closing::wait_for(entry.site);
     }
     later(0.0, refresh);
 }

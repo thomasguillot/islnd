@@ -18,7 +18,7 @@ mod tabs;
 
 use std::{env, fs, io::Write, path::PathBuf, sync::Mutex, thread};
 
-use islnd_core::AppRecord;
+use islnd_core::{AppRecord, Store};
 use objc2_foundation::NSURL;
 use tauri::{
     ActivationPolicy, App, AppHandle, Wry, utils::config::WindowConfig, webview::WebviewBuilder,
@@ -103,11 +103,20 @@ pub fn adapt_window(app: &mut App, config: WindowConfig) -> WindowConfig {
     }
 }
 
-pub fn prepare(record: &AppRecord) {
-    if on() {
-        clipboard::use_private();
-        server::start(record.url.port().unwrap());
+/// Also undoes what a run that broke off left in the settings.
+pub fn prepare(record: AppRecord) -> AppRecord {
+    if !on() {
+        return record;
     }
+    clipboard::use_private();
+    server::start(record.url.port().unwrap());
+    let record = AppRecord {
+        tabs: true,
+        toolbar: true,
+        ..record
+    };
+    Store::new(&crate::paths()).save(&record).unwrap();
+    record
 }
 
 pub fn start(app: &App) {
@@ -125,7 +134,6 @@ pub fn start(app: &App) {
                 log(&format!("== {part}"));
                 match part {
                     "page" => driver.everything(),
-                    "pictures" => driver.pictures(),
                     "certificate" => driver.certificate(),
                     "windows" => driver.windows(),
                     "popups" => driver.small_windows(),

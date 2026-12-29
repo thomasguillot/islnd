@@ -138,6 +138,11 @@ impl Driver {
         self.main(move |window| {
             let sheet = window.attachedSheet();
             let window = sheet.as_deref().unwrap_or(window);
+            // While the person uses another app, a sheet leaves Return to nobody.
+            let away = !window.isKeyWindow();
+            if let Some(button) = window.defaultButtonCell().filter(|_| away && text == "\r") {
+                return unsafe { button.performClick(None) };
+            }
             for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
                 let event = key_event(window, kind, &text, code, flags);
                 // Through the queue, because a text field looks at the event being handled.
@@ -159,7 +164,7 @@ fn spot(view: &Webview, element: &str) -> (f64, f64) {
     (x.parse().unwrap(), y.parse().unwrap())
 }
 
-fn mouse_event(
+pub fn mouse_event(
     window: &NSWindow,
     kind: NSEventType,
     place: NSPoint,

@@ -14,12 +14,11 @@ a, button { display: inline-block; margin: 2px 4px; }
 <button id="sized">Pop-up</button>
 <button id="empty">Empty pop-up</button>
 <button id="twice">Two at once</button>
-<button id="late">Two seconds later</button>
 <a id="attached" href="/file?name=report.txt" target="_blank">File in a new tab</a>
 <button id="ask">Alerts</button>
 <button id="confirm">Confirm</button>
 <button id="prompt">Prompt</button>
-<a id="save" href="/file?name=same.txt&amp;wait=1">Save</a>
+<a id="save" href="/file?name=same.txt&amp;wait=2500">Save</a>
 <button id="many">Many files</button>
 <a id="data" href="data:text/csv,a%2Cb" download="table.csv">Table</a>
 <input id="file" type="file" aria-label="File">
@@ -34,7 +33,6 @@ empty.onclick = () => {
   popup.document.write("<title>Example Bank</title><p id=written>Written by the opener</p>");
 };
 twice.onclick = () => { window.pair = [window.open("/child"), window.open("/child")]; };
-late.onclick = () => setTimeout(() => { window.later = window.open("/child"); }, 2000);
 ask.onclick = () => { for (let i = 1; i < 9; i += 1) { alert(`Number ${i}`); answers.push(i); } };
 document.getElementById("confirm").onclick = () => answers.push(confirm("Sure?"));
 document.getElementById("prompt").onclick = () => answers.push(prompt("Name?", "Robin"));

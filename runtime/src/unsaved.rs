@@ -5,7 +5,7 @@ use objc2::runtime::AnyObject;
 use objc2_foundation::{NSError, NSNumber, NSString};
 use objc2_web_kit::WKWebView;
 
-use crate::{closing, dialogs};
+use crate::dialogs;
 
 /// Runs the page's own check, as the web engine would.
 const SCRIPT: &str = "(()=>{\
@@ -24,8 +24,6 @@ pub fn ask(id: u32, webview: &WKWebView) {
             unsafe { answer.as_ref() }.and_then(|answer| answer.downcast_ref::<NSNumber>());
         if answer.is_some_and(NSNumber::boolValue) {
             dialogs::leave_page(id, "This page".to_owned(), |_| {});
-        } else {
-            closing::settled(id);
         }
     });
     let script = NSString::from_str(SCRIPT);

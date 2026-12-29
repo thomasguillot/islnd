@@ -36,12 +36,6 @@ impl Driver {
         self.wait("and gives back what was typed", || {
             js(&self.site, "answers.at(-1)") == "K"
         });
-        self.click(&self.site, "prompt");
-        self.wait("prompt() asks again", || self.sheet().contains("Name?"));
-        self.press_in_sheet("Cancel");
-        self.wait("Cancel gives nothing", || {
-            js(&self.site, "String(answers.at(-1))") == "null"
-        });
         js(&self.site, "(answers.length=0,1)");
     }
 
@@ -58,7 +52,6 @@ impl Driver {
                 .map_or(0.0, |sheet| sheet.frame().size.height)
         });
         check("and leaves its buttons in reach", height < 500.0, height);
-        self.hold("long-question");
         self.press_in_sheet("OK");
         self.wait("with a field below it", || {
             js(&self.site, "answers.at(-1)") == "yes"

@@ -234,6 +234,18 @@ pub fn home_window(view: &WKWebView) -> Option<Retained<NSWindow>> {
     }
 }
 
+pub fn popup_windows() -> Vec<Retained<NSWindow>> {
+    let windows = read(|sites| {
+        let popups = sites.open.iter().filter(|site| site.popup.is_some());
+        Some(
+            popups
+                .filter_map(|site| site.attached.webview.window())
+                .collect(),
+        )
+    });
+    windows.unwrap_or_default()
+}
+
 /// The pop-up in this window.
 pub fn popup_in(window: &NSWindow) -> Option<u32> {
     read(|sites| {

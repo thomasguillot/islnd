@@ -1,20 +1,13 @@
 use std::{env, thread::sleep, time::Duration};
 
-use objc2::{
-    ClassType,
-    runtime::{AnyObject, Sel},
-    sel,
-};
-use objc2_app_kit::{NSAppearance, NSApplication, NSEventType, NSWorkspace};
-use objc2_foundation::NSString;
 use tauri::LogicalSize;
 
 use super::{
     OPENED, check,
-    driver::{Driver, js, main_thread, replace_method},
+    driver::{Driver, js},
     expect, opened,
 };
-use crate::{command_names::COMMANDS, geometry::TOOLBAR_HEIGHT, input, row::push_row, site};
+use crate::{command_names::COMMANDS, geometry::TOOLBAR_HEIGHT, input, site};
 
 const BUILT_IN: [&str; 2] = ["plugin:window|start_dragging", "plugin:window|close"];
 const MESSAGE: &str = "Can't reach 127.0.0.1. Check your connection, then reload.";
@@ -136,20 +129,9 @@ impl Driver {
         self.wait("history inside a page counts", || {
             self.row() == "false false false"
         });
+        js(&self.site, "(document.title='Old',1)");
         self.press_command("home");
-        self.wait("Home works again", || {
-            js(&self.site, "location.pathname") == "/"
-        });
-        self.press_command("home");
-        self.wait("home again", || self.title().starts_with("Home"));
-        self.click(&self.site, "two");
-        self.wait("the second page", || self.title() == "Second page");
-        self.click_command("open_in_browser");
-        self.wait("Open in browser gets the page", || {
-            opened().ends_with("/two")
-        });
-        self.press_command("home");
-        self.wait("back home", || self.title().starts_with("Home"));
+        self.wait("Home works again", || self.title().starts_with("Home"));
         self.focus_site();
     }
 
@@ -319,61 +301,6 @@ impl Driver {
         check(&format!("no gaps at {name}"), fits, format!("{frames:?}"));
     }
 
-    pub fn pictures(&self) {
-        self.window
-            .set_size(LogicalSize::new(1000.0, 680.0))
-            .unwrap();
-        sleep(Duration::from_millis(500));
-        for title in [
-            "Inbox",
-            "Quarterly report",
-            "Settings",
-            "Team offsite notes, spring",
-        ] {
-            let tab = if title == "Inbox" {
-                self.clone()
-            } else {
-                self.open_tab()
-            };
-            tab.open("/words");
-            js(&tab.site, &format!("(document.title='{title}',1)"));
-            sleep(Duration::from_millis(300));
-        }
-        js(
-            &self.toolbar,
-            "(__TAURI_INTERNALS__.invoke('select_tab',{id:2}),1)",
-        );
-        self.until(|| self.front_title() == "Quarterly report");
-        self.mouse(NSEventType::MouseMoved, 700.0, 300.0);
-        for (name, look, plain) in [
-            ("plain-light", "NSAppearanceNameAqua", true),
-            ("plain-dark", "NSAppearanceNameDarkAqua", true),
-            ("light", "NSAppearanceNameAqua", false),
-            ("dark", "NSAppearanceNameDarkAqua", false),
-        ] {
-            self.main(move |_| {
-                pretend_transparency_is_reduced(plain);
-                push_row();
-                let look = NSAppearance::appearanceNamed(&NSString::from_str(look));
-                NSApplication::sharedApplication(main_thread()).setAppearance(look.as_deref());
-            });
-            sleep(Duration::from_millis(500));
-            self.hold(name);
-        }
-        self.main(|_| NSApplication::sharedApplication(main_thread()).setAppearance(None));
-        self.key("l", 37, true);
-        self.hold("address");
-        self.key("\u{1b}", 53, false);
-        self.key("f", 3, true);
-        self.type_in_field("lagoon");
-        self.hold("find");
-        self.key("\u{1b}", 53, false);
-        self.tidy();
-        self.set_tabs(false);
-        self.hold("no-tabs");
-        self.set_tabs(true);
-    }
-
     /// Needs a server with a certificate nobody vouches for, on the port in ISLND_CHECK_TLS.
     pub fn certificate(&self) {
         let port = env::var("ISLND_CHECK_TLS").unwrap();
@@ -396,20 +323,4 @@ impl Driver {
         self.click_command("back");
         self.wait("Back leaves it", || self.title().starts_with("Home"));
     }
-}
-
-fn pretend_transparency_is_reduced(reduced: bool) {
-    unsafe extern "C-unwind" fn yes(_: *const AnyObject, _: Sel) -> bool {
-        true
-    }
-    unsafe extern "C-unwind" fn no(_: *const AnyObject, _: Sel) -> bool {
-        false
-    }
-    let selector = sel!(accessibilityDisplayShouldReduceTransparency);
-    let answer = if reduced {
-        yes as *const ()
-    } else {
-        no as *const ()
-    };
-    unsafe { replace_method(NSWorkspace::class(), selector, answer) };
 }

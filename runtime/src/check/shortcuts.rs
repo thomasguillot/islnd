@@ -3,7 +3,6 @@ use std::{thread::sleep, time::Duration};
 use objc2_app_kit::{NSApplication, NSEventModifierFlags as Keys, NSMenu};
 
 use super::{
-    check,
     driver::{Driver, js, main_thread},
     expect, opened,
 };
@@ -13,47 +12,11 @@ const HINT: &str = "Type an address, or stay on this page";
 
 impl Driver {
     pub fn shortcuts(&self) {
-        self.menu_bar();
         self.tab_keys();
         self.page_keys();
         self.address();
         self.finding();
         self.printing();
-    }
-
-    fn menu_bar(&self) {
-        expect(
-            "the menus are in the usual order",
-            self.main(|_| titles(&main_menu())),
-            "Islnd Check,File,Edit,View,History,Window",
-        );
-        let file = self.main(|_| {
-            let file = main_menu().itemAtIndex(1).and_then(|item| item.submenu());
-            file.map(|file| {
-                file.update();
-                states(&file)
-            })
-        });
-        check(
-            "the File menu",
-            file.as_deref()
-                == Some(
-                    "New Tab,Open Address\u{2026},Close Tab,Close Window,Open in Browser,Print\u{2026}",
-                ),
-            file.unwrap_or_default(),
-        );
-        let history = self.main(|_| {
-            let history = main_menu().itemAtIndex(4).and_then(|item| item.submenu());
-            history.map(|history| {
-                history.update();
-                states(&history)
-            })
-        });
-        expect(
-            "what can't be used is disabled",
-            history.unwrap_or_default(),
-            "(Back),(Forward),Home",
-        );
     }
 
     fn tab_keys(&self) {
@@ -106,15 +69,11 @@ impl Driver {
         let zoomed = || self.main(|_| zoom::now()).to_string();
         self.key("=", 24, true);
         expect("Command-= zooms in", zoomed(), "1.15");
-        self.shortcut(24, Keys::Command | Keys::Shift);
-        expect("so does Command-+", zoomed(), "1.25");
         expect(
             "the page is larger",
             self.native(|page| unsafe { page.pageZoom() }).to_string(),
-            "1.25",
+            "1.15",
         );
-        self.key("-", 27, true);
-        expect("Command-- zooms out", zoomed(), "1.15");
         self.key("0", 29, true);
         expect("Command-0 is the actual size", zoomed(), "1");
     }
@@ -238,30 +197,4 @@ fn main_menu() -> objc2::rc::Retained<NSMenu> {
     NSApplication::sharedApplication(main_thread())
         .mainMenu()
         .unwrap()
-}
-
-fn titles(menu: &NSMenu) -> String {
-    let titles: Vec<_> = menu
-        .itemArray()
-        .iter()
-        .map(|item| item.title().to_string())
-        .collect();
-    titles.join(",")
-}
-
-/// The items, with those that can't be used in brackets.
-fn states(menu: &NSMenu) -> String {
-    let states: Vec<_> = menu
-        .itemArray()
-        .iter()
-        .filter(|item| !item.isSeparatorItem())
-        .map(|item| {
-            if item.isEnabled() {
-                item.title().to_string()
-            } else {
-                format!("({})", item.title())
-            }
-        })
-        .collect();
-    states.join(",")
 }

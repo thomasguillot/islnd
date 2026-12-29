@@ -1,7 +1,7 @@
 use std::{
     cell::RefCell,
-    path::PathBuf,
-    sync::{atomic::Ordering::SeqCst, mpsc::channel},
+    ptr::null_mut,
+    sync::{OnceLock, atomic::Ordering::SeqCst, mpsc::channel},
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -9,7 +9,7 @@ use std::{
 use objc2::{
     ClassType, MainThreadMarker, ffi, msg_send,
     rc::{Retained, Weak},
-    runtime::{AnyClass, AnyObject, Imp, Sel},
+    runtime::{AnyClass, Imp, Sel},
     sel,
 };
 use objc2_app_kit::{NSApplication, NSButton, NSTextField, NSView, NSWindow};
@@ -33,15 +33,23 @@ pub struct Driver {
     pub top: f64,
 }
 
-/// Someone else's app is in front during a check, and then no window of ours has the keyboard.
-/// The Edit menu needs one to know what it acts on.
+/// While the person uses another app during a check, no window of ours has the keyboard. The menus
+/// need one to know what they act on. A sheet that is named too early never takes the keyboard.
 fn stand_in_as_key_window() {
-    unsafe extern "C-unwind" fn main(_: *const AnyObject, _: Sel) -> *mut NSWindow {
-        let window = window::native().filter(|window| window.attachedSheet().is_none());
-        window.map_or(std::ptr::null_mut(), Retained::autorelease_ptr)
+    type Answer = unsafe extern "C-unwind" fn(*const NSApplication, Sel) -> *mut NSWindow;
+    static REAL: OnceLock<Answer> = OnceLock::new();
+    unsafe extern "C-unwind" fn main(app: *const NSApplication, selector: Sel) -> *mut NSWindow {
+        if unsafe { (*app).isActive() } {
+            return REAL
+                .get()
+                .map_or(null_mut(), |real| unsafe { real(app, selector) });
+        }
+        let window = window::native().map(|window| window.attachedSheet().unwrap_or(window));
+        window.map_or(null_mut(), Retained::autorelease_ptr)
     }
-    let with = main as *const ();
-    unsafe { replace_method(NSApplication::class(), sel!(keyWindow), with) };
+    let real =
+        unsafe { replace_method(NSApplication::class(), sel!(keyWindow), main as *const ()) };
+    let _ = REAL.set(unsafe { std::mem::transmute::<Imp, Answer>(real) });
 }
 
 impl Driver {
@@ -184,6 +192,12 @@ impl Driver {
         });
     }
 
+    /// For a button that only works after a moment.
+    pub fn press_when_ready(&self, title: &'static str) {
+        sleep(Duration::from_millis(600));
+        self.press_in_sheet(title);
+    }
+
     pub fn wait(&self, name: &str, done: impl Fn() -> bool) {
         sleep(Duration::from_millis(100));
         let passed = self.until(done);
@@ -205,6 +219,17 @@ impl Driver {
             &self.toolbar,
             "['back','forward','reload'].map(c=>document.querySelector(`[data-command=${c}]`).ariaDisabled==='true').join(' ')",
         )
+    }
+
+    pub fn cannot_call(&self, name: &str) {
+        js(
+            &self.site,
+            "(window.a='',__TAURI_INTERNALS__.invoke('home').then(()=>a='ALLOWED',e=>a=String(e)),1)",
+        );
+        self.until(|| !js(&self.site, "a").is_empty());
+        let answer = js(&self.site, "a");
+        let refused = answer.contains("not allowed");
+        check(&format!("{name} can't call commands"), refused, answer);
     }
 
     pub fn failure(&self) -> String {
@@ -255,15 +280,15 @@ impl Driver {
     }
 }
 
-/// Has every object of a class answer with a function of ours.
+/// Has every object of a class answer with a function of ours. Gives back the one before.
 ///
 /// # Safety
 /// The function must take and return what the method does.
-pub unsafe fn replace_method(class: &AnyClass, selector: Sel, with: *const ()) {
+pub unsafe fn replace_method(class: &AnyClass, selector: Sel, with: *const ()) -> Imp {
     unsafe {
         let method = ffi::class_getInstanceMethod(class, selector);
         let with = std::mem::transmute::<*const (), Imp>(with);
-        ffi::method_setImplementation(method.cast_mut(), with);
+        ffi::method_setImplementation(method.cast_mut(), with).unwrap()
     }
 }
 
@@ -315,20 +340,4 @@ pub fn has_button(view: &NSView, title: &str) -> bool {
             .is_some_and(|button| button.title().to_string() == title)
             || has_button(&child, title)
     })
-}
-
-impl Driver {
-    /// Waits for a picture to be taken, when someone asked for one.
-    pub fn hold(&self, name: &str) {
-        let Some(signal) = std::env::var_os("ISLND_CHECK_HOLD").map(PathBuf::from) else {
-            return;
-        };
-        super::log(&format!("READY {name}"));
-        for _ in 0..600 {
-            if std::fs::remove_file(&signal).is_ok() {
-                break;
-            }
-            sleep(Duration::from_millis(100));
-        }
-    }
 }

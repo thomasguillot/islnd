@@ -1,8 +1,11 @@
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Write},
-    net::TcpListener,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    net::{Shutdown, TcpListener, TcpStream},
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    },
     thread::{self, sleep},
     time::Duration,
 };
@@ -26,16 +29,23 @@ fn listen() -> TcpListener {
 
 fn serve(first: TcpListener) {
     let mut listener = Some(first);
+    let mut open: Vec<Weak<TcpStream>> = Vec::new();
     loop {
         if !UP.load(SeqCst) {
             listener = None;
+            for stream in open.drain(..).filter_map(|stream| stream.upgrade()) {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
         } else if listener.is_none() {
             listener = Some(listen());
         }
         match listener.as_ref().map(TcpListener::accept) {
             Some(Ok((stream, _))) => {
+                let stream = Arc::new(stream);
+                open.retain(|stream| stream.strong_count() > 0);
+                open.push(Arc::downgrade(&stream));
                 thread::spawn(move || {
-                    let _ = answer(stream);
+                    let _ = answer(&stream);
                 });
             }
             _ => sleep(Duration::from_millis(5)),
@@ -43,9 +53,9 @@ fn serve(first: TcpListener) {
     }
 }
 
-fn answer(mut stream: std::net::TcpStream) -> std::io::Result<()> {
+fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
-    let mut lines = BufReader::new(stream.try_clone()?).lines();
+    let mut lines = BufReader::new(stream).lines();
     let request = lines.next().transpose()?.unwrap_or_default();
     let mut headers = HashMap::new();
     while let Some(line) = lines.next().transpose()?.filter(|line| !line.is_empty()) {
@@ -86,7 +96,7 @@ fn answer(mut stream: std::net::TcpStream) -> std::io::Result<()> {
     )
 }
 
-fn file(mut stream: std::net::TcpStream, query: &str) -> std::io::Result<()> {
+fn file(mut stream: &TcpStream, query: &str) -> std::io::Result<()> {
     let query: HashMap<_, _> = query
         .split('&')
         .filter_map(|pair| pair.split_once('='))
@@ -94,16 +104,19 @@ fn file(mut stream: std::net::TcpStream, query: &str) -> std::io::Result<()> {
     let status = query.get("status").unwrap_or(&"200 OK").replace('+', " ");
     let name = query.get("name").copied().unwrap_or("file");
     let kind = query.get("type").unwrap_or(&"application/octet-stream");
-    let promised = if query.contains_key("cut") { 90_000 } else { 6 };
+    // The web engine holds back a short start, so a file that never ends gets a longer one.
+    let (start, promised) = match query.contains_key("cut") {
+        true => ("abc".repeat(1000), 90_000),
+        false => ("abc".to_owned(), 6),
+    };
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {promised}\r\n\
-         Content-Disposition: attachment; filename*=UTF-8''{name}\r\nConnection: close\r\n\r\nabc"
+         Content-Disposition: attachment; filename*=UTF-8''{name}\r\nConnection: close\r\n\r\n{start}"
     )?;
     stream.flush()?;
-    if query.contains_key("wait") {
-        sleep(Duration::from_millis(2500));
-    }
+    let wait = query.get("wait").and_then(|wait| wait.parse().ok());
+    sleep(Duration::from_millis(wait.unwrap_or(0)));
     if promised == 6 {
         stream.write_all(b"def")?;
     }

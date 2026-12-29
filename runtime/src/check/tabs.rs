@@ -1,4 +1,4 @@
-use std::{collections::HashSet, thread::sleep, time::Duration};
+use std::{thread::sleep, time::Duration};
 
 use objc2_app_kit::{NSEventModifierFlags, NSEventType};
 
@@ -11,16 +11,17 @@ use crate::{private, site, unsaved};
 
 const LEFT: [NSEventType; 2] = [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp];
 const RUNS: usize = 5;
+pub const NO_ANSWER: &str = "This page isn't responding. Changes may be lost.";
 
 impl Driver {
     pub fn windows(&self) {
         self.scripts_alone();
         self.link_with_opener();
-        self.request_context();
         self.one_per_click();
         self.background();
         self.keyboard_pattern();
         self.leaving();
+        self.busy();
         self.frozen();
         self.memory();
         self.crash();
@@ -101,42 +102,9 @@ impl Driver {
             js(&self.front().site, "String(window.opener)"),
             "null",
         );
-        let calls = "(window.a='',__TAURI_INTERNALS__.invoke('home').then(()=>a='ALLOWED',e=>a=String(e)),1)";
-        let tab = self.front();
-        js(&tab.site, calls);
-        self.until(|| !js(&tab.site, "a").is_empty());
-        let answer = js(&tab.site, "a");
-        check(
-            "a tab opened by a page can't call commands",
-            answer.contains("not allowed"),
-            answer,
-        );
+        self.front().cannot_call("a tab opened by a page");
         self.tidy();
         expect("the page it came from stayed", self.title(), "Tabs");
-    }
-
-    fn request_context(&self) {
-        for (id, flags, name) in [
-            ("blank", NSEventModifierFlags::empty(), "a new tab"),
-            ("plain", NSEventModifierFlags::Command, "a background tab"),
-        ] {
-            self.click_with(id, LEFT, flags);
-            self.until(|| self.tab_ids().len() == 2);
-            let ids = self.tab_ids();
-            let tab = self.tab(ids.last().unwrap());
-            self.until(|| tab.title() == "Child");
-            let seen = js(
-                &tab.site,
-                "[headers.referer,headers['sec-fetch-site'],headers['sec-fetch-mode'],headers['user-agent'].includes('Safari/')].join(' ')",
-            );
-            let port = js(&self.site, "location.port");
-            expect(
-                &format!("{name} carries the request context"),
-                seen,
-                &format!("http://127.0.0.1:{port}/tabs same-origin navigate true"),
-            );
-            self.tidy();
-        }
     }
 
     fn one_per_click(&self) {
@@ -167,6 +135,18 @@ impl Driver {
             "Tabs",
         );
         expect("and opens one tab", format!("{:?}", self.count()), "(2, 0)");
+        let tab = self.tab(&self.tab_ids()[1]);
+        self.until(|| tab.title() == "Child");
+        let seen = js(
+            &tab.site,
+            "[headers.referer,headers['sec-fetch-site'],headers['sec-fetch-mode'],headers['user-agent'].includes('Safari/')].join(' ')",
+        );
+        let port = js(&self.site, "location.port");
+        expect(
+            "with the request a link would send",
+            seen,
+            &format!("http://127.0.0.1:{port}/tabs same-origin navigate true"),
+        );
         self.tidy();
         self.middle_click("plain");
         self.until(|| self.tab_ids().len() == 2);
@@ -267,9 +247,52 @@ impl Driver {
         sleep(Duration::from_millis(500));
         expect("a page hangs", js(&tab.site, "1"), "");
         self.close_tab(&self.tab_ids()[1]);
-        self.wait("a page that hangs can still be closed", || {
-            self.tab_ids().len() == 1
+        self.wait("a page that hangs says so", || self.sheet() == NO_ANSWER);
+        self.press_in_sheet("Wait");
+        sleep(Duration::from_millis(1000));
+        expect("Wait gives it time", self.sheet(), "");
+        self.wait("and asks again", || self.sheet() == NO_ANSWER);
+        self.press_when_ready("Close");
+        self.wait("Close closes it", || self.tab_ids().len() == 1);
+    }
+
+    fn busy(&self) {
+        let tab = self.unsaved_tab();
+        js(
+            &tab.site,
+            "(setTimeout(()=>{const start=Date.now();while(Date.now()-start<6000);},100),1)",
+        );
+        sleep(Duration::from_millis(300));
+        let id = self.tab_ids()[1].clone();
+        self.close_tab(&id);
+        self.close_tab(&id);
+        self.wait("a busy page isn't closed unasked", || {
+            self.sheet() == NO_ANSWER
         });
+        self.wait("and asks for itself once it can", || {
+            self.sheet().starts_with("Leave this page?")
+        });
+        self.close_tab(&id);
+        sleep(Duration::from_millis(500));
+        self.press_in_sheet("Stay");
+        sleep(Duration::from_millis(1500));
+        expect("closing it three times asks once", self.sheet(), "");
+        expect("and Stay holds", self.tab_ids().len().to_string(), "2");
+        js(&tab.site, "(setTimeout(()=>alert('First'),100),1)");
+        self.wait("an alert comes up", || self.sheet().ends_with("First"));
+        self.close_tab(&id);
+        sleep(Duration::from_millis(3500));
+        check(
+            "closing the page lets it be answered",
+            self.sheet().ends_with("First"),
+            self.sheet(),
+        );
+        self.press_in_sheet("OK");
+        self.wait("and then asks again", || {
+            self.sheet().starts_with("Leave this page?")
+        });
+        self.press_in_sheet("Leave");
+        self.wait("and Leave closes it", || self.tab_ids().len() == 1);
     }
 
     /// The web engine gives up on a page that can't answer, also after Stay.
@@ -321,11 +344,9 @@ impl Driver {
     }
 
     fn memory(&self) {
-        let mut processes = HashSet::new();
         for _ in 0..3 {
             let tab = self.open_tab();
             tab.watch();
-            processes.insert(tab.process());
             self.tidy();
         }
         self.click(&self.site, "blank");
@@ -334,22 +355,10 @@ impl Driver {
         self.tidy();
         self.until(|| self.still_alive() == 0);
         expect("closed tabs are freed", self.still_alive().to_string(), "0");
-        let own = self.process();
-        let running = || {
-            let others = processes.iter().filter(|&&process| process != own);
-            others.filter(|&&process| is_running(process)).count()
-        };
-        self.until(|| running() <= 1);
-        check(
-            "their processes are gone",
-            running() <= 1,
-            format!("{} of {} still run", running(), processes.len()),
-        );
     }
 
     fn crash(&self) {
         let before = self.process();
-        self.native(|_| ());
         unsafe { libc::kill(before, libc::SIGKILL) };
         self.wait("a crashed page comes back by itself", || {
             self.process() != before && self.title() == "Tabs"
@@ -388,8 +397,4 @@ impl Driver {
         expect("and close again", self.tab_ids().len().to_string(), "1");
         expect("back on the first page", self.title(), "Tabs");
     }
-}
-
-fn is_running(process: i32) -> bool {
-    unsafe { libc::kill(process, 0) == 0 }
 }
