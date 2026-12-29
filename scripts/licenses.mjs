@@ -120,7 +120,18 @@ const ownFiles = ({ dir }) =>
     .sort()
     .map((name) => read(join(dir, name)));
 
-/** `shared` holds texts that are the same for every package, such as the Mozilla license. */
+const SAME_FOR_ALL = {
+  "MPL-2.0": /^Mozilla Public License,? [Vv]ersion 2\.0/,
+  "Apache-2.0": /^Apache License\s+Version 2\.0, January 2004[^]*END OF TERMS AND CONDITIONS/,
+};
+
+/** The texts that are the same for every package, for those that come without one. */
+export function sharedTexts(packages) {
+  const texts = packages.flatMap(ownFiles);
+  const found = Object.entries(SAME_FOR_ALL).map(([id, start]) => [id, texts.find((text) => start.test(text))]);
+  return new Map(found.filter(([, text]) => text));
+}
+
 export function textsFor(found, shared) {
   const own = ownFiles(found);
   if (own.length > 0) return own;
@@ -134,8 +145,7 @@ export function textsFor(found, shared) {
 
 export function document(root) {
   const packages = gather(root);
-  const mozilla = packages.flatMap(ownFiles).find((text) => /^Mozilla Public License,? [Vv]ersion 2\.0/.test(text));
-  const shared = new Map(mozilla ? [["MPL-2.0", mozilla]] : []);
+  const shared = sharedTexts(packages);
   const users = new Map();
   for (const found of packages) {
     for (const text of textsFor(found, shared)) {
@@ -161,6 +171,10 @@ islnd and the apps it makes include:
 
   Phosphor Icons ${phosphor} (MIT)
   Google Sans Flex (OFL-1.1)
+
+  EasyList and EasyPrivacy, by the EasyList authors, https://easylist.to (GPL-3.0 or CC BY-SA 3.0).
+  islnd downloads them from there once a week and converts them for WebKit. It sends nothing about
+  you or the sites you visit.
 
 npm packages:
 

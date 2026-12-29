@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { document, gather, textsFor } from "./licenses.mjs";
+import { document, gather, sharedTexts, textsFor } from "./licenses.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -28,6 +28,16 @@ test("a package without a license file gets the text its license names", () => {
   assert.match(text, /Copyright \(c\) Ann/);
 });
 
+test("a package that names a license but holds no text gets one from another package", () => {
+  const shared = sharedTexts(gather(root));
+  const dir = folder({});
+  const [mozilla] = textsFor({ name: "a", version: "1.0.0", license: "MPL-2.0", dir }, shared);
+  assert.match(mozilla, /^Mozilla Public License,? version 2\.0/i);
+  const [apache] = textsFor({ name: "a", version: "1.0.0", license: "Apache-2.0", dir }, shared);
+  assert.match(apache, /^Apache License\s+Version 2\.0, January 2004/);
+  assert.match(apache, /END OF TERMS AND CONDITIONS/);
+});
+
 test("a license there is no text for stops the build", () => {
   const dir = folder({});
   assert.throws(
@@ -49,13 +59,17 @@ test("what ships in the apps is gathered, and nothing that is only used to build
   }
 });
 
-test("the document names islnd, the icons and the font, and holds every text", () => {
+test("the document names islnd, the icons, the font and the block lists, and holds every text", () => {
   const text = document(root);
   assert.match(text, /^islnd is MIT-licensed\./);
   assert.ok(text.indexOf("Rust crates:") < text.indexOf("Permission is hereby granted"), "the list comes first");
   assert.match(text, /Copyright \(c\) 2026 Thomas Guillot/);
   assert.match(text, /Phosphor Icons .*MIT/);
   assert.match(text, /Google Sans Flex .*OFL-1\.1/);
+  const credit =
+    "EasyList and EasyPrivacy, by the EasyList authors, https://easylist.to (GPL-3.0 or CC BY-SA 3.0). islnd downloads them from there once a week and converts them for WebKit. It sends nothing about you or the sites you visit.";
+  const include = text.slice(text.indexOf("include:"), text.indexOf("npm packages:"));
+  assert.ok(include.replace(/\s+/g, " ").includes(credit), "the block lists");
   assert.match(text, /SIL OPEN FONT LICENSE Version 1\.1/);
   assert.match(text, /Copyright \(c\) 2023 Phosphor Icons/);
   for (const { name, version } of gather(root)) assert.ok(text.includes(`${name} ${version}`), name);

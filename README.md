@@ -14,6 +14,8 @@ It runs on macOS 13 or later, on Apple silicon.
 - `crates/islnd-core` holds the logic both share, `crates/islnd-site` reads a
   website's name and icon, and `crates/islnd-make` is a command line tool that
   makes apps.
+- `crates/islnd-filters` downloads EasyList and EasyPrivacy and turns them into
+  WebKit's rules, which `crates/islnd-rules` compiles and opens.
 - `packages/ui` holds the colors, type and icon artwork.
 
 ## What you need
@@ -68,4 +70,5 @@ pnpm --dir app exec playwright-core install webkit
 
 MIT, see [LICENSE](LICENSE). The app uses [Phosphor icons](https://phosphoricons.com)
 (MIT) and [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
-(SIL Open Font License). About islnd lists everything else it includes.
+(SIL Open Font License), and downloads [EasyList and EasyPrivacy](https://easylist.to)
+(GPL-3.0 or CC BY-SA 3.0). About islnd lists everything else it includes.
