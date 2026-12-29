@@ -6,7 +6,10 @@ mod presets;
 mod record;
 mod store;
 
-pub use bundle::{Template, find_installed, install, installed_version};
+pub use bundle::{
+    Refreshed, Running, SystemRunning, Template, create, find_installed, install,
+    installed_version, refresh, update,
+};
 pub use paths::Paths;
 pub use presets::{Preset, presets};
 pub use record::{AppId, AppRecord, BUNDLE_PREFIX, IconSource, parse_address, parse_name};
@@ -20,10 +23,25 @@ pub enum Error {
     InvalidAddress(String),
     #[error("This isn't a valid app ID.")]
     InvalidId,
-    #[error("Another app already uses this name: {}", .0.display())]
+    #[error(
+        "There's already an app called {}. Choose another name.",
+        .0.file_stem().unwrap_or_default().to_string_lossy()
+    )]
     NameTaken(PathBuf),
     #[error("The app is running. Quit it and try again.")]
     Running,
+    #[error("{0} isn't installed.")]
+    NotInstalled(String),
+    #[error(
+        "The app was updated, but couldn't be renamed to {}: {source}{}",
+        .target.display(),
+        also_left(.leftover)
+    )]
+    NotRenamed {
+        target: PathBuf,
+        source: io::Error,
+        leftover: Option<(PathBuf, io::Error)>,
+    },
     #[error(
         "The app was updated, but the previous version couldn't be removed. It is at {}: {source}",
         .leftover.display()
@@ -39,4 +57,13 @@ pub enum Error {
     Format(String),
     #[error("{name} failed: {output}")]
     Tool { name: String, output: String },
+}
+
+fn also_left(leftover: &Option<(PathBuf, io::Error)>) -> String {
+    leftover.as_ref().map_or_else(String::new, |(path, e)| {
+        format!(
+            "; the previous version couldn't be removed either ({e}) and is at {}",
+            path.display()
+        )
+    })
 }

@@ -1,6 +1,6 @@
 use std::{
     ffi::CString,
-    fs,
+    fs::{self, File},
     io::{self, ErrorKind},
     os::unix::{
         ffi::OsStrExt,
@@ -10,9 +10,11 @@ use std::{
     process::Command,
 };
 
+use objc2_app_kit::NSRunningApplication;
+use objc2_foundation::NSString;
 use plist::{Dictionary, Value};
 
-use crate::{AppId, AppRecord, Error, IconSource, Paths, store::write_atomically};
+use crate::{AppId, AppRecord, Error, IconSource, Paths, Store, store::write_atomically};
 
 const EXECUTABLE: &str = "islnd-runtime";
 const ICON: &str = "icon.icns";
@@ -26,7 +28,172 @@ pub struct Template {
     pub version: String,
 }
 
+pub trait Running {
+    fn is_running(&self, bundle_id: &str) -> bool;
+}
+
+pub struct SystemRunning;
+
+impl Running for SystemRunning {
+    fn is_running(&self, bundle_id: &str) -> bool {
+        let id = NSString::from_str(bundle_id);
+        !NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refreshed {
+    Updated,
+    Current,
+    Deferred,
+}
+
+pub fn create(record: &AppRecord, template: &Template, paths: &Paths) -> Result<PathBuf, Error> {
+    let _lock = lock(&record.id, paths)?;
+    let fresh = find_installed(record, paths).is_none();
+    let installed = install(record, template, paths);
+    if let Err(e) = &installed
+        && placed(e).is_none()
+    {
+        return installed;
+    }
+    if let Err(cause) = Store::new(paths).save(record) {
+        if fresh {
+            take_back(record, paths).map_err(|(leftover, e)| {
+                io::Error::other(format!(
+                    "The app couldn't be saved ({cause}), and its bundle couldn't be removed ({e}). It is at {}",
+                    leftover.display()
+                ))
+            })?;
+        }
+        return Err(cause);
+    }
+    installed
+}
+
+pub fn update(
+    record: &AppRecord,
+    template: &Template,
+    paths: &Paths,
+    running: &dyn Running,
+) -> Result<PathBuf, Error> {
+    let _lock = lock(&record.id, paths)?;
+    let store = Store::new(paths);
+    let stored = store.load(&record.id)?;
+    if stored.name == record.name && stored.icon == record.icon {
+        store.save(record)?;
+        return Ok(find_installed(record, paths).unwrap_or_else(|| app_path(record, paths)));
+    }
+    let ready = || closed(&stored, paths, running);
+    ready()?;
+    let installed = install_over(record, &stored, template, paths, &ready);
+    if let Err(e) = &installed
+        && placed(e).is_none()
+    {
+        return installed;
+    }
+    store.save(record)?;
+    installed
+}
+
+pub fn refresh(
+    record: &AppRecord,
+    template: &Template,
+    paths: &Paths,
+    running: &dyn Running,
+) -> Result<Refreshed, Error> {
+    let _lock = lock(&record.id, paths)?;
+    // The record passed in may date from before another operation we waited for.
+    let record = Store::new(paths).load(&record.id)?;
+    let app =
+        find_installed(&record, paths).ok_or_else(|| Error::NotInstalled(record.name.clone()))?;
+    if running.is_running(&record.id.bundle_id()) {
+        return Ok(Refreshed::Deferred);
+    }
+    if installed_version(&app).as_ref() == Some(&template.version) {
+        return Ok(Refreshed::Current);
+    }
+    let ready = || closed(&record, paths, running);
+    match install_over(&record, &record, template, paths, &ready) {
+        Ok(_) => Ok(Refreshed::Updated),
+        Err(Error::Running) => Ok(Refreshed::Deferred),
+        Err(e) => Err(e),
+    }
+}
+
+// Held until the file is closed. The file stays, as removing it would split the lock in two.
+fn lock(id: &AppId, paths: &Paths) -> io::Result<File> {
+    let dir = paths.data.join("locks");
+    fs::create_dir_all(&dir)?;
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(format!("{}.lock", id.as_str())))?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn closed(record: &AppRecord, paths: &Paths, running: &dyn Running) -> Result<(), Error> {
+    if running.is_running(&record.id.bundle_id()) {
+        Err(Error::Running)
+    } else if find_installed(record, paths).is_none() {
+        Err(Error::NotInstalled(record.name.clone()))
+    } else {
+        Ok(())
+    }
+}
+
+// The new app, for the errors that leave it working.
+fn placed(error: &Error) -> Option<&Path> {
+    match error {
+        Error::NotRemoved { app, .. } => Some(app),
+        Error::NotRenamed { target, .. } => Some(target),
+        _ => None,
+    }
+}
+
+// Moved aside and checked before deleting, so nothing else that took its place is lost.
+fn take_back(record: &AppRecord, paths: &Paths) -> Result<(), (PathBuf, io::Error)> {
+    let id = &record.id;
+    let Some(new) = listed(id, paths).pop() else {
+        return Ok(());
+    };
+    let app = app_path(record, paths);
+    let staging = tempfile::Builder::new()
+        .prefix(&staging_prefix(id))
+        .tempdir_in(&paths.apps)
+        .map_err(|e| (app.clone(), e))?
+        .keep();
+    let out = staging.join(OUT);
+    let result = match rename(&app, &out, Rename::Exclusive) {
+        Ok(()) if is_bundle(&out, new, id) => {
+            fs::remove_dir_all(&out).map_err(|e| (out.clone(), e))
+        }
+        Ok(()) => rename(&out, &app, Rename::Exclusive)
+            .map_err(|e| (out.clone(), stranded(&app, &out, e))),
+        Err(e) => Err((app, e)),
+    };
+    discard(&staging);
+    if result.is_ok() {
+        let _ = fs::remove_file(list_file(id, paths));
+    }
+    result
+}
+
 pub fn install(record: &AppRecord, template: &Template, paths: &Paths) -> Result<PathBuf, Error> {
+    install_over(record, record, template, paths, &|| Ok(()))
+}
+
+// `previous` is the record the installed app was built from, which finds it under its old name.
+// `ready` has the last word before anything is replaced.
+fn install_over(
+    record: &AppRecord,
+    previous: &AppRecord,
+    template: &Template,
+    paths: &Paths,
+    ready: &dyn Fn() -> Result<(), Error>,
+) -> Result<PathBuf, Error> {
     record.validate()?;
     let icon = icon_file(&record.icon, template)?;
     fs::create_dir_all(&paths.apps)?;
@@ -38,7 +205,8 @@ pub fn install(record: &AppRecord, template: &Template, paths: &Paths) -> Result
         .tempdir_in(&paths.apps)?
         .keep();
     let result = build(&staging.join(BUILD), record, template, &icon)
-        .and_then(|()| place(&staging, &target, record, paths, rename));
+        .and_then(|()| ready())
+        .and_then(|()| place(&staging, &target, previous, paths, rename));
     discard(&staging);
     result.map(|()| target)
 }
@@ -307,15 +475,24 @@ fn place(
     let new = inode(&staging.join(BUILD))?;
     let mut inodes: Vec<_> = original.iter().map(|(_, old)| *old).collect();
     inodes.push(new);
+    let before = listed(id, paths);
     list(id, paths, &inodes)?;
 
-    match original {
-        Some((app, old)) if taken => replace(staging, &app, target, old, id, rename)?,
-        original => move_in(staging, target, original, id, rename)?,
+    let result = match original {
+        Some((app, old)) if taken => replace(staging, &app, target, old, id, rename),
+        original => move_in(staging, target, original, id, rename),
+    };
+    // Failing to tidy the list is harmless, as the numbers left in it name nothing.
+    match &result {
+        Ok(()) => {
+            let _ = list(id, paths, &[new]);
+        }
+        Err(_) if !inode(target).is_ok_and(|found| found == new) => {
+            let _ = list(id, paths, &before);
+        }
+        Err(_) => {}
     }
-    // Failing to drop the old number is harmless, as the bundle it named is gone.
-    let _ = list(id, paths, &[new]);
-    Ok(())
+    result
 }
 
 fn replace(
@@ -327,6 +504,7 @@ fn replace(
     rename: impl Fn(&Path, &Path, Rename) -> io::Result<()>,
 ) -> Result<(), Error> {
     let (build, out) = (staging.join(BUILD), staging.join(OUT));
+    let new = inode(&build)?;
     // The old bundle must not end up under the name that cleanup deletes.
     rename(&build, &out, Rename::Plain)?;
     if let Err(e) = rename(&out, target, Rename::Swap) {
@@ -335,18 +513,34 @@ fn replace(
     }
     if !is_bundle(&out, old, id) {
         rename(&out, target, Rename::Swap).map_err(|e| stranded(target, &out, e))?;
+        // Only our build may go back under the name that cleanup deletes.
+        if !inode(&out).is_ok_and(|found| found == new) {
+            return Err(io::Error::other(format!(
+                "Something else appeared at {} during the update. It is kept at {}",
+                target.display(),
+                out.display()
+            ))
+            .into());
+        }
         let _ = rename(&out, &build, Rename::Plain);
         return Err(Error::NameTaken(target.to_owned()));
     }
     let removed = remove(&out, target);
     // The swap kept the old entry's name, which may differ in case or composition.
-    if app.file_name() != target.file_name() {
-        rename(app, target, Rename::Plain).map_err(|e| {
-            io::Error::other(format!(
-                "The app was updated, but couldn't be renamed to {}: {e}",
-                target.display()
-            ))
-        })?;
+    if app.file_name() != target.file_name()
+        && let Err(source) = rename(app, target, Rename::Plain)
+    {
+        let leftover = match removed {
+            Err(Error::NotRemoved {
+                leftover, source, ..
+            }) => Some((leftover, source)),
+            _ => None,
+        };
+        return Err(Error::NotRenamed {
+            target: target.to_owned(),
+            source,
+            leftover,
+        });
     }
     removed
 }
@@ -695,6 +889,70 @@ mod tests {
         );
         assert_eq!(s.apps(), owned(&[("Mail.app", "old"), ("Work.app", "new")]));
         assert_eq!(s.found(), Some("new".into()));
+    }
+
+    #[test]
+    fn a_failed_placement_restores_the_list() {
+        for name in ["Mail.app", "Work.app"] {
+            let s = setup("Mail.app");
+            let old = inode(&s.path("Mail.app")).unwrap();
+            s.place(name, |f, t, m| match m {
+                Rename::Plain => rename(f, t, m),
+                _ => Err(denied()),
+            })
+            .unwrap_err();
+            assert_eq!(listed(&s.id, &s.paths), [old]);
+        }
+    }
+
+    #[test]
+    fn something_else_swapped_back_out_is_not_taken_for_the_build() {
+        let s = setup("Mail.app");
+        let target = s.path("Mail.app");
+        let swaps = Cell::new(0);
+        let error = s
+            .place("Mail.app", |f, t, m| {
+                if m == Rename::Swap {
+                    replace_with_foreign(&target);
+                    if swaps.replace(swaps.get() + 1) > 0 {
+                        fs::write(target.join("marker"), "later").unwrap();
+                    }
+                }
+                rename(f, t, m)
+            })
+            .unwrap_err();
+        let held = s.staging.join(OUT);
+        assert!(
+            error.to_string().contains(held.to_str().unwrap()),
+            "{error}"
+        );
+        assert!(!s.staging.join(BUILD).exists());
+        discard(&s.staging);
+        assert_eq!(marker(&held), "later");
+    }
+
+    #[test]
+    fn a_failed_change_of_case_and_a_failed_removal_are_both_reported() {
+        let s = setup("gmail.app");
+        let old = s.path("gmail.app");
+        let locked = old.join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::write(locked.join("file"), "").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+        let error = s
+            .place("Gmail.app", |f, t, m| {
+                if f == old {
+                    Err(denied())
+                } else {
+                    rename(f, t, m)
+                }
+            })
+            .unwrap_err()
+            .to_string();
+        let held = s.staging.join(OUT);
+        fs::set_permissions(held.join("locked"), fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(error.contains("Gmail.app"), "{error}");
+        assert!(error.contains(held.to_str().unwrap()), "{error}");
     }
 
     #[test]
