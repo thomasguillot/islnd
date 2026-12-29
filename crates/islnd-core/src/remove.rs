@@ -9,7 +9,9 @@ use objc2_foundation::{NSFileManager, NSString, NSURL};
 
 use crate::{
     AppId, Error, Paths, Running, SessionState, Store,
-    bundle::{is_bundle, list, list_file, listed, old_versions, original, remove_leftovers},
+    bundle::{
+        list, list_file, listed, noted, old_versions, original, remove_leftovers, scan, still_ours,
+    },
     lifecycle::{lock, previous_prefix},
     paths::home,
 };
@@ -101,7 +103,7 @@ pub fn delete(
     let _closed = open_lock(id, paths)?;
     match closed_app(id, paths, running)? {
         Some((app, ino)) => {
-            if !is_bundle(&app, ino, id) {
+            if !still_ours(&app, ino, id) {
                 return Err(io::Error::other(format!("{} has just changed", app.display())).into());
             }
             trash.trash(&app)?;
@@ -192,7 +194,8 @@ fn closed_app(
         Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
         _ => {}
     }
-    let found = original(id, name.as_deref(), paths);
+    let found = original(id, name.as_deref(), paths)
+        .or_else(|| noted(&scan(&paths.apps).unread, id, paths));
     let open = match &found {
         Some((app, _)) => running.is_running(&id.bundle_id(), app),
         None => running.is_running_without_bundle(&id.bundle_id()),

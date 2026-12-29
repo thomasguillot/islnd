@@ -4,7 +4,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use islnd_core::{AppId, AppRecord, Error, IconSource, Paths, Running, Template, create, repair};
+use islnd_core::{
+    AppId, AppRecord, Error, IconSource, Paths, Running, Template, Trash, create, repair,
+};
 use tempfile::TempDir;
 
 const ICON: &[u8] = b"icns\0\0\0\x08";
@@ -27,8 +29,22 @@ impl Running for OpensLater {
     }
 }
 
+struct Bin {
+    into: PathBuf,
+    taken: Cell<u32>,
+}
+
+impl Trash for Bin {
+    fn trash(&self, path: &Path) -> Result<(), Error> {
+        let n = self.taken.replace(self.taken.get() + 1);
+        fs::rename(path, self.into.join(n.to_string()))?;
+        Ok(())
+    }
+}
+
 struct Setup {
-    _dir: TempDir,
+    dir: TempDir,
+    trash: Bin,
     paths: Paths,
     template: Template,
 }
@@ -42,7 +58,7 @@ impl Setup {
     }
 
     fn repair(&self, id: &AppId, running: &dyn Running) -> Result<PathBuf, Error> {
-        repair(id, &self.template, &self.paths, running).map(|(app, _)| app)
+        repair(id, &self.template, &self.paths, running, &self.trash).map(|(app, _)| app)
     }
 }
 
@@ -53,7 +69,13 @@ fn setup() -> Setup {
     let presets = dir.path().join("presets");
     fs::create_dir(&presets).unwrap();
     fs::write(presets.join("gmail.icns"), ICON).unwrap();
+    let into = dir.path().join("trash");
+    fs::create_dir(&into).unwrap();
     Setup {
+        trash: Bin {
+            into,
+            taken: Cell::new(0),
+        },
         paths: Paths {
             data: dir.path().join("data"),
             apps: dir.path().join("Applications"),
@@ -64,7 +86,7 @@ fn setup() -> Setup {
             version: "1.0.0".into(),
             macos: 26,
         },
-        _dir: dir,
+        dir,
     }
 }
 
@@ -89,24 +111,60 @@ fn a_missing_app_is_built_again_with_the_same_id() {
 }
 
 #[test]
-fn a_broken_bundle_of_ours_is_replaced() {
+fn a_broken_bundle_of_ours_goes_to_the_trash_and_is_built_again() {
+    for part in ["Contents/MacOS/islnd-runtime", "Contents/Info.plist"] {
+        let s = setup();
+        let (record, app) = s.app("Mail");
+        fs::remove_file(app.join(part)).unwrap();
+        fs::write(app.join("kept"), "x").unwrap();
+
+        assert_eq!(s.repair(&record.id, &Fake(false)).unwrap(), app, "{part}");
+
+        assert!(executable(&app).is_file());
+        assert!(info(&app).contains(&record.id.bundle_id()));
+        assert!(s.dir.path().join("trash/0/kept").is_file());
+    }
+}
+
+#[test]
+fn a_whole_app_is_rebuilt_without_the_trash() {
+    let s = setup();
+    let (record, app) = s.app("Mail");
+    s.repair(&record.id, &Fake(false)).unwrap();
+    assert!(executable(&app).is_file());
+    assert_eq!(s.trash.taken.get(), 0);
+}
+
+#[test]
+fn a_broken_bundle_stays_when_its_name_is_taken() {
     let s = setup();
     let (record, app) = s.app("Mail");
     fs::remove_file(executable(&app)).unwrap();
+    let renamed = s.paths.apps.join("Old mail.app");
+    fs::rename(&app, &renamed).unwrap();
+    fs::create_dir(&app).unwrap();
 
-    s.repair(&record.id, &Fake(false)).unwrap();
+    let error = s.repair(&record.id, &Fake(false)).unwrap_err();
 
-    assert!(executable(&app).is_file());
+    assert!(matches!(error, Error::NameTaken(_)), "{error}");
+    assert!(renamed.is_dir());
+    assert_eq!(s.trash.taken.get(), 0);
 }
 
 #[test]
 fn an_app_that_is_not_ours_is_never_replaced() {
-    for broken in [false, true] {
+    for unreadable in [false, true] {
         let s = setup();
         let (record, app) = s.app("Mail");
-        if broken {
-            // Without its Info.plist a bundle can't be told from anyone's.
+        if unreadable {
+            // Without its Info.plist, and without the number install noted.
             fs::remove_file(app.join("Contents/Info.plist")).unwrap();
+            fs::remove_file(
+                s.paths
+                    .data
+                    .join(format!("installed/{}.json", record.id.as_str())),
+            )
+            .unwrap();
         } else {
             let other = info(&app).replace(record.id.as_str(), "aaaaaaaa");
             fs::write(app.join("Contents/Info.plist"), other).unwrap();
@@ -115,8 +173,13 @@ fn an_app_that_is_not_ours_is_never_replaced() {
 
         let error = s.repair(&record.id, &Fake(false)).unwrap_err();
 
-        assert!(matches!(error, Error::NameTaken(_)), "{error}");
+        if unreadable {
+            assert!(matches!(error, Error::Unidentified(_)), "{error}");
+        } else {
+            assert!(matches!(error, Error::NameTaken(_)), "{error}");
+        }
         assert!(app.join("theirs").is_file());
+        assert_eq!(s.trash.taken.get(), 0);
     }
 }
 

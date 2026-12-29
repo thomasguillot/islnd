@@ -1,19 +1,27 @@
+mod changes;
 mod command_names;
 mod commands;
 mod dto;
 mod error;
 mod icons;
+mod look_ups;
 mod mac;
 mod maker;
 mod only_one;
 mod picture;
+mod updates;
 
-use std::{path::PathBuf, sync::Arc, thread, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    thread,
+    time::Duration,
+};
 
 use islnd_core::{BUNDLE_PREFIX, Paths, SiteData, macos_major};
 use only_one::Claim;
 use tauri::{
-    App, Builder, Context, Manager, Runtime, Url, WebviewWindowBuilder,
+    App, Builder, Context, Manager, RunEvent, Runtime, Url, WebviewWindowBuilder,
     webview::{NewWindowResponse, PermissionResponse},
 };
 
@@ -23,6 +31,12 @@ pub use error::ErrorCode;
 pub use maker::{Maker, Setup, System};
 
 const QUIT_WAIT: Duration = Duration::from_secs(10);
+// How long quitting Islnd waits for a change to an app to end.
+const EXIT_WAIT: Duration = Duration::from_secs(15);
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub fn context<R: Runtime>() -> Context<R> {
     tauri::generate_context!()
@@ -108,10 +122,20 @@ pub fn run() {
             start(app, places)?;
             Ok(())
         })
-        .run(context());
-    if let Err(e) = result {
-        eprintln!("{e}");
-        std::process::exit(1);
+        .build(context());
+    match result {
+        // Closing the window and quitting from the menu or the Dock both end here.
+        Ok(app) => app.run(|app, event| {
+            if let RunEvent::Exit = event
+                && let Some(maker) = app.try_state::<Arc<Maker>>()
+            {
+                maker.wait_for_changes(EXIT_WAIT);
+            }
+        }),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
     }
 }
 

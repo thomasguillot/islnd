@@ -53,13 +53,13 @@ pub async fn list_apps<R: Runtime>(
 #[tauri::command]
 pub async fn look_up_site(maker: Shared<'_>, url: String) -> Result<Site, Failure> {
     let url = parse_address(&url)?;
-    let stop = maker.next_look_up();
+    let stop = maker.look_ups.next();
     run(maker, move |maker| maker.look_up(&url, &stop)).await
 }
 
 #[tauri::command]
 pub async fn cancel_look_up(maker: Shared<'_>) -> Result<(), Failure> {
-    maker.cancel_look_up();
+    maker.look_ups.cancel();
     Ok(())
 }
 

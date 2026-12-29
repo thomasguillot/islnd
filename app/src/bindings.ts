@@ -30,6 +30,9 @@ export const errorCodes = [
   "still_open",
   "app_not_found",
   "app_damaged",
+  "app_broken",
+  "app_unidentified",
+  "busy",
   "template_missing",
   "build_failed",
   "open_failed",
@@ -73,12 +76,19 @@ export interface Draft {
   iconDesign: Record<string, unknown> | null;
 }
 
+/**
+ * `missing` and `broken` can be repaired or deleted. `damaged` (its record can't be read) and
+ * `unknown` (installed, without a record) can only be deleted.
+ */
+export type Status = "ok" | "missing" | "broken" | "damaged" | "unknown";
+
 export interface App {
   id: string;
-  /** Null when the app is damaged, as is the address. */
+  /** Null when the app is damaged. */
   name: string | null;
+  /** Null when the app is damaged or unknown. */
   url: string | null;
-  status: "ok" | "missing" | "damaged";
+  status: Status;
   open: boolean;
   /** Seconds since 1970. */
   lastOpened: number | null;
@@ -141,7 +151,7 @@ export const lookUpSite = (url: string) => call<Site>("look_up_site", { url });
 export const cancelLookUp = () => call<null>("cancel_look_up");
 export const makeApp = (draft: Draft) => call<App>("make_app", { draft });
 export const changeApp = (id: string, draft: Draft) => call<App>("change_app", { id, draft });
-/** Builds a missing app again, keeping its ID and so its login. */
+/** Builds a missing or broken app again, keeping its ID and so its login. */
 export const repairApp = (id: string) => call<App>("repair_app", { id });
 export const deleteApp = (id: string, removeDataAnyway: boolean) =>
   call<Deleted>("delete_app", { id, removeDataAnyway });

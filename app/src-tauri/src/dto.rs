@@ -49,7 +49,12 @@ pub enum Set {
 pub enum Status {
     Ok,
     Missing,
+    /// Ours, but with a part missing or unreadable. It can be repaired.
+    Broken,
+    /// The record can't be read. It can only be deleted.
     Damaged,
+    /// Installed, but without a record. It can only be deleted.
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize)]
