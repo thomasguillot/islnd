@@ -271,6 +271,15 @@ pub enum Installed {
     Missing,
 }
 
+impl Installed {
+    pub fn bundle(&self) -> Option<&Path> {
+        match self {
+            Self::Whole(app) | Self::Broken(app) => Some(app),
+            Self::Missing => None,
+        }
+    }
+}
+
 pub fn installed(record: &AppRecord, paths: &Paths) -> Installed {
     state(&scan(&paths.apps), record, paths)
 }

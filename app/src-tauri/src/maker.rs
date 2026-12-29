@@ -3,7 +3,10 @@ use std::{
     fs,
     io::{self, ErrorKind},
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock, TryLockError, atomic::AtomicBool},
+    sync::{
+        Mutex, OnceLock, TryLockError,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -129,6 +132,11 @@ impl Maker {
         })
     }
 
+    // The app as it is on disk now.
+    fn current(&self, record: &AppRecord) -> App {
+        self.summary(record, &installed(record, &self.setup.paths))
+    }
+
     fn summary(&self, record: &AppRecord, installed: &Installed) -> App {
         let id = &record.id;
         let (status, bundle) = match installed {
@@ -244,8 +252,7 @@ impl Maker {
         // Held while the app is made, so a second press waits for the first and gets its app.
         let mut made = locked(&self.made);
         if let Some(id) = made.get(token) {
-            let record = self.load(id)?;
-            return Ok(self.summary(&record, &installed(&record, &self.setup.paths)));
+            return Ok(self.current(&self.load(id)?));
         }
         let name = parse_name(&draft.name)?;
         let url = parse_address(&draft.url)?;
@@ -257,7 +264,7 @@ impl Maker {
         record.icon_design.clone_from(&draft.icon_design);
         let (_, saved) = create(&record, &self.template()?, &self.setup.paths)?;
         made.insert(token.clone(), saved.id.clone());
-        Ok(self.summary(&saved, &installed(&saved, &self.setup.paths)))
+        Ok(self.current(&saved))
     }
 
     pub fn change(&self, id: &str, draft: &Draft) -> Result<App, Failure> {
@@ -283,7 +290,7 @@ impl Maker {
         if installed_version(&app).as_ref() == Some(&template.version) {
             locked(&self.waiting).remove(&id);
         }
-        Ok(self.summary(&saved, &installed(&saved, paths)))
+        Ok(self.current(&saved))
     }
 
     /// Builds the app again from its record, only ever because the person asked.
@@ -295,17 +302,16 @@ impl Maker {
         let template = self.template()?;
         let (_, record) = repair(&id, &template, paths, &*self.system, &*self.system)?;
         locked(&self.waiting).remove(&id);
-        Ok(self.summary(&record, &installed(&record, paths)))
+        Ok(self.current(&record))
     }
 
     pub fn delete(&self, id: &str, remove_data_anyway: bool) -> Result<Deleted, Failure> {
         let id = AppId::parse(id)?;
         let paths = &self.setup.paths;
         let _change = self.changes.begin();
-        let gone = |file: PathBuf| matches!(fs::symlink_metadata(file), Err(e) if e.kind() == ErrorKind::NotFound);
         // What a delete removes last, so without both there is nothing left to delete.
-        let deleted = gone(Store::new(paths).file(&id))
-            && gone(paths.data.join(format!("installed/{}.json", id.as_str())));
+        let deleted = is_gone(&Store::new(paths).file(&id))
+            && is_gone(&paths.data.join(format!("installed/{}.json", id.as_str())));
         let leftovers = if deleted {
             Vec::new()
         } else {
@@ -353,14 +359,10 @@ impl Maker {
     pub fn quit(&self, id: &str) -> Result<(), Failure> {
         let id = AppId::parse(id)?;
         let bundle_id = id.bundle_id();
-        let app =
-            self.load(&id)
-                .ok()
-                .and_then(|record| match installed(&record, &self.setup.paths) {
-                    Installed::Whole(app) | Installed::Broken(app) => Some(app),
-                    Installed::Missing => None,
-                });
-        let running = || match &app {
+        let found = self.load(&id).map_or(Installed::Missing, |record| {
+            installed(&record, &self.setup.paths)
+        });
+        let running = || match found.bundle() {
             Some(app) => self.system.is_running(&bundle_id, app),
             None => self.system.is_running_without_bundle(&bundle_id),
         };
@@ -382,7 +384,7 @@ impl Maker {
         let id = AppId::parse(id)?;
         let record = self.load(&id)?;
         Ok(Details {
-            app: self.summary(&record, &installed(&record, &self.setup.paths)),
+            app: self.current(&record),
             data_size: self.setup.data.size(&id),
             preset: match &record.icon {
                 IconSource::Preset(slug) => Some(slug.clone()),
@@ -394,7 +396,7 @@ impl Maker {
 
     pub fn look_up(&self, url: &Url, stop: &AtomicBool) -> Result<Site, Failure> {
         let found = self.system.look_up(url, stop);
-        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+        if stop.load(Ordering::SeqCst) {
             return Err(ErrorCode::LookUpCancelled.into());
         }
         Ok(look_ups::site(url, found))
@@ -411,6 +413,11 @@ impl Maker {
             .map(|path| picture::read(&path))
             .transpose()
     }
+}
+
+// Only a certain "not there": a file that can't be looked at still counts.
+fn is_gone(file: &Path) -> bool {
+    matches!(fs::symlink_metadata(file), Err(e) if e.kind() == ErrorKind::NotFound)
 }
 
 fn bundle_icon(app: &Path) -> PathBuf {

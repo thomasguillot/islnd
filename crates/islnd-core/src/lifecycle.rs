@@ -305,9 +305,9 @@ pub fn repair(
     let checked = || -> Result<Option<(PathBuf, u64)>, Error> {
         let bundle_id = id.bundle_id();
         let state = installed(&record, paths);
-        let open = match &state {
-            Installed::Whole(app) | Installed::Broken(app) => running.is_running(&bundle_id, app),
-            Installed::Missing => running.is_running_without_bundle(&bundle_id),
+        let open = match state.bundle() {
+            Some(app) => running.is_running(&bundle_id, app),
+            None => running.is_running_without_bundle(&bundle_id),
         };
         if open {
             return Err(Error::Running);
