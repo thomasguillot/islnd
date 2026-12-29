@@ -1,7 +1,7 @@
 use std::{
     fs,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use tempfile::NamedTempFile;
@@ -22,11 +22,7 @@ impl Store {
     pub fn save(&self, r: &AppRecord) -> Result<(), Error> {
         r.validate()?;
         let json = serde_json::to_vec_pretty(r).map_err(format_error)?;
-        fs::create_dir_all(&self.dir)?;
-        let mut file = NamedTempFile::new_in(&self.dir)?;
-        file.write_all(&json)?;
-        file.as_file().sync_all()?;
-        file.persist(self.file(&r.id)).map_err(io::Error::from)?;
+        write_atomically(&self.file(&r.id), &json)?;
         Ok(())
     }
 
@@ -67,6 +63,16 @@ impl Store {
     fn file(&self, id: &AppId) -> PathBuf {
         self.dir.join(format!("{}.json", id.as_str()))
     }
+}
+
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(dir)?;
+    let mut file = NamedTempFile::new_in(dir)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
 }
 
 fn format_error(e: serde_json::Error) -> Error {

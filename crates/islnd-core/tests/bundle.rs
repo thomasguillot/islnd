@@ -1,13 +1,15 @@
 use std::{
     fs,
-    os::unix::fs::{PermissionsExt, symlink},
+    os::{
+        macos::fs::MetadataExt as _,
+        unix::fs::{MetadataExt, PermissionsExt, symlink},
+    },
     path::{Path, PathBuf},
     process::Command,
 };
 
 use islnd_core::{
-    AppId, AppRecord, Error, IconSource, Paths, Template, find_installed, install,
-    installed_version,
+    AppRecord, Error, IconSource, Paths, Template, find_installed, install, installed_version,
 };
 use tempfile::TempDir;
 use url::Url;
@@ -120,13 +122,17 @@ fn fake_app(app: &Path, bundle_id: &str) {
 }
 
 fn assert_name_taken(s: &Setup, record: &AppRecord, occupied: &Path) {
-    let before = snapshot(&s.paths.apps);
+    let state = || {
+        let data = s.paths.data.exists().then(|| snapshot(&s.paths.data));
+        (snapshot(&s.paths.apps), data)
+    };
+    let before = state();
     let result = s.install(record);
     assert!(
         matches!(&result, Err(Error::NameTaken(path)) if path == occupied),
         "{result:?}"
     );
-    assert_eq!(snapshot(&s.paths.apps), before);
+    assert_eq!(state(), before);
 }
 
 #[test]
@@ -360,22 +366,23 @@ fn anything_else_at_the_target_is_untouched() {
 #[test]
 fn find_installed_stays_inside_the_folder() {
     let s = setup();
-    let id = AppId::random();
-    assert_eq!(find_installed(&id, &s.paths), None);
+    let record = record("Mail");
+    assert_eq!(find_installed(&record.id, &s.paths), None);
 
+    let app = s.install(&record).unwrap();
     let outside = s.dir.path().join("Outside.app");
-    fake_app(&outside, &id.bundle_id());
-    fs::create_dir_all(&s.paths.apps).unwrap();
-    symlink(&outside, s.paths.apps.join("Linked.app")).unwrap();
-    fake_app(&s.paths.apps.join("Folder/Nested.app"), &id.bundle_id());
-    fs::write(s.paths.apps.join("File.app"), "").unwrap();
-    fake_app(&s.paths.apps.join("Broken.app"), "");
-    fs::write(s.paths.apps.join("Broken.app/Contents/Info.plist"), "<").unwrap();
-    assert_eq!(find_installed(&id, &s.paths), None);
+    fs::rename(&app, &outside).unwrap();
+    symlink(&outside, &app).unwrap();
+    assert_eq!(find_installed(&record.id, &s.paths), None);
+    fs::remove_file(&app).unwrap();
 
-    let app = s.paths.apps.join("Real.app");
-    fake_app(&app, &id.bundle_id());
-    assert_eq!(find_installed(&id, &s.paths), Some(app));
+    let nested = s.paths.apps.join("Folder");
+    fs::create_dir(&nested).unwrap();
+    fs::rename(&outside, nested.join("Mail.app")).unwrap();
+    assert_eq!(find_installed(&record.id, &s.paths), None);
+
+    fs::rename(nested.join("Mail.app"), &app).unwrap();
+    assert_eq!(find_installed(&record.id, &s.paths), Some(app));
 }
 
 #[test]
@@ -429,16 +436,6 @@ fn copy_app(from: &Path, to: &Path) {
     assert!(status.success());
 }
 
-fn named_app(app: &Path, bundle_id: &str, name: &str) {
-    fake_app(app, bundle_id);
-    let file = app.join("Contents/Info.plist");
-    let mut info = plist::Value::from_file(&file).unwrap();
-    info.as_dictionary_mut()
-        .unwrap()
-        .insert("CFBundleName".into(), name.into());
-    info.to_file_xml(file).unwrap();
-}
-
 #[test]
 fn a_copy_the_user_made_is_never_touched() {
     let s = setup();
@@ -458,30 +455,15 @@ fn a_copy_the_user_made_is_never_touched() {
 }
 
 #[test]
-fn renaming_onto_our_own_copy_replaces_only_that_copy() {
+fn renaming_onto_our_own_copy_is_refused() {
     let s = setup();
     let mut record = record("Mail");
     let app = s.install(&record).unwrap();
     let copy = s.paths.apps.join("Work.app");
     copy_app(&app, &copy);
-    let before = snapshot(&app);
     record.name = "Work".into();
-    s.install(&record).unwrap();
-    assert_eq!(snapshot(&app), before);
-    assert_eq!(plist(&copy, "CFBundleName"), "Work");
-}
-
-#[test]
-fn find_installed_prefers_the_app_named_after_itself() {
-    let s = setup();
-    let id = AppId::random();
-    named_app(&s.paths.apps.join("B copy.app"), &id.bundle_id(), "Mail");
-    named_app(&s.paths.apps.join("A copy.app"), &id.bundle_id(), "Mail");
-    let first = s.paths.apps.join("A copy.app");
-    assert_eq!(find_installed(&id, &s.paths), Some(first));
-    let original = s.paths.apps.join("Mail.app");
-    named_app(&original, &id.bundle_id(), "Mail");
-    assert_eq!(find_installed(&id, &s.paths), Some(original));
+    assert_name_taken(&s, &record, &copy);
+    assert_eq!(find_installed(&record.id, &s.paths), Some(app));
 }
 
 #[test]
@@ -492,37 +474,185 @@ fn a_name_of_the_longest_length_installs() {
 }
 
 #[test]
-fn leftover_build_folders_of_this_record_are_removed() {
+fn leftover_cleanup_deletes_only_unplaced_builds() {
     let s = setup();
     let record = record("Mail");
     let id = record.id.as_str();
     let apps = &s.paths.apps;
-    fs::create_dir_all(apps.join(format!(".islnd-{id}-partial/new.app/Contents"))).unwrap();
-    fake_app(
-        &apps.join(format!(".islnd-{id}-old/new.app")),
-        &record.id.bundle_id(),
-    );
-    fake_app(
-        &apps.join(format!(".islnd-{id}-foreign/new.app")),
-        "com.example.mail",
-    );
-    fs::create_dir(apps.join(".islnd-abcd2345-other")).unwrap();
-    fs::create_dir(apps.join(".islnd-kept-x")).unwrap();
+    let folder = |name: &str| apps.join(format!(".islnd-{id}-{name}"));
+    fs::create_dir_all(folder("partial").join("build.app/Contents")).unwrap();
+    fs::create_dir_all(folder("mixed").join("build.app")).unwrap();
+    fake_app(&folder("mixed").join("out.app"), &record.id.bundle_id());
+    fake_app(&folder("unknown").join("new.app"), &record.id.bundle_id());
+    fs::create_dir_all(apps.join(".islnd-abcd2345-other/build.app")).unwrap();
     let outside = s.dir.path().join("outside");
-    fs::create_dir(&outside).unwrap();
-    fs::write(outside.join("file"), "keep").unwrap();
-    symlink(&outside, apps.join(format!(".islnd-{id}-link"))).unwrap();
+    fs::create_dir_all(outside.join("build.app")).unwrap();
+    symlink(&outside, folder("link")).unwrap();
 
     s.install(&record).unwrap();
 
     let mut expected = vec![
-        format!(".islnd-{id}-foreign"),
         format!(".islnd-{id}-link"),
+        format!(".islnd-{id}-mixed"),
+        format!(".islnd-{id}-unknown"),
         ".islnd-abcd2345-other".to_owned(),
-        ".islnd-kept-x".to_owned(),
         "Mail.app".to_owned(),
     ];
     expected.sort();
     assert_eq!(s.entries(), expected);
-    assert!(outside.join("file").exists());
+    assert!(!folder("mixed").join("build.app").exists());
+    assert!(folder("mixed").join("out.app/Contents").exists());
+    assert!(folder("unknown").join("new.app/Contents").exists());
+    assert!(apps.join(".islnd-abcd2345-other/build.app").exists());
+    assert!(outside.join("build.app").exists());
+}
+
+fn chflags(flag: &str, path: &Path) {
+    let status = Command::new("/usr/bin/chflags")
+        .args(["-R", flag])
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+struct Unlock<'a>(&'a Path);
+
+impl Drop for Unlock<'_> {
+    fn drop(&mut self) {
+        chflags("nouchg", self.0);
+    }
+}
+
+fn flags_and_mode(path: &Path) -> (u32, u32) {
+    let meta = fs::symlink_metadata(path).unwrap();
+    (meta.st_flags(), meta.mode() & 0o7777)
+}
+
+#[test]
+fn a_renamed_original_is_replaced_and_the_copy_beside_it_survives() {
+    let s = setup();
+    let record = record("Mail");
+    let app = s.install(&record).unwrap();
+    let renamed = s.paths.apps.join("Post.app");
+    fs::rename(&app, &renamed).unwrap();
+    let copy = s.paths.apps.join("Backup.app");
+    copy_app(&renamed, &copy);
+    let before = snapshot(&copy);
+    assert_eq!(find_installed(&record.id, &s.paths), Some(renamed));
+
+    let app = s.install(&record).unwrap();
+
+    assert_eq!(s.entries(), ["Backup.app", "Mail.app"]);
+    assert_eq!(snapshot(&copy), before);
+    assert_eq!(find_installed(&record.id, &s.paths), Some(app));
+}
+
+#[test]
+fn a_copy_left_after_the_original_was_deleted_survives() {
+    let s = setup();
+    let record = record("Mail");
+    let app = s.install(&record).unwrap();
+    let copy = s.paths.apps.join("My backup.app");
+    copy_app(&app, &copy);
+    fs::remove_dir_all(&app).unwrap();
+    let before = snapshot(&copy);
+    assert_eq!(find_installed(&record.id, &s.paths), None);
+
+    s.install(&record).unwrap();
+
+    assert_eq!(s.entries(), ["Mail.app", "My backup.app"]);
+    assert_eq!(snapshot(&copy), before);
+}
+
+#[test]
+fn without_a_readable_list_nothing_counts_as_installed() {
+    let s = setup();
+    let record = record("Mail");
+    let app = s.install(&record).unwrap();
+    let list = s
+        .paths
+        .data
+        .join(format!("installed/{}.json", record.id.as_str()));
+    for broken in ["[", ""] {
+        fs::write(&list, broken).unwrap();
+        assert_eq!(find_installed(&record.id, &s.paths), None);
+        assert_name_taken(&s, &record, &app);
+    }
+    fs::remove_file(&list).unwrap();
+    assert_eq!(find_installed(&record.id, &s.paths), None);
+    assert_name_taken(&s, &record, &app);
+}
+
+#[test]
+fn an_unreadable_neighbor_is_skipped() {
+    let s = setup();
+    let record = record("Mail");
+    s.install(&record).unwrap();
+    let locked = s.paths.apps.join("Locked.app");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = s.install(&record);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(find_installed(&record.id, &s.paths), Some(result.unwrap()));
+}
+
+#[test]
+fn an_old_app_that_cannot_be_deleted_is_reported() {
+    for name in ["Mail", "Work"] {
+        let s = setup();
+        let _unlock = Unlock(s.dir.path());
+        let mut record = record("Mail");
+        let app = s.install(&record).unwrap();
+        chflags("uchg", &app.join("Contents/Resources/icon.icns"));
+        record.name = name.into();
+
+        let result = s.install(&record);
+
+        let target = s.paths.apps.join(format!("{name}.app"));
+        let Err(Error::NotRemoved {
+            app: new, leftover, ..
+        }) = result
+        else {
+            panic!("{result:?}");
+        };
+        assert_eq!(new, target);
+        assert!(leftover.join("Contents/Resources/icon.icns").exists());
+        assert!(codesign_verify(&target));
+        assert_eq!(find_installed(&record.id, &s.paths), Some(target.clone()));
+
+        assert_eq!(s.install(&record).unwrap(), target);
+        assert!(leftover.join("Contents/Resources/icon.icns").exists());
+    }
+}
+
+#[test]
+fn only_the_bytes_of_the_icon_and_runtime_are_copied() {
+    let s = setup();
+    let _unlock = Unlock(s.dir.path());
+    let icon = s.template.presets.join("gmail.icns");
+    let status = Command::new("/usr/bin/xattr")
+        .args(["-w", "com.apple.ResourceFork", "fork"])
+        .arg(&icon)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    fs::set_permissions(&icon, fs::Permissions::from_mode(0o400)).unwrap();
+    fs::set_permissions(&s.template.runtime, fs::Permissions::from_mode(0o500)).unwrap();
+    chflags("uchg", &icon);
+    chflags("uchg", &s.template.runtime);
+
+    let record = record("Mail");
+    let app = s.install(&record).unwrap();
+
+    let copied = app.join("Contents/Resources/icon.icns");
+    assert_eq!(flags_and_mode(&copied), (0, 0o644));
+    assert_eq!(fs::read(&copied).unwrap(), ICON);
+    assert!(!xattrs(&app).contains("com.apple.ResourceFork"));
+    assert_eq!(
+        flags_and_mode(&app.join("Contents/MacOS/islnd-runtime")),
+        (0, 0o755)
+    );
+    s.install(&record).unwrap();
+    assert_eq!(s.entries(), ["Mail.app"]);
 }

@@ -24,6 +24,15 @@ pub enum Error {
     NameTaken(PathBuf),
     #[error("The app is running. Quit it and try again.")]
     Running,
+    #[error(
+        "The app was updated, but the previous version couldn't be removed. It is at {}: {source}",
+        .leftover.display()
+    )]
+    NotRemoved {
+        app: PathBuf,
+        leftover: PathBuf,
+        source: io::Error,
+    },
     #[error(transparent)]
     Io(#[from] io::Error),
     #[error("The app's data couldn't be read: {0}")]
