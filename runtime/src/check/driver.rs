@@ -37,7 +37,7 @@ pub struct Driver {
 /// The Edit menu needs one to know what it acts on.
 fn stand_in_as_key_window() {
     unsafe extern "C-unwind" fn main(_: *const AnyObject, _: Sel) -> *mut NSWindow {
-        let window = window::native().filter(|window| window.attachedSheet().is_none());
+        let window = window::native().map(|window| window.attachedSheet().unwrap_or(window));
         window.map_or(std::ptr::null_mut(), Retained::autorelease_ptr)
     }
     let with = main as *const ();

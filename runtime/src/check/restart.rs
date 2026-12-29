@@ -222,7 +222,7 @@ impl Driver {
     }
 
     pub fn restored(&self) {
-        expect("four tabs are back", self.tab_ids().len().to_string(), "4");
+        self.wait("four tabs are back", || self.tab_ids().len() == 4);
         let titles = js(
             &self.toolbar,
             "[...document.querySelectorAll('[role=tab]')].map(t=>t.textContent).join()",

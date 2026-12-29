@@ -97,14 +97,14 @@ fn stop(message: &str, mtm: MainThreadMarker) {
 }
 
 fn run(record: AppRecord, held: File) {
+    #[cfg(debug_assertions)]
+    let record = check::prepare(record);
+
     let mut context = tauri::generate_context!();
     context.config_mut().identifier = record.id.bundle_id();
     context.config_mut().product_name = Some(record.name.clone());
     context.package_info_mut().name = record.name.clone();
     context.set_default_window_icon(None);
-
-    #[cfg(debug_assertions)]
-    check::prepare(&record);
 
     let result = tauri::Builder::default()
         .enable_macos_default_menu(false)

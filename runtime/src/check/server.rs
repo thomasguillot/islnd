@@ -1,8 +1,11 @@
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Write},
-    net::TcpListener,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    net::{Shutdown, TcpListener, TcpStream},
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    },
     thread::{self, sleep},
     time::Duration,
 };
@@ -26,16 +29,23 @@ fn listen() -> TcpListener {
 
 fn serve(first: TcpListener) {
     let mut listener = Some(first);
+    let mut open: Vec<Weak<TcpStream>> = Vec::new();
     loop {
         if !UP.load(SeqCst) {
             listener = None;
+            for stream in open.drain(..).filter_map(|stream| stream.upgrade()) {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
         } else if listener.is_none() {
             listener = Some(listen());
         }
         match listener.as_ref().map(TcpListener::accept) {
             Some(Ok((stream, _))) => {
+                let stream = Arc::new(stream);
+                open.retain(|stream| stream.strong_count() > 0);
+                open.push(Arc::downgrade(&stream));
                 thread::spawn(move || {
-                    let _ = answer(stream);
+                    let _ = answer(&stream);
                 });
             }
             _ => sleep(Duration::from_millis(5)),
@@ -43,9 +53,9 @@ fn serve(first: TcpListener) {
     }
 }
 
-fn answer(mut stream: std::net::TcpStream) -> std::io::Result<()> {
+fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
-    let mut lines = BufReader::new(stream.try_clone()?).lines();
+    let mut lines = BufReader::new(stream).lines();
     let request = lines.next().transpose()?.unwrap_or_default();
     let mut headers = HashMap::new();
     while let Some(line) = lines.next().transpose()?.filter(|line| !line.is_empty()) {
@@ -86,7 +96,7 @@ fn answer(mut stream: std::net::TcpStream) -> std::io::Result<()> {
     )
 }
 
-fn file(mut stream: std::net::TcpStream, query: &str) -> std::io::Result<()> {
+fn file(mut stream: &TcpStream, query: &str) -> std::io::Result<()> {
     let query: HashMap<_, _> = query
         .split('&')
         .filter_map(|pair| pair.split_once('='))
