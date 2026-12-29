@@ -41,9 +41,9 @@ const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
         <fieldset>
           <legend class="label">Icon</legend>
           <div class="symbols">
-            <label title="Letter P"><input type="radio" name="symbol" value="letter" aria-label="Letter P" /><b id="letter">P</b></label>
+            <label title="Letter P"><input type="radio" autocomplete="off" name="symbol" value="letter" aria-label="Letter P" /><b id="letter">P</b></label>
             {symbols.map(({ name, label, path }) => (
-              <label title={label}><input type="radio" name="symbol" value={name} aria-label={label} checked={name === demo.symbol} /><svg viewBox="0 0 256 256" aria-hidden="true"><path d={path} /></svg></label>
+              <label title={label}><input type="radio" autocomplete="off" name="symbol" value={name} aria-label={label} checked={name === demo.symbol} /><svg viewBox="0 0 256 256" aria-hidden="true"><path d={path} /></svg></label>
             ))}
           </div>
           <p class="hint">The app has 1,512 symbols to choose from.</p>
@@ -52,7 +52,7 @@ const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
           <legend class="label">Color</legend>
           <div class="colors">
             {tileColors.map((color) => (
-              <label class={color} title={color}><input type="radio" name="color" value={color} aria-label={capitalize(color)} checked={color === demo.color} /><i></i></label>
+              <label class={color} title={color}><input type="radio" autocomplete="off" name="color" value={color} aria-label={capitalize(color)} checked={color === demo.color} /><i></i></label>
             ))}
           </div>
         </fieldset>
