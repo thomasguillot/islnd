@@ -254,14 +254,14 @@ pub fn refresh(
     let record = Store::new(paths).load(&record.id)?;
     let app =
         find_installed(&record, paths).ok_or_else(|| Error::NotInstalled(record.name.clone()))?;
-    if running.is_running(&record.id.bundle_id(), &app) {
-        return Ok(Refreshed::Deferred);
-    }
     if installed_version(&app).as_ref() == Some(&template.version)
         && has_current_format(&app)
         && installed_icon_set(&app).as_deref() == icon_set(&record.icon, template.macos)
     {
         return Ok(Refreshed::Current);
+    }
+    if running.is_running(&record.id.bundle_id(), &app) {
+        return Ok(Refreshed::Deferred);
     }
     let ready = || closed(&record, paths, running);
     match install_over(&record, &record, template, paths, &ready) {

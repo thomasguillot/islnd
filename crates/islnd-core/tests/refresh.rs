@@ -351,6 +351,14 @@ fn refresh_leaves_a_current_app_alone() {
 }
 
 #[test]
+fn refresh_has_nothing_waiting_for_an_open_app_that_is_current() {
+    let s = setup();
+    let record = record("Mail");
+    s.create(&record).unwrap();
+    assert_eq!(s.refresh(&record, &Fake(true)).unwrap(), Refreshed::Current);
+}
+
+#[test]
 fn refresh_updates_an_old_app_and_keeps_its_bundle_id() {
     let mut s = setup();
     let record = record("Mail");
