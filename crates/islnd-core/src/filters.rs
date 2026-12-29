@@ -40,11 +40,16 @@ impl Filters {
     pub fn current(&self) -> Option<Current> {
         let json = fs::read(self.current_file()).ok()?;
         let current: Current = serde_json::from_slice(&json).ok()?;
-        let named = current.lists.iter().all(|name| is_list_name(name));
-        (current.schema <= SCHEMA && named).then_some(current)
+        let listed = !current.lists.is_empty() && are_list_names(&current.lists);
+        (current.schema <= SCHEMA && listed).then_some(current)
     }
 
     pub fn save(&self, current: &Current) -> Result<(), Error> {
+        if !are_list_names(&current.lists) {
+            return Err(Error::Format(
+                "a list has a name that can't be used".to_owned(),
+            ));
+        }
         let json = serde_json::to_vec_pretty(current).map_err(|e| Error::Format(e.to_string()))?;
         write_atomically(&self.current_file(), &json)?;
         Ok(())
@@ -104,9 +109,11 @@ pub fn wants_filters(paths: &Paths) -> bool {
         .any(|record| blocks(record, &SessionState::load(paths, &record.id)))
 }
 
-fn is_list_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+fn are_list_names(names: &[String]) -> bool {
+    names.iter().all(|name| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+    })
 }

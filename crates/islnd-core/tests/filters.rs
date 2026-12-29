@@ -1,7 +1,7 @@
 use std::fs;
 
 use islnd_core::{
-    AppRecord, Current, Filters, IconSource, Paths, SessionState, Store, wants_filters,
+    AppRecord, Current, Error, Filters, IconSource, Paths, SessionState, Store, wants_filters,
 };
 use tempfile::TempDir;
 
@@ -64,10 +64,42 @@ fn a_damaged_or_newer_file_is_no_lists() {
         r#"{"schema":1,"checked":5,"lists":["a.b"]}"#,
         r#"{"schema":1,"checked":5,"lists":["é"]}"#,
         r#"{"schema":1,"checked":5,"lists":[""]}"#,
+        r#"{"schema":1,"checked":5,"lists":[]}"#,
     ] {
         write(&filters, json);
         assert_eq!(filters.current(), None, "{json}");
     }
+}
+
+#[test]
+fn a_bad_name_is_not_saved_over_good_lists() {
+    let (_dir, _paths, filters) = setup();
+    filters.save(&checked(NOW)).unwrap();
+    for name in ["../../x", "a/b", "A", ""] {
+        let bad = Current {
+            lists: vec!["easylist-0".into(), name.into()],
+            ..checked(NOW + 1)
+        };
+        assert!(
+            matches!(filters.save(&bad), Err(Error::Format(_))),
+            "{name:?}"
+        );
+        assert_eq!(filters.current(), Some(checked(NOW)), "{name:?}");
+    }
+}
+
+#[test]
+fn an_empty_list_of_lists_is_tried_again_after_an_hour() {
+    let (_dir, _paths, filters) = setup();
+    let empty = Current {
+        lists: Vec::new(),
+        ..checked(NOW)
+    };
+    filters.save(&empty).unwrap();
+    assert!(filters.is_due(NOW));
+    filters.note_try(NOW).unwrap();
+    assert!(!filters.is_due(NOW + 59 * MINUTE));
+    assert!(filters.is_due(NOW + 61 * MINUTE));
 }
 
 #[test]

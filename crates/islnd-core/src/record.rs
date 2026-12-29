@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use url::{Host, Url};
 
 use crate::{Error, SessionState, presets};
@@ -87,23 +88,37 @@ pub struct AppRecord {
     /// How a custom icon was made, so that it can be edited again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_design: Option<serde_json::Value>,
-    #[serde(default = "on")]
+    #[serde(default = "on", deserialize_with = "switch_on")]
     pub toolbar: bool,
-    #[serde(default = "on")]
+    #[serde(default = "on", deserialize_with = "switch_on")]
     pub tabs: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "switch_off")]
     pub notifications: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "switch_off")]
     pub unread_count: bool,
-    #[serde(default = "on")]
+    #[serde(default = "on", deserialize_with = "switch_on")]
     pub blocking: bool,
     /// Counts up when blocking is switched on again, which outdates an earlier refusal.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "count_from_zero")]
     pub blocking_asked: u32,
 }
 
 fn on() -> bool {
     true
+}
+
+// A damaged switch takes its default, as refusing the record would lose the app.
+fn switch_on<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(Value::deserialize(deserializer)?.as_bool().unwrap_or(true))
+}
+
+fn switch_off<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(Value::deserialize(deserializer)?.as_bool().unwrap_or(false))
+}
+
+fn count_from_zero<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = Value::deserialize(deserializer)?.as_u64();
+    Ok(value.and_then(|n| n.try_into().ok()).unwrap_or_default())
 }
 
 impl AppRecord {

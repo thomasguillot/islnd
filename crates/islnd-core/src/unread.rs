@@ -1,3 +1,7 @@
+use icu_normalizer::ComposingNormalizerBorrowed;
+
+use crate::record::is_direction_change;
+
 const MAILBOXES: &[&str] = &[
     "inbox",
     "boîte de réception",
@@ -12,6 +16,8 @@ const MAILBOXES: &[&str] = &[
     "받은편지함",
 ];
 const DASHES: [char; 6] = ['-', '–', '—', '|', '·', '•'];
+const TITLE_LIMIT: usize = 300;
+const NUMBER_LIMIT: usize = 16;
 const DIGIT_LIMIT: usize = 6;
 const BADGE_LIMIT: u32 = 999;
 
@@ -19,44 +25,34 @@ const BADGE_LIMIT: u32 = 999;
 pub struct Unread {
     host: String,
     count: u32,
-    // A mailbox's title turns into the subject when an email is open.
-    kept: bool,
-}
-
-enum Reading {
-    Front(u32),
-    Mailbox(u32),
+    // Once a mailbox count is known, a number in front is taken for the subject of an open
+    // email, which its sender controls.
+    mailbox: bool,
 }
 
 impl Unread {
     /// The number this title gives, or none if it says nothing about it.
     pub fn title(&mut self, host: &str, title: &str) -> Option<u32> {
-        let title = title.trim();
-        if title.is_empty() {
-            return None;
-        }
         if host != self.host {
             *self = Self {
                 host: host.to_owned(),
                 ..Self::default()
             };
         }
-        match read(title) {
-            Some(Reading::Front(count)) => {
-                (self.count, self.kept) = (count, false);
-                Some(count)
-            }
-            Some(Reading::Mailbox(count)) => {
-                (self.count, self.kept) = (count, true);
-                Some(count)
-            }
-            None => {
-                if !self.kept {
-                    self.count = 0;
-                }
-                None
-            }
+        let title = tidy(title);
+        if title.is_empty() {
+            return None;
         }
+        if let Some(count) = mailbox(&title) {
+            (self.count, self.mailbox) = (count, true);
+            return Some(count);
+        }
+        if self.mailbox {
+            return None;
+        }
+        let count = front(&title);
+        self.count = count.unwrap_or_default();
+        count
     }
 
     pub fn count(&self) -> u32 {
@@ -72,10 +68,18 @@ pub fn badge(counts: impl Iterator<Item = u32>) -> Option<String> {
     }
 }
 
-fn read(title: &str) -> Option<Reading> {
-    front(title)
-        .map(Reading::Front)
-        .or_else(|| mailbox(title).map(Reading::Mailbox))
+// The start of a title, with one plain space for any run of white space, no direction marks,
+// and accents composed.
+fn tidy(title: &str) -> String {
+    let start: String = title
+        .chars()
+        .take(TITLE_LIMIT)
+        .filter(|&c| c.is_whitespace() || !is_direction_change(c))
+        .collect();
+    let words: Vec<_> = start.split_whitespace().collect();
+    ComposingNormalizerBorrowed::new_nfc()
+        .normalize(&words.join(" "))
+        .into_owned()
 }
 
 fn front(title: &str) -> Option<u32> {
@@ -108,11 +112,14 @@ fn mailbox(title: &str) -> Option<u32> {
     ends.then_some(number)
 }
 
-// "3", "99+", "1,234" or "1.234", but not "12.5".
+// "3", "99+", "1,234", "1.234" or "1 234", but not "12.5".
 fn count(number: &str) -> Option<u32> {
+    if number.len() > NUMBER_LIMIT {
+        return None;
+    }
     let number = number.strip_suffix('+').unwrap_or(number);
-    let separator = if number.contains(',') { ',' } else { '.' };
-    let groups: Vec<_> = number.split(separator).collect();
+    let separator = number.chars().find(|c| matches!(c, ',' | '.' | ' '));
+    let groups: Vec<_> = number.split(separator.unwrap_or(',')).collect();
     let grouped = groups.len() == 1
         || (groups[0].len() <= 3 && groups[1..].iter().all(|group| group.len() == 3));
     let digits = groups.concat();

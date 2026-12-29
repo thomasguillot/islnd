@@ -328,3 +328,69 @@ fn some_sites_are_known_to_notify_and_count() {
         assert_eq!(found(address), Detected::default(), "{address}");
     }
 }
+
+fn stored(switches: &str) -> Result<AppRecord, serde_json::Error> {
+    serde_json::from_str(&format!(
+        r#"{{"schema":1,"id":"abcdefgh","name":"Mail","url":"https://mail.google.com/",
+            "icon":{{"preset":"gmail"}},{switches}}}"#
+    ))
+}
+
+#[test]
+fn a_damaged_switch_falls_back_to_its_default() {
+    for damaged in [r#""yes""#, "null", "1", "[]", "{}"] {
+        let switches = [
+            "toolbar",
+            "tabs",
+            "notifications",
+            "unread_count",
+            "blocking",
+            "blocking_asked",
+        ]
+        .map(|name| {
+            let value = if name == "blocking_asked" && damaged == "1" {
+                "1.0"
+            } else {
+                damaged
+            };
+            format!(r#""{name}":{value}"#)
+        })
+        .join(",");
+        let record = stored(&switches).unwrap_or_else(|e| panic!("{damaged}: {e}"));
+        assert!(
+            record.toolbar && record.tabs && record.blocking,
+            "{damaged}"
+        );
+        assert!(!record.notifications && !record.unread_count, "{damaged}");
+        assert_eq!(record.blocking_asked, 0, "{damaged}");
+    }
+    for asked in ["-1", "4294967296"] {
+        let record = stored(&format!(r#""blocking_asked":{asked}"#)).unwrap();
+        assert_eq!(record.blocking_asked, 0, "{asked}");
+    }
+}
+
+#[test]
+fn sound_switches_are_read_as_they_are() {
+    let record = stored(
+        r#""toolbar":false,"tabs":false,"notifications":true,"unread_count":true,
+            "blocking":false,"blocking_asked":7"#,
+    )
+    .unwrap();
+    assert!(!record.toolbar && !record.tabs && !record.blocking);
+    assert!(record.notifications && record.unread_count);
+    assert_eq!(record.blocking_asked, 7);
+}
+
+#[test]
+fn a_damaged_name_address_or_id_is_still_refused() {
+    let good = serde_json::to_value(mail()).unwrap();
+    for field in ["name", "url", "id"] {
+        let mut damaged = good.clone();
+        damaged[field] = 7.into();
+        assert!(
+            serde_json::from_value::<AppRecord>(damaged).is_err(),
+            "{field}"
+        );
+    }
+}

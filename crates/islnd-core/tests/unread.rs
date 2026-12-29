@@ -31,6 +31,19 @@ fn a_number_in_front_or_after_the_mailbox_counts() {
         ("(2100) Chat", 2100),
         ("(123456) Chat", 123_456),
         ("Inbox (2026)", 2026),
+        ("(1 234) Chat", 1234),
+        ("Boîte de réception (1\u{a0}234) - me", 1234),
+        ("Inbox (1\u{2009}234)", 1234),
+        ("Inbox (1\u{202f}234) - me", 1234),
+        ("Boîte de réception\u{a0}(3) - me", 3),
+        ("Inbox (3)\u{a0}- me", 3),
+        ("Inbox  (3) \t-  me", 3),
+        ("\u{200e}(3) WhatsApp", 3),
+        ("\u{200f}(3) WhatsApp", 3),
+        ("(3)\u{200e} WhatsApp", 3),
+        ("\u{202a}Inbox (3)\u{202c} - me", 3),
+        ("Inbox \u{200e} (3)", 3),
+        ("Boi\u{302}te de re\u{301}ception (3) - me", 3),
     ] {
         assert_eq!(says(title), Some(count), "{title}");
     }
@@ -81,12 +94,26 @@ fn other_titles_say_nothing() {
         "(1,234.567) Rate",
         "(call) me",
         "(1234567) x",
+        "(1 23) Rate",
+        "(1,234 567) Rate",
+        "(1,2,3,4,5,6,7,8,9) x",
         "(+) x",
         "Lunch?",
         "",
     ] {
         assert_eq!(says(title), None, "{title:?}");
     }
+}
+
+#[test]
+fn only_the_start_of_a_title_is_read() {
+    let marks = |n| "\u{200e}".repeat(n);
+    assert_eq!(says(&format!("{}(3) x", marks(295))), Some(3));
+    assert_eq!(says(&format!("{}(3) x", marks(300))), None);
+    assert_eq!(
+        says(&format!("Inbox (3) - {}", "é".repeat(100_000))),
+        Some(3)
+    );
 }
 
 #[test]
@@ -100,7 +127,32 @@ fn a_mailbox_count_stays_while_a_title_says_nothing() {
 #[test]
 fn a_number_in_front_goes_with_it() {
     assert_eq!(counts(&["(2) Chat", "Chat"]), [2, 0]);
-    assert_eq!(counts(&["Inbox (3)", "(2) Chat", "Chat"]), [3, 2, 0]);
+}
+
+#[test]
+fn an_email_subject_cannot_take_over_a_mailbox_count() {
+    assert_eq!(
+        counts(&[
+            "Inbox (3) - me - Gmail",
+            "(5) things to do - me - Gmail",
+            "Lunch? - me - Gmail",
+        ]),
+        [3, 3, 3]
+    );
+    assert_eq!(
+        counts(&["Inbox - me - Gmail", "(5) things to do - me - Gmail"]),
+        [0, 0]
+    );
+    let mut unread = Unread::default();
+    unread.title("mail.example.com", "Inbox (3)");
+    assert_eq!(unread.title("mail.example.com", "(5) things"), None);
+    assert_eq!(unread.title("chat.example.com", "(5) Chat"), Some(5));
+    assert_eq!(unread.count(), 5);
+}
+
+#[test]
+fn a_mailbox_takes_over_a_number_in_front() {
+    assert_eq!(counts(&["(2) Chat", "Inbox (7)", "(2) Chat"]), [2, 7, 7]);
 }
 
 #[test]
@@ -113,12 +165,17 @@ fn a_count_goes_on_another_host() {
 }
 
 #[test]
-fn an_empty_title_changes_nothing() {
-    assert_eq!(counts(&["(2) Chat", "", "  "]), [2, 2, 2]);
+fn an_empty_title_changes_nothing_on_the_same_host() {
+    assert_eq!(counts(&["(2) Chat", "", "  ", "\u{200e}"]), [2, 2, 2, 2]);
+}
+
+#[test]
+fn an_empty_title_on_another_host_clears_the_count() {
     let mut unread = Unread::default();
     unread.title("mail.example.com", "Inbox (3)");
-    unread.title("", "");
-    assert_eq!(unread.count(), 3);
+    assert_eq!(unread.title("example.com", ""), None);
+    assert_eq!(unread.count(), 0);
+    assert_eq!(unread.title("example.com", "(2) Chat"), Some(2));
 }
 
 #[test]
