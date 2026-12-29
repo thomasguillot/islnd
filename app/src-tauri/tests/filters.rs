@@ -519,6 +519,24 @@ fn the_program_leaves_it_to_whoever_is_at_it() {
     assert_eq!(server.asked(), 0);
 }
 
+fn the_program_leaves_the_real_lists_alone_in_test_folders() {
+    let data = Data::new();
+    an_app(&data);
+    // Held, so that nothing could be fetched either way.
+    let _turn = data.filters.lock().unwrap().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_islnd"))
+        .arg("--update-filters")
+        .env("ISLND_DATA", data.dir.path())
+        .env_remove("ISLND_FILTERS")
+        .env_remove("ISLND_APPS")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert!(said.contains("ISLND_FILTERS"), "{said:?}");
+    assert_eq!(said.lines().count(), 1, "{said:?}");
+}
+
 fn the_program_says_when_it_failed() {
     let (server, data) = (Server::new(), Data::new());
     an_app(&data);
@@ -529,7 +547,7 @@ fn the_program_says_when_it_failed() {
 
 // WebKit answers on the main thread, which the usual test runner doesn't give a test.
 fn main() {
-    let tests: [(&str, fn()); 17] = [
+    let tests: [(&str, fn()); 18] = [
         (
             "a first run compiles every part",
             a_first_run_compiles_every_part,
@@ -587,6 +605,10 @@ fn main() {
         (
             "the program leaves it to whoever is at it",
             the_program_leaves_it_to_whoever_is_at_it,
+        ),
+        (
+            "the program leaves the real lists alone in test folders",
+            the_program_leaves_the_real_lists_alone_in_test_folders,
         ),
         (
             "the program says when it failed",

@@ -288,13 +288,27 @@ fn is_wanted(filters: &Filters, paths: &Paths) -> bool {
     filters.is_due(now()) && wants_filters(paths)
 }
 
-fn lists() -> Vec<Source> {
+// None for test folders without test lists, which must not reach the real ones.
+fn lists() -> Option<Vec<Source>> {
     #[cfg(debug_assertions)]
-    if let Ok(base) = std::env::var("ISLND_FILTERS") {
-        // Falling back to the real lists would take a test off this Mac.
-        return lists_at(&base).expect("ISLND_FILTERS must be http://127.0.0.1");
+    {
+        let base = std::env::var("ISLND_FILTERS").ok();
+        let lists = choose(std::env::var_os("ISLND_DATA").is_some(), base.as_deref());
+        if lists.is_none() {
+            eprintln!("Not refreshing the block lists: ISLND_DATA is set and ISLND_FILTERS isn't.");
+        }
+        lists
     }
-    sources().to_vec()
+    #[cfg(not(debug_assertions))]
+    Some(sources().to_vec())
+}
+
+#[cfg(debug_assertions)]
+fn choose(test_folders: bool, base: Option<&str>) -> Option<Vec<Source>> {
+    match base {
+        Some(base) => Some(lists_at(base).expect("ISLND_FILTERS must be http://127.0.0.1")),
+        None => (!test_folders).then(|| sources().to_vec()),
+    }
 }
 
 #[cfg(debug_assertions)]
@@ -322,12 +336,15 @@ pub fn run_if_asked(paths: &Paths) {
     if !is_wanted(&filters, paths) {
         exit(0);
     }
+    let Some(sources) = lists() else {
+        exit(0);
+    };
     thread::spawn(|| {
         thread::sleep(LONGEST_RUN);
         eprintln!("The block lists weren't updated in time.");
         exit(1);
     });
-    update(&filters, &lists(), now(), |outcome| match outcome {
+    update(&filters, &sources, now(), |outcome| match outcome {
         Outcome::Failed(problem) => {
             log(&problem);
             exit(1);
@@ -359,6 +376,9 @@ pub fn check_soon<R: Runtime>(app: &AppHandle<R>) {
 /// Refreshes the lists when they are due: now, every hour and whenever it is woken.
 pub fn keep_fresh<R: Runtime>(app: AppHandle<R>, paths: Paths) {
     let woken = wakes(&app);
+    let Some(sources) = lists() else {
+        return;
+    };
     let filters = Filters::new(&paths);
     thread::spawn(move || {
         every(PAUSE, &woken, || {
@@ -366,8 +386,9 @@ pub fn keep_fresh<R: Runtime>(app: AppHandle<R>, paths: Paths) {
                 return;
             }
             let folder = filters.folder.clone();
+            let sources = sources.clone();
             let refresh = move || {
-                update(&Filters { folder }, &lists(), now(), |outcome| {
+                update(&Filters { folder }, &sources, now(), |outcome| {
                     if let Outcome::Failed(problem) = outcome {
                         log(&problem);
                     }
@@ -396,6 +417,18 @@ fn log(problem: &Problem) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_folders_without_test_lists_fetch_nothing() {
+        let urls = |lists: Option<Vec<Source>>| {
+            lists.map(|lists| lists[0].url.host_str().unwrap().to_owned())
+        };
+        let local = Some("http://127.0.0.1:81");
+        assert_eq!(urls(choose(true, None)), None);
+        assert_eq!(urls(choose(true, local)), Some("127.0.0.1".to_owned()));
+        assert_eq!(urls(choose(false, local)), Some("127.0.0.1".to_owned()));
+        assert_eq!(urls(choose(false, None)), Some("easylist.to".to_owned()));
+    }
 
     #[test]
     fn test_lists_are_only_taken_from_this_mac() {
