@@ -1,6 +1,7 @@
 import type { App } from "../src/bindings";
 import type { Status } from "../src/problems";
 import type { IconSpec } from "@islnd/ui";
+import { findSymbol } from "@islnd/ui/symbols";
 
 export type Scene = { name: string | null; icon: IconSpec | "gmail" | "docs" | null; status?: Status } & Partial<
   Pick<App, "open" | "waitingForUpdate">
@@ -8,7 +9,7 @@ export type Scene = { name: string | null; icon: IconSpec | "gmail" | "docs" | n
 
 const symbol = (name: string, color: Extract<IconSpec, { kind: "symbol" }>["color"]): IconSpec => ({
   kind: "symbol",
-  name,
+  path: findSymbol(name)!.path,
   color,
 });
 const letter = (first: string, color: Extract<IconSpec, { kind: "letter" }>["color"]): IconSpec => ({

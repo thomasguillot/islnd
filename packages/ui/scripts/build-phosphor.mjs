@@ -68,5 +68,13 @@ writeFileSync(
   join(here, "../data/phosphor-fill.json"),
   `[\n${symbols.map((symbol) => JSON.stringify(symbol)).join(",\n")}\n]\n`,
 );
+
+const paths = new Map(symbols.map(({ name, path }) => [name, path]));
+const presets = readFileSync(join(here, "../src/presets.ts"), "utf8");
+const used = new Set(["globe", ...[...presets.matchAll(/symbol: "([\w-]+)"/g)].map((match) => match[1])]);
+writeFileSync(
+  join(here, "../data/preset-symbols.json"),
+  `${JSON.stringify(Object.fromEntries([...used].sort().map((name) => [name, paths.get(name)])), null, 2)}\n`,
+);
 copyFileSync(join(source, "LICENSE"), join(here, "../licenses/phosphor.txt"));
 console.log(`${symbols.length} symbols`);

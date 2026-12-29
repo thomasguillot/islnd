@@ -1,13 +1,14 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
+import paths from "../data/preset-symbols.json";
 import { tileColors } from "./icon/palette";
 import { findSymbol } from "./icon/phosphor";
 import { presetPicture, presets } from "./presets";
 
 test("every preset can be drawn and has an address of its own", () => {
   for (const { slug, name, url, symbol, color } of presets) {
-    expect(findSymbol(symbol), slug).toBeDefined();
+    expect(paths[symbol], slug).toBe(findSymbol(symbol)!.path);
     expect(tileColors, slug).toContain(color);
     expect(new URL(url).href, slug).toBe(url);
     expect(url).toMatch(/^https:/);

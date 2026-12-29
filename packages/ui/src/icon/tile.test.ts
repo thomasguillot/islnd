@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { drawGlass } from "./glass";
 import { iconSizes, type IconSet } from "./grid";
 import { palettes, tileColors } from "./palette";
+import { findSymbol } from "./phosphor";
 import { PictureError } from "./picture-error";
 import { png } from "./pictures.fixture";
 import { measure } from "./shape";
@@ -13,7 +14,8 @@ const finished = (name: string, file: string) =>
 const drawing = (svg: string) => svg.replace(/^<svg[^>]*>/, "").replace(/^\s+/gm, "").trim();
 const symbolPath = (svg: string) => svg.match(/<path d="([^"]+)" fill="url\(#paper\)"/)![1]!;
 
-const star: IconSpec = { kind: "symbol", name: "star", color: "purple" };
+const pathOf = (name: string) => findSymbol(name)?.path ?? "";
+const star: IconSpec = { kind: "symbol", path: pathOf("star"), color: "purple" };
 const letter = (value: string): IconSpec => ({ kind: "letter", letter: value, color: "blue" });
 
 describe("the glass", () => {
@@ -74,7 +76,7 @@ const placed = (spec: IconSpec, pixels = 1024, set: IconSet = "default") => {
     height: (shape.bottom - shape.top) * Number(scale),
   };
 };
-const symbol = (name: string): IconSpec => ({ kind: "symbol", name, color: "green" });
+const symbol = (name: string): IconSpec => ({ kind: "symbol", path: pathOf(name), color: "green" });
 
 describe("symbols", () => {
   it("are sized by what is drawn, not by their box", () => {
@@ -115,7 +117,7 @@ describe("letters", () => {
     for (const value of ["A", "z", "7", "É", "ø"]) {
       const svg = tileSvg(letter(value), "classic", 256);
       expect(svg).not.toMatch(/<text|font/);
-      expect(svg).not.toBe(tileSvg({ kind: "symbol", name: "globe", color: "blue" }, "classic", 256));
+      expect(svg).not.toBe(tileSvg({ kind: "symbol", path: pathOf("globe"), color: "blue" }, "classic", 256));
     }
   });
 
@@ -134,7 +136,7 @@ describe("letters", () => {
   });
 
   it("fall back to the globe", () => {
-    const globe = tileSvg({ kind: "symbol", name: "globe", color: "blue" }, "default", 64);
+    const globe = tileSvg({ kind: "symbol", path: pathOf("globe"), color: "blue" }, "default", 64);
     for (const value of ["", " ", "日", "&", "<", "🎉", "🇫🇷"]) {
       expect(tileSvg(letter(value), "default", 64)).toBe(globe);
     }
@@ -255,9 +257,9 @@ describe("safety", () => {
 
   it("lets nothing from a spec into the markup", () => {
     const specs = [
-      { kind: "symbol", name: hostile, color: "red" },
-      { kind: "symbol", name: "star", color: hostile },
-      { kind: "symbol", name: "__proto__", color: "constructor" },
+      { kind: "symbol", path: hostile, color: "red" },
+      { kind: "symbol", path: pathOf("star"), color: hostile },
+      { kind: "symbol", path: "__proto__", color: "constructor" },
       { kind: "letter", letter: hostile, color: "toString" },
       { kind: "picture", dataUrl: png(1, 1), fit: hostile, tile: hostile },
     ] as IconSpec[];
@@ -277,7 +279,7 @@ it("draws every color, set and size", () => {
   for (const color of tileColors) {
     for (const set of ["default", "classic"] as const) {
       for (const pixels of iconSizes(set)) {
-        expect(tileSvg({ kind: "symbol", name: "star", color }, set, pixels)).toMatch(/^<svg [^>]+>[^]+<\/svg>$/);
+        expect(tileSvg({ kind: "symbol", path: pathOf("star"), color }, set, pixels)).toMatch(/^<svg [^>]+>[^]+<\/svg>$/);
       }
     }
   }

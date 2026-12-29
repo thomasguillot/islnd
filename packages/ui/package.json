@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./symbols": "./src/icon/phosphor.ts",
     "./fonts.css": "./fonts.css",
     "./tokens.css": "./tokens.css"
   },

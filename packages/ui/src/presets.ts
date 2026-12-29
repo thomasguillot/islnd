@@ -1,8 +1,9 @@
+import paths from "../data/preset-symbols.json";
 import { svgDataUrl } from "./icon/canvas";
 import type { TileColor } from "./icon/palette";
-import { tileSvg } from "./icon/tile";
+import { tileSvg, type IconSpec } from "./icon/tile";
 
-export type Preset = { slug: string; name: string; url: string; symbol: string; color: TileColor };
+export type Preset = { slug: string; name: string; url: string; symbol: keyof typeof paths; color: TileColor };
 
 /** Popular sites, the four for the first launch first. Symbols are neutral, never a brand's logo. */
 export const presets: Preset[] = [
@@ -35,7 +36,12 @@ const finished: Record<string, string> = {
   docs: new URL("../icons/docs/classic.svg", import.meta.url).href,
 };
 
+/** Presets with a drawing of their own. The rest are their symbol on a tile. */
+export const isFinished = ({ slug }: Preset) => slug in finished;
+
+export const presetIcon = ({ symbol, color }: Preset): IconSpec => ({ kind: "symbol", path: paths[symbol], color });
+
 /** The address of a picture with its own glass edge, to show in islnd's window. */
-export function presetPicture({ slug, symbol, color }: Preset): string {
-  return finished[slug] ?? svgDataUrl(tileSvg({ kind: "symbol", name: symbol, color }, "classic", 256));
+export function presetPicture(preset: Preset): string {
+  return finished[preset.slug] ?? svgDataUrl(tileSvg(presetIcon(preset), "classic", 256));
 }
