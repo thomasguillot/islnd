@@ -23,3 +23,8 @@ export const webp = (kind: "VP8 " | "VP8L" | "VP8X", width: number, height: numb
 };
 
 export const svgUrl = (markup: string) => `data:image/svg+xml;base64,${Buffer.from(markup).toString("base64")}`;
+
+export const bytesUrl = (type: string, bytes: Uint8Array) =>
+  `data:image/${type};base64,${Buffer.from(bytes).toString("base64")}`;
+
+export const toBytes = (dataUrl: string) => new Uint8Array(Buffer.from(dataUrl.split(",")[1]!, "base64"));

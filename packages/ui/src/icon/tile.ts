@@ -1,7 +1,7 @@
 import letters from "../../data/letters.json";
 import { palettes, type Palette, type TileColor } from "./palette";
 import { findSymbol } from "./phosphor";
-import { isSquare, readPicture } from "./picture";
+import { isSquare, readPicture, type Picture } from "./picture";
 import { measure, type Shape } from "./shape";
 
 export type IconSet = "default" | "classic";
@@ -9,7 +9,9 @@ export type IconSet = "default" | "classic";
 export type IconSpec =
   | { kind: "symbol"; name: string; color: TileColor }
   | { kind: "letter"; letter: string; color: TileColor }
-  | { kind: "picture"; dataUrl: string; fit?: "fill" | "inset" };
+  | ({ kind: "picture"; dataUrl: string } & PictureLook);
+
+export type PictureLook = { fit?: "fill" | "inset"; tile?: "white" | "graphite" };
 
 type Placement = { x: number; y: number; scale: number };
 type Mark = { path: string; evenOdd?: boolean; at?: Placement };
@@ -173,27 +175,33 @@ function outlineOf(letter: string): string | undefined {
 
 const pictureGlass: Palette = { ...palettes.white, shade: "#1c1d22" };
 
-function drawPicture(dataUrl: string, fit: "fill" | "inset" | undefined, set: IconSet, pixels: number): string {
-  const picture = readPicture(dataUrl);
+export function drawPicture(picture: Picture, { fit, tile }: PictureLook, set: IconSet, pixels: number): string {
   const ratio = picture.width / picture.height;
   const fills = fit === "fill" || (fit !== "inset" && isSquare(picture));
-  const base = ground(palettes.white);
-  const { defs, under, over } = border(fills ? pictureGlass : palettes.white, set, pixels);
+  const glass = tile === "graphite" ? palettes.graphite : palettes.white;
+  const base = ground(glass);
+  const { defs, under, over } = border(fills ? pictureGlass : glass, set, pixels);
   const reach = Math.min(60, 74 / Math.sqrt(Math.max(ratio, 1 / ratio)));
   const width = round(reach * Math.sqrt(ratio));
   const height = round(reach / Math.sqrt(ratio));
   const place = fills
     ? 'x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid slice"'
     : `x="${round((100 - width) / 2)}" y="${round((100 - height) / 2)}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet"`;
+  const hasEdge = set === "classic" && !isSmall(pixels);
   const image = `<image ${place} href="${picture.dataUrl}"/>`;
   const sheen = `<linearGradient id="sheen" ${diagonal}>${stop(0, "#ffffff", 0.14)}${stop(0.5, "#ffffff", 0)}${stop(0.5, "#000000", 0)}${stop(1, "#000000", 0.06)}</linearGradient>`;
   return svgDocument(
     pixels,
-    [...(fills ? [sheen] : base.defs), ...defs, ...(isSmall(pixels) || set === "default" ? [] : [blur]), tileClip],
+    [
+      ...(fills ? [sheen] : base.defs),
+      ...defs,
+      ...(hasEdge ? [blur] : []),
+      ...(hasEdge || fills ? [tileClip] : []),
+    ],
     [
       ...under,
       ...(fills
-        ? [`<g clip-path="url(#shape)"><rect width="100" height="100" fill="#ffffff"/>${image}<rect width="100" height="100" fill="url(#sheen)"/></g>`]
+        ? [`<g clip-path="url(#shape)"><rect x="0.6" y="0.6" width="98.8" height="98.8" rx="21.9" fill="#ffffff"/>${image}<rect width="100" height="100" fill="url(#sheen)"/></g>`]
         : [...base.body, image]),
       ...over,
     ],
@@ -202,7 +210,7 @@ function drawPicture(dataUrl: string, fit: "fill" | "inset" | undefined, set: Ic
 
 export function tileSvg(spec: IconSpec, set: IconSet, pixels: number): string {
   if (spec.kind === "picture") {
-    return drawPicture(spec.dataUrl, spec.fit, set, pixels);
+    return drawPicture(readPicture(spec.dataUrl), spec, set, pixels);
   }
   const letter = spec.kind === "letter" ? outlineOf(spec.letter) : undefined;
   if (letter) {

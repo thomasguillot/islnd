@@ -45,9 +45,24 @@ describe("searchSymbols", () => {
     expect(names("bookmark")).toContain("bookmarks");
   });
 
+  it("finds the singular behind each kind of plural", () => {
+    const plurals = {
+      cookies: "cookie", taxis: "taxi", hoodies: "hoodie", beanies: "beanie", martinis: "martini",
+      houses: "house", suitcases: "suitcase", watches: "watch", batteries: "battery-full",
+      buses: "bus", keys: "key",
+    };
+    for (const [plural, name] of Object.entries(plurals)) {
+      expect(names(plural).slice(0, 3), plural).toContain(name);
+    }
+    expect(names("houses")[0]).toBe("house");
+    expect(names("suitcases")[0]).toBe("suitcase");
+    expect(names("bus")[0]).toBe("bus");
+  });
+
   it("matches every word, in any order", () => {
     expect(names("card credit")[0]).toBe("credit-card");
-    expect(names("arrow up").every((name) => name.length > 0)).toBe(true);
+    expect(names("arrow up")[0]).toBe("arrow-up");
+    expect(names("up arrow")[0]).toBe("arrow-up");
     expect(names("credit zebra")).toEqual([]);
   });
 

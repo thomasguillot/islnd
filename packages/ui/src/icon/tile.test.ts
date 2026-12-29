@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { tileColors } from "./palette";
-import { PictureError } from "./picture";
+import { palettes, tileColors } from "./palette";
+import { PictureError } from "./picture-error";
 import { png, svgUrl } from "./pictures.fixture";
 import { measure } from "./shape";
 import { drawGlass, iconSizes, tileSvg, type IconSet, type IconSpec } from "./tile";
@@ -151,7 +151,7 @@ describe("pictures", () => {
 
   it("hide the white tile behind a filled picture, so no pale line shows at the corners", () => {
     const svg = tileSvg(picture(png(180, 180)), "default", 256);
-    expect(svg).toMatch(/<g clip-path="url\(#shape\)"><rect width="100" height="100" fill="#ffffff"\/><image /);
+    expect(svg).toMatch(/<g clip-path="url\(#shape\)"><rect x="0.6" y="0.6" width="98.8" height="98.8" rx="21.9" fill="#ffffff"\/><image /);
     expect(svg).not.toContain('fill="url(#tile)"');
   });
 
@@ -170,6 +170,83 @@ describe("pictures", () => {
   });
 });
 
+describe("a graphite tile behind an inset picture", () => {
+  const wide = png(300, 100);
+  const draw = (tile: "white" | "graphite" | undefined, set: IconSet, fit?: "fill") =>
+    tileSvg({ kind: "picture", dataUrl: wide, ...(tile && { tile }), ...(fit && { fit }) }, set, 256);
+
+  it("uses the graphite glass, edge included", () => {
+    for (const color of [palettes.graphite.tile[1], palettes.graphite.rim[0], palettes.graphite.shade]) {
+      expect(draw("graphite", "classic")).toContain(color);
+      expect(draw("white", "classic")).not.toContain(color);
+    }
+    expect(draw(undefined, "classic")).toBe(draw("white", "classic"));
+  });
+
+  it("changes nothing for a picture that fills the tile", () => {
+    expect(draw("graphite", "classic", "fill")).toBe(draw("white", "classic", "fill"));
+  });
+});
+
+describe("how the drawing is built", () => {
+  const picture: IconSpec = { kind: "picture", dataUrl: png(180, 180) };
+  const inset: IconSpec = { kind: "picture", dataUrl: png(300, 100) };
+  const white: IconSpec = { kind: "letter", letter: "A", color: "white" };
+  const specs = { star, letter: letter("É"), white, picture, inset };
+  const sets = ["default", "classic"] as const;
+
+  it("defines everything it refers to, once, and nothing else", () => {
+    for (const spec of Object.values(specs)) {
+      for (const set of sets) {
+        for (const pixels of iconSizes(set)) {
+          const svg = tileSvg(spec, set, pixels);
+          const defined = [...svg.matchAll(/ id="([^"]+)"/g)].map((found) => found[1]);
+          const used = new Set([...svg.matchAll(/url\(#([^)]+)\)/g)].map((found) => found[1]));
+          expect(defined.toSorted(), `${spec.kind} ${set} ${pixels}`).toEqual([...used].toSorted());
+        }
+      }
+    }
+  });
+
+  it("puts each layer above the one before", () => {
+    const layers = (spec: IconSpec, set: IconSet) =>
+      [...tileSvg(spec, set, 256).split("</defs>")[1]!.matchAll(/opacity="0\.2"|url\(#(?:tile|glow|edge|rim|sheen|paper)\)|opacity="0\.42"|<image/g)].map(
+        ([found]) => ({ 'opacity="0.2"': "drop", 'opacity="0.42"': "shadow", "<image": "image" })[found] ?? found.slice(5, -1),
+      );
+    expect(layers(star, "classic")).toEqual(["drop", "tile", "glow", "edge", "rim", "shadow", "paper"]);
+    expect(layers(star, "default")).toEqual(["tile", "glow", "shadow", "paper"]);
+    expect(layers(inset, "classic")).toEqual(["drop", "tile", "glow", "image", "edge", "rim"]);
+    expect(layers(inset, "default")).toEqual(["tile", "glow", "image"]);
+    expect(layers(picture, "classic")).toEqual(["drop", "image", "sheen", "edge", "rim"]);
+    expect(layers(picture, "default")).toEqual(["image", "sheen"]);
+  });
+
+  it("runs the light on a symbol from corner to corner of the tile, wherever the symbol sits", () => {
+    for (const spec of [star, letter("W"), symbol("minus")]) {
+      for (const pixels of [32, 1024]) {
+        const svg = tileSvg(spec, "default", pixels);
+        const [, x, y, scale] = svg.match(/translate\((\S+) (\S+)\) scale\((\S+)\)/)!.map(Number) as [number, number, number, number];
+        const ends = svg.match(/id="paper"[^>]* x1="(\S+)" y1="(\S+)" x2="(\S+)" y2="(\S+)"/)!.slice(1).map(Number) as [number, number, number, number];
+        const onTile = [x + ends[0] * scale, y + ends[1] * scale, x + ends[2] * scale, y + ends[3] * scale];
+        [14, 0, 86, 100].forEach((end, at) => expect(onTile[at]).toBeCloseTo(end, 1));
+      }
+    }
+  });
+
+  it("outlines white more strongly than the colors", () => {
+    const width = (spec: IconSpec, pixels: number) =>
+      Number(tileSvg(spec, "classic", pixels).match(/stroke-opacity="0\.3" stroke-width="([\d.]+)"/)![1]);
+    expect([width(star, 256), width(star, 32)]).toEqual([0.4, 0.4]);
+    expect([width(white, 256), width(white, 32)]).toEqual([0.9, 2.2]);
+    expect([width(inset, 256), width(inset, 32)]).toEqual([0.9, 2.2]);
+  });
+
+  it.each(Object.entries(specs))("still draws the approved %s", (_, spec) => {
+    expect(tileSvg(spec, "classic", 256)).toMatchSnapshot("classic 256");
+    expect(tileSvg(spec, "default", 32)).toMatchSnapshot("default 32");
+  });
+});
+
 describe("safety", () => {
   const hostile = `"/><script>alert(1)</script><x y="`;
   const elements = (svg: string) => [...new Set([...svg.matchAll(/<([a-zA-Z]+)/g)].map((match) => match[1]))].sort();
@@ -181,7 +258,7 @@ describe("safety", () => {
       { kind: "symbol", name: "__proto__", color: "constructor" },
       { kind: "letter", letter: hostile, color: "toString" },
       { kind: "picture", dataUrl: svgUrl(`<svg viewBox="0 0 1 1"><script>alert(1)</script></svg>`) },
-      { kind: "picture", dataUrl: png(1, 1), fit: hostile },
+      { kind: "picture", dataUrl: png(1, 1), fit: hostile, tile: hostile },
     ] as IconSpec[];
     for (const spec of specs) {
       const svg = tileSvg(spec, "classic", 256);

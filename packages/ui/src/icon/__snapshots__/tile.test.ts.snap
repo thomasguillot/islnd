@@ -1,0 +1,165 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`how the drawing is built > still draws the approved inset > classic 256 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-12.1359 -12.1359 124.2718 124.2718">
+<defs>
+<linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#fefefe"/><stop offset="0.5" stop-color="#f4f4f6"/><stop offset="1" stop-color="#e5e5ea"/></linearGradient>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#ffffff" stop-opacity="0.6"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0.25"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff"/><stop offset="0.28" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="0.1"/><stop offset="0.8" stop-color="#ffffff" stop-opacity="0.2"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.6"/></linearGradient>
+<linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="0.4" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.55" stop-color="#8a8c96" stop-opacity="0"/><stop offset="1" stop-color="#8a8c96" stop-opacity="0.5"/></linearGradient>
+<filter id="blur" filterUnits="userSpaceOnUse" x="-12" y="-12" width="124" height="124"><feGaussianBlur stdDeviation="1.7"/></filter>
+<clipPath id="shape"><rect width="100" height="100" rx="22.5"/></clipPath>
+</defs>
+<rect x="5" y="7" width="90" height="92" rx="21" fill="#3c3e46" opacity="0.2" filter="url(#blur)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+<image x="13" y="37.6667" width="74" height="24.6667" preserveAspectRatio="xMidYMid meet" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAABkCAYAAAAAAAAAAAAAAElFTkQAAAAA"/>
+<g clip-path="url(#shape)"><rect width="100" height="100" rx="22.5" fill="none" stroke="url(#edge)" stroke-width="6" filter="url(#blur)"/></g>
+<rect x="0.5" y="0.5" width="99" height="99" rx="22" fill="none" stroke="url(#rim)"/>
+<rect x="0.45" y="0.45" width="99.1" height="99.1" rx="22.05" fill="none" stroke="#3c3e46" stroke-opacity="0.3" stroke-width="0.9"/>
+</svg>"
+`;
+
+exports[`how the drawing is built > still draws the approved inset > default 32 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="-7.1429 -7.1429 114.2857 114.2857">
+<defs>
+<linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#fefefe"/><stop offset="0.5" stop-color="#f4f4f6"/><stop offset="1" stop-color="#e5e5ea"/></linearGradient>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#ffffff" stop-opacity="0.6"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0.25"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+<image x="13" y="37.6667" width="74" height="24.6667" preserveAspectRatio="xMidYMid meet" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAABkCAYAAAAAAAAAAAAAAElFTkQAAAAA"/>
+</svg>"
+`;
+
+exports[`how the drawing is built > still draws the approved letter > classic 256 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-12.1359 -12.1359 124.2718 124.2718">
+<defs>
+<linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#4883e9"/><stop offset="0.5" stop-color="#2f6fde"/><stop offset="1" stop-color="#1c61d7"/></linearGradient>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#6fa2f9" stop-opacity="0.6"/><stop offset="0.45" stop-color="#699df5" stop-opacity="0.25"/><stop offset="1" stop-color="#528bee" stop-opacity="0"/></radialGradient>
+<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#d7e4fb"/><stop offset="0.28" stop-color="#afc9f7" stop-opacity="0.55"/><stop offset="0.55" stop-color="#afc9f7" stop-opacity="0.1"/><stop offset="0.8" stop-color="#afc9f7" stop-opacity="0.2"/><stop offset="1" stop-color="#bfd4f9" stop-opacity="0.6"/></linearGradient>
+<linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="0.4" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.55" stop-color="#0f4198" stop-opacity="0"/><stop offset="1" stop-color="#0f4198" stop-opacity="0.5"/></linearGradient>
+<filter id="blur" filterUnits="userSpaceOnUse" x="-12" y="-12" width="124" height="124"><feGaussianBlur stdDeviation="1.7"/></filter>
+<clipPath id="shape"><rect width="100" height="100" rx="22.5"/></clipPath>
+<linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="-255.4867" y1="-1210.1711" x2="874.8116" y2="359.6876"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9f0fd" stop-opacity="0.97"/></linearGradient>
+</defs>
+<rect x="5" y="7" width="90" height="92" rx="21" fill="#153264" opacity="0.2" filter="url(#blur)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+<g clip-path="url(#shape)"><rect width="100" height="100" rx="22.5" fill="none" stroke="url(#edge)" stroke-width="6" filter="url(#blur)"/></g>
+<rect x="0.5" y="0.5" width="99" height="99" rx="22" fill="none" stroke="url(#rim)"/>
+<rect x="0.2" y="0.2" width="99.6" height="99.6" rx="22.3" fill="none" stroke="#153264" stroke-opacity="0.3" stroke-width="0.4"/>
+<g filter="url(#blur)" opacity="0.42"><g transform="translate(0 2.4)"><path transform="translate(30.2745 77.0879) scale(0.0637)" d="M566 0L80 0L80-710L558-710L558-597L210-597L210-412L546-412L546-300L210-300L210-113L566-113L566 0M362-770L262-770L323-910L452-910" fill="#0f4198"/></g></g>
+<path transform="translate(30.2745 77.0879) scale(0.0637)" d="M566 0L80 0L80-710L558-710L558-597L210-597L210-412L546-412L546-300L210-300L210-113L566-113L566 0M362-770L262-770L323-910L452-910" fill="url(#paper)"/>
+</svg>"
+`;
+
+exports[`how the drawing is built > still draws the approved letter > default 32 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="-7.1429 -7.1429 114.2857 114.2857">
+<defs>
+<linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#4883e9"/><stop offset="0.5" stop-color="#2f6fde"/><stop offset="1" stop-color="#1c61d7"/></linearGradient>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#6fa2f9" stop-opacity="0.6"/><stop offset="0.45" stop-color="#699df5" stop-opacity="0.25"/><stop offset="1" stop-color="#528bee" stop-opacity="0"/></radialGradient>
+<linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="-188.2599" y1="-1135.3636" x2="834.4673" y2="285.0909"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9f0fd" stop-opacity="0.97"/></linearGradient>
+</defs>
+<rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+<path transform="translate(27.2535 79.9296) scale(0.0704)" d="M566 0L80 0L80-710L558-710L558-597L210-597L210-412L546-412L546-300L210-300L210-113L566-113L566 0M362-770L262-770L323-910L452-910" fill="url(#paper)"/>
+</svg>"
+`;
+
+exports[`how the drawing is built > still draws the approved picture > classic 256 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-12.1359 -12.1359 124.2718 124.2718">
+<defs>
+<linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.5" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.06"/></linearGradient>
+<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff"/><stop offset="0.28" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="0.1"/><stop offset="0.8" stop-color="#ffffff" stop-opacity="0.2"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.6"/></linearGradient>
+<linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="0.4" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.55" stop-color="#1c1d22" stop-opacity="0"/><stop offset="1" stop-color="#1c1d22" stop-opacity="0.5"/></linearGradient>
+<filter id="blur" filterUnits="userSpaceOnUse" x="-12" y="-12" width="124" height="124"><feGaussianBlur stdDeviation="1.7"/></filter>
+<clipPath id="shape"><rect width="100" height="100" rx="22.5"/></clipPath>
+</defs>
+<rect x="5" y="7" width="90" height="92" rx="21" fill="#3c3e46" opacity="0.2" filter="url(#blur)"/>
+<g clip-path="url(#shape)"><rect x="0.6" y="0.6" width="98.8" height="98.8" rx="21.9" fill="#ffffff"/><image x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid slice" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAYAAAAAAAAAAAAAAElFTkQAAAAA"/><rect width="100" height="100" fill="url(#sheen)"/></g>
+<g clip-path="url(#shape)"><rect width="100" height="100" rx="22.5" fill="none" stroke="url(#edge)" stroke-width="6" filter="url(#blur)"/></g>
+<rect x="0.5" y="0.5" width="99" height="99" rx="22" fill="none" stroke="url(#rim)"/>
+<rect x="0.45" y="0.45" width="99.1" height="99.1" rx="22.05" fill="none" stroke="#3c3e46" stroke-opacity="0.3" stroke-width="0.9"/>
+</svg>"
+`;
+
+exports[`how the drawing is built > still draws the approved picture > default 32 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="-7.1429 -7.1429 114.2857 114.2857">
+<defs>
+<linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.5" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.06"/></linearGradient>
+<clipPath id="shape"><rect width="100" height="100" rx="22.5"/></clipPath>
+</defs>
+<g clip-path="url(#shape)"><rect x="0.6" y="0.6" width="98.8" height="98.8" rx="21.9" fill="#ffffff"/><image x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid slice" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAYAAAAAAAAAAAAAAElFTkQAAAAA"/><rect width="100" height="100" fill="url(#sheen)"/></g>
+</svg>"
+`;
+
+exports[`how the drawing is built > still draws the approved star > classic 256 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-12.1359 -12.1359 124.2718 124.2718">
+<defs>
+<linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#9167dc"/><stop offset="0.5" stop-color="#8552d3"/><stop offset="1" stop-color="#7d42d0"/></linearGradient>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#aa89ec" stop-opacity="0.6"/><stop offset="0.45" stop-color="#a683e9" stop-opacity="0.25"/><stop offset="1" stop-color="#9970e2" stop-opacity="0"/></radialGradient>
+<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#e8e1fa"/><stop offset="0.28" stop-color="#d1c3f5" stop-opacity="0.55"/><stop offset="0.55" stop-color="#d1c3f5" stop-opacity="0.1"/><stop offset="0.8" stop-color="#d1c3f5" stop-opacity="0.2"/><stop offset="1" stop-color="#dacff6" stop-opacity="0.6"/></linearGradient>
+<linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="0.4" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.55" stop-color="#572994" stop-opacity="0"/><stop offset="1" stop-color="#572994" stop-opacity="0.5"/></linearGradient>
+<filter id="blur" filterUnits="userSpaceOnUse" x="-12" y="-12" width="124" height="124"><feGaussianBlur stdDeviation="1.7"/></filter>
+<clipPath id="shape"><rect width="100" height="100" rx="22.5"/></clipPath>
+<linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="-31.6908" y1="-94.4046" x2="287.7413" y2="349.2511"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f2eefb" stop-opacity="0.97"/></linearGradient>
+</defs>
+<rect x="5" y="7" width="90" height="92" rx="21" fill="#37225b" opacity="0.2" filter="url(#blur)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+<g clip-path="url(#shape)"><rect width="100" height="100" rx="22.5" fill="none" stroke="url(#edge)" stroke-width="6" filter="url(#blur)"/></g>
+<rect x="0.5" y="0.5" width="99" height="99" rx="22" fill="none" stroke="url(#rim)"/>
+<rect x="0.2" y="0.2" width="99.6" height="99.6" rx="22.3" fill="none" stroke="#37225b" stroke-opacity="0.3" stroke-width="0.4"/>
+<g filter="url(#blur)" opacity="0.42"><g transform="translate(0 2.4)"><path transform="translate(21.1431 21.2788) scale(0.2254)" d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z" fill="#572994"/></g></g>
+<path transform="translate(21.1431 21.2788) scale(0.2254)" d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z" fill="url(#paper)"/>
+</svg>"
+`;
+
+exports[`how the drawing is built > still draws the approved star > default 32 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="-7.1429 -7.1429 114.2857 114.2857">
+<defs>
+<linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#9167dc"/><stop offset="0.5" stop-color="#8552d3"/><stop offset="1" stop-color="#7d42d0"/></linearGradient>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#aa89ec" stop-opacity="0.6"/><stop offset="0.45" stop-color="#a683e9" stop-opacity="0.25"/><stop offset="1" stop-color="#9970e2" stop-opacity="0"/></radialGradient>
+<linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="-33.1231" y1="-99.769" x2="289.1688" y2="347.8585"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f2eefb" stop-opacity="0.97"/></linearGradient>
+</defs>
+<rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+<path transform="translate(21.3997 22.2884) scale(0.2234)" d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z" fill="url(#paper)"/>
+</svg>"
+`;
+
+exports[`how the drawing is built > still draws the approved white > classic 256 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-12.1359 -12.1359 124.2718 124.2718">
+<defs>
+<linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#fefefe"/><stop offset="0.5" stop-color="#f4f4f6"/><stop offset="1" stop-color="#e5e5ea"/></linearGradient>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#ffffff" stop-opacity="0.6"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0.25"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff"/><stop offset="0.28" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="0.1"/><stop offset="0.8" stop-color="#ffffff" stop-opacity="0.2"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.6"/></linearGradient>
+<linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="0.4" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.55" stop-color="#8a8c96" stop-opacity="0"/><stop offset="1" stop-color="#8a8c96" stop-opacity="0.5"/></linearGradient>
+<filter id="blur" filterUnits="userSpaceOnUse" x="-12" y="-12" width="124" height="124"><feGaussianBlur stdDeviation="1.7"/></filter>
+<clipPath id="shape"><rect width="100" height="100" rx="22.5"/></clipPath>
+<linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="-178.0237" y1="-1094.6746" x2="887.0651" y2="384.6154"><stop offset="0" stop-color="#46484f"/><stop offset="1" stop-color="#26272c" stop-opacity="0.97"/></linearGradient>
+</defs>
+<rect x="5" y="7" width="90" height="92" rx="21" fill="#3c3e46" opacity="0.2" filter="url(#blur)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+<g clip-path="url(#shape)"><rect width="100" height="100" rx="22.5" fill="none" stroke="url(#edge)" stroke-width="6" filter="url(#blur)"/></g>
+<rect x="0.5" y="0.5" width="99" height="99" rx="22" fill="none" stroke="url(#rim)"/>
+<rect x="0.45" y="0.45" width="99.1" height="99.1" rx="22.05" fill="none" stroke="#3c3e46" stroke-opacity="0.3" stroke-width="0.9"/>
+<g filter="url(#blur)" opacity="0.42"><g transform="translate(0 2.4)"><path transform="translate(26.0344 74) scale(0.0676)" d="M155 0L19 0L275-710L434-710L690 0L554 0L495-168L214-168L155 0M355-579L252-279L457-279" fill="#8a8c96"/></g></g>
+<path transform="translate(26.0344 74) scale(0.0676)" d="M155 0L19 0L275-710L434-710L690 0L554 0L495-168L214-168L155 0M355-579L252-279L457-279" fill="url(#paper)"/>
+</svg>"
+`;
+
+exports[`how the drawing is built > still draws the approved white > default 32 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="-7.1429 -7.1429 114.2857 114.2857">
+<defs>
+<linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#fefefe"/><stop offset="0.5" stop-color="#f4f4f6"/><stop offset="1" stop-color="#e5e5ea"/></linearGradient>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#ffffff" stop-opacity="0.6"/><stop offset="0.45" stop-color="#ffffff" stop-opacity="0.25"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+<linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="-156.75" y1="-1065.3409" x2="865.9773" y2="355.1136"><stop offset="0" stop-color="#46484f"/><stop offset="1" stop-color="#26272c" stop-opacity="0.97"/></linearGradient>
+</defs>
+<rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+<rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+<path transform="translate(25.0352 75) scale(0.0704)" d="M155 0L19 0L275-710L434-710L690 0L554 0L495-168L214-168L155 0M355-579L252-279L457-279" fill="url(#paper)"/>
+</svg>"
+`;

@@ -1,21 +1,18 @@
-export type PictureErrorCode = "unsupported" | "unreadable" | "too-large";
+import { PictureError } from "./picture-error";
+import { inspectSvg, type Size } from "./svg";
 
-export class PictureError extends Error {
-  override name = "PictureError";
-
-  constructor(readonly code: PictureErrorCode) {
-    super(`The picture is ${code}.`);
-  }
-}
-
-export type Picture = { dataUrl: string; width: number; height: number };
+export type Picture = Size & { dataUrl: string };
 
 const largestFile = 3 * 1024 * 1024;
-const largestSide = 8192;
+const largestSvg = 1024 * 1024;
+const largestSide = 4096;
+const longestRatio = 20;
 
 function toBytes(encoded: string): Uint8Array {
   const text = atob(encoded);
-  return Uint8Array.from(text, (letter) => letter.charCodeAt(0));
+  const bytes = new Uint8Array(text.length);
+  for (let at = 0; at < text.length; at += 1) bytes[at] = text.charCodeAt(at);
+  return bytes;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -26,12 +23,11 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(text);
 }
 
-type Size = { width: number; height: number };
-
 const startsWith = (bytes: Uint8Array, text: string, at = 0) =>
   [...text].every((letter, index) => bytes[at + index] === letter.charCodeAt(0));
 
 function pngSize(bytes: Uint8Array, view: DataView): Size | undefined {
+  if (!startsWith(bytes, "IHDR", 12)) return undefined;
   let at = 8;
   while (at + 12 <= bytes.length) {
     if (startsWith(bytes, "IEND", at + 4)) {
@@ -76,20 +72,6 @@ function webpSize(bytes: Uint8Array, view: DataView): Size | undefined {
   return undefined;
 }
 
-function svgSize(bytes: Uint8Array): Size | undefined {
-  const markup = new TextDecoder().decode(bytes).replace(/<!--[^]*?-->/g, "");
-  const root = /<(?:\w+:)?svg(?=[\s/>])(?:"[^"]*"|'[^']*'|[^"'>])*>/.exec(markup)?.[0];
-  if (!root) return undefined;
-  const attribute = (name: string) => new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`).exec(root)?.[1] ?? "";
-  const length = (name: string) => Number(/^\s*(\d*\.?\d+)(?:px)?\s*$/.exec(attribute(name))?.[1]);
-  const box = attribute("viewBox").trim().split(/[\s,]+/).map(Number);
-  const sizes = [
-    { width: length("width"), height: length("height") },
-    { width: box[2] ?? 0, height: box[3] ?? 0 },
-  ];
-  return sizes.find(({ width, height }) => width > 0 && height > 0) ?? { width: 1, height: 1 };
-}
-
 export function readPicture(dataUrl: string): Picture {
   const [, label, options, body] = /^data:image\/(png|jpe?g|webp|svg\+xml)((?:;[\w=.-]+)*),([^]*)$/i.exec(dataUrl) ?? [];
   if (label === undefined || body === undefined) throw new PictureError("unsupported");
@@ -124,10 +106,13 @@ export function readPicture(dataUrl: string): Picture {
     size = webpSize(bytes, view);
   } else if (/^svg/i.test(label)) {
     type = "svg+xml";
-    size = svgSize(bytes);
+    if (bytes.length > largestSvg) throw new PictureError("too-large");
+    size = inspectSvg(new TextDecoder().decode(bytes));
   }
   if (!size || size.width === 0 || size.height === 0) throw new PictureError("unreadable");
   if (type !== "svg+xml" && Math.max(size.width, size.height) > largestSide) throw new PictureError("too-large");
+  const ratio = size.width / size.height;
+  if (Math.max(ratio, 1 / ratio) > longestRatio) throw new PictureError("unsupported");
   return { dataUrl: `data:image/${type};base64,${encoded}`, ...size };
 }
 
