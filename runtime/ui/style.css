@@ -77,7 +77,8 @@ svg {
 
 #title,
 #tabs,
-#site {
+#site,
+#download {
   font-size: var(--small);
   line-height: var(--small-leading);
   white-space: nowrap;
@@ -179,6 +180,53 @@ svg {
   flex: 1 0 0;
 }
 
+#download {
+  display: flex;
+  flex: 0 1000 auto;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 92px;
+  padding: 0 var(--space-8);
+  color: var(--sub);
+}
+
+#download-name {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+
+#download-name > * {
+  flex: none;
+}
+
+#download-name > :first-child {
+  margin-right: 0.3em;
+}
+
+#download-name > :nth-child(2) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#download-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+#show-download {
+  width: auto;
+  height: 24px;
+  padding: 0 var(--space-8);
+  font-weight: var(--weight-medium);
+}
+
 #line {
   position: absolute;
   inset: auto 0 0;
@@ -194,8 +242,18 @@ svg {
   padding-left: var(--space-8);
 }
 
-.many :is(#grow, [data-command="open_in_browser"]) {
+.many :is(#grow, #download, [data-command="open_in_browser"]) {
   order: 2;
+}
+
+@media (max-width: 759px) {
+  #site:not([hidden]) ~ #download {
+    min-width: 66px;
+  }
+
+  #site:not([hidden]) ~ #download > :is(svg, #download-name) {
+    display: none;
+  }
 }
 
 @media (max-height: 40px) {

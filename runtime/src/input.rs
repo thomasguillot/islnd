@@ -22,6 +22,7 @@ const RETURN: [u16; 2] = [36, 76];
 pub enum Use {
     Window,
     Question,
+    Download,
 }
 
 /// Where a link goes on a middle or Command click, or with Command-Return.
@@ -34,7 +35,7 @@ enum Place {
 struct Press {
     at: Instant,
     tab: Option<Place>,
-    used: [bool; 2],
+    used: [bool; 3],
 }
 
 #[derive(Default)]
@@ -42,8 +43,20 @@ struct Presses(HashMap<u32, Press>);
 
 impl Presses {
     fn press(&mut self, site: u32, at: Instant, tab: Option<Place>) {
-        let used = [false; 2];
+        let used = [false; 3];
         self.0.insert(site, Press { at, tab, used });
+    }
+
+    fn lend_download(&mut self, site: u32, at: Instant) {
+        let used = [true, true, false];
+        self.0.insert(
+            site,
+            Press {
+                at,
+                tab: None,
+                used,
+            },
+        );
     }
 
     fn take(&mut self, site: u32, what: Use, now: Instant) -> Option<bool> {
@@ -70,6 +83,11 @@ thread_local! {
 /// the background, as a middle click does, or nothing if there was none.
 pub fn take(site: u32, what: Use) -> Option<bool> {
     PRESSES.with_borrow_mut(|presses| presses.take(site, what, Instant::now()))
+}
+
+/// Lets a window opened by a click start the download the click was for.
+pub fn lend_download(site: u32) {
+    PRESSES.with_borrow_mut(|presses| presses.lend_download(site, Instant::now()));
 }
 
 /// Whether the last click asked for its link in a tab.
@@ -231,7 +249,18 @@ mod tests {
         let (mut presses, now) = (Presses::default(), Instant::now());
         presses.press(1, now, None);
         assert!(presses.take(1, Use::Window, now).is_some());
+        assert!(presses.take(1, Use::Download, now).is_some());
         assert!(presses.take(1, Use::Question, now).is_some());
-        assert!(presses.take(1, Use::Question, now).is_none());
+        assert!(presses.take(1, Use::Download, now).is_none());
+    }
+
+    #[test]
+    fn a_new_window_may_only_download() {
+        let (mut presses, now) = (Presses::default(), Instant::now());
+        presses.lend_download(2, now);
+        assert!(presses.take(2, Use::Window, now).is_none());
+        assert!(presses.take(2, Use::Question, now).is_none());
+        assert!(presses.take(2, Use::Download, now).is_some());
+        assert!(presses.take(2, Use::Download, now).is_none());
     }
 }

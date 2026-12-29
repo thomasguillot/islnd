@@ -10,6 +10,7 @@
     "allow-new-tab",
     "allow-select-tab",
     "allow-close-tab",
+    "allow-show-download",
     "allow-open-in-browser",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"

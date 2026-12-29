@@ -4,6 +4,10 @@ const call = (command, options) =>
   window.__TAURI_INTERNALS__.invoke(command, options).catch(console.error);
 
 const tabs = byId("tabs");
+const download = byId("download");
+const states = { loading: "Downloading", saved: "Saved", failed: "Couldn't download" };
+let shownDownload = null;
+let latestDownload = null;
 
 for (const element of document.querySelectorAll("[data-command]")) {
   element.addEventListener("click", () => {
@@ -105,6 +109,32 @@ const renderSite = (site) => {
   byId("host").title = site?.host ?? "";
 };
 
+const renderDownload = () => {
+  const key = latestDownload && `${latestDownload.id} ${latestDownload.state} ${latestDownload.name}`;
+  if (key === shownDownload) return;
+  if (!latestDownload && download.matches(":hover, :focus-within")) return;
+  shownDownload = key;
+  download.hidden = !latestDownload;
+  if (!latestDownload) return;
+  const { id, name, state } = latestDownload;
+  const characters = [...name];
+  const cut = Math.max(0, characters.length - 12);
+  const parts = [states[state], characters.slice(0, cut), characters.slice(cut)];
+  [...byId("download-name").children].forEach((part, index) => {
+    part.textContent = [parts[index]].flat().join("");
+  });
+  byId("download-status").textContent = `${states[state]} ${name}`;
+  download.title = name;
+  const show = byId("show-download");
+  show.hidden = state !== "saved";
+  show.ariaLabel = `Show ${name} in Finder`;
+  show.title = "Show in Finder";
+  show.onclick = () => call("show_download", { id });
+};
+
+download.addEventListener("mouseleave", () => renderDownload());
+download.addEventListener("focusout", () => setTimeout(renderDownload));
+
 window.render = (state) => {
   button("back").ariaDisabled = String(!state.canGoBack);
   button("forward").ariaDisabled = String(!state.canGoForward);
@@ -113,4 +143,6 @@ window.render = (state) => {
   byId("line").style.setProperty("--progress", state.progress);
   renderTabs(state.tabs);
   renderSite(state.site);
+  latestDownload = state.download;
+  renderDownload();
 };

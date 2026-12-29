@@ -6,6 +6,7 @@ mod command_names;
 mod commands;
 mod delegate;
 mod dialogs;
+mod downloads;
 mod input;
 mod later;
 mod links;
@@ -93,6 +94,7 @@ fn run(record: AppRecord) {
             commands::new_tab,
             commands::select_tab,
             commands::close_tab,
+            commands::show_download,
             commands::open_in_browser,
         ])
         .setup(move |app| {
@@ -107,6 +109,7 @@ fn run(record: AppRecord) {
         Ok(app) => app.run(|_, event| {
             if let RunEvent::Exit = event {
                 questions::abandon();
+                downloads::abandon();
             }
         }),
         Err(e) => {

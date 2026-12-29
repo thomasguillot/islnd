@@ -1,25 +1,32 @@
 use std::{
     cell::RefCell,
     path::PathBuf,
-    sync::{atomic::Ordering::SeqCst, mpsc::channel},
+    sync::{
+        atomic::{AtomicPtr, Ordering::SeqCst},
+        mpsc::channel,
+    },
     thread::sleep,
     time::{Duration, Instant},
 };
 
 use objc2::{
-    MainThreadMarker, msg_send,
+    ClassType, MainThreadMarker, ffi, msg_send,
     rc::{Retained, Weak},
+    runtime::{AnyObject, Imp, Sel},
+    sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSButton, NSEvent, NSEventModifierFlags, NSEventType, NSTextField, NSView,
-    NSWindow,
+    NSApplication, NSButton, NSEvent, NSEventModifierFlags, NSEventType, NSOpenPanel, NSTextField,
+    NSView, NSWindow,
 };
-use objc2_foundation::{NSPoint, NSProcessInfo, NSString};
+use objc2_foundation::{NSArray, NSPoint, NSProcessInfo, NSString, NSURL};
 use objc2_web_kit::WKWebView;
 use tauri::{AppHandle, Manager, Webview, Window};
 
 use super::{check, server};
 use crate::{shell::TOOLBAR_HEIGHT, site};
+
+static CHOSEN: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
 
 thread_local! {
     static WATCHED: RefCell<Vec<Weak<WKWebView>>> = const { RefCell::new(Vec::new()) };
@@ -449,6 +456,44 @@ impl Driver {
             });
             sleep(Duration::from_millis(60));
         }
+    }
+
+    pub fn panel_open(&self) -> bool {
+        self.main(|_| {
+            NSApplication::sharedApplication(main_thread())
+                .modalWindow()
+                .is_some()
+        })
+    }
+
+    pub fn cancel_panel(&self) {
+        self.main(|_| NSApplication::sharedApplication(main_thread()).abortModal());
+        self.until(|| !self.panel_open());
+    }
+
+    /// From here on every open panel answers with this file, without showing.
+    pub fn answer_panels_with(&self, file: PathBuf) {
+        unsafe extern "C-unwind" fn run(_: *const AnyObject, _: Sel) -> isize {
+            1
+        }
+        unsafe extern "C-unwind" fn urls(_: *const AnyObject, _: Sel) -> *mut AnyObject {
+            CHOSEN.load(SeqCst)
+        }
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+        let chosen = NSArray::from_retained_slice(&[url]);
+        CHOSEN.store(Retained::into_raw(chosen).cast(), SeqCst);
+        self.main(|_| {
+            for (selector, replacement) in [
+                (sel!(runModal), run as *const ()),
+                (sel!(URLs), urls as *const ()),
+            ] {
+                unsafe {
+                    let method = ffi::class_getInstanceMethod(NSOpenPanel::class(), selector);
+                    let replacement = std::mem::transmute::<*const (), Imp>(replacement);
+                    ffi::method_setImplementation(method.cast_mut(), replacement);
+                }
+            }
+        });
     }
 
     /// Waits for a picture to be taken, when someone asked for one.

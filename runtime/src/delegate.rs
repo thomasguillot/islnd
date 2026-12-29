@@ -12,15 +12,16 @@ use objc2::{
     sel,
 };
 use objc2_foundation::{
-    NSDictionary, NSError, NSKeyValueObservingOptions, NSNumber,
+    NSDictionary, NSError, NSHTTPURLResponse, NSKeyValueObservingOptions, NSNumber,
     NSObjectNSKeyValueObserverRegistration, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain,
     NSURLErrorFailingURLErrorKey, NSURLErrorFailingURLPeerTrustErrorKey,
     NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
     NSURLErrorServerCertificateNotYetValid, NSURLErrorServerCertificateUntrusted, NSURLRequest,
 };
 use objc2_web_kit::{
-    WKContentWorld, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
-    WKNavigationDelegate, WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration,
+    WKContentWorld, WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction,
+    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration,
     WKWindowFeatures,
 };
 use tauri::Url;
@@ -28,11 +29,12 @@ use tauri::Url;
 use crate::{
     address::readable_host,
     dialogs::{self, Patience, Turn},
+    downloads,
     input::{self, Use},
     later::later,
     links, questions,
     shell::{
-        LinkAction, NewWindow, classify, new_window, not_private_page, stopped_page,
+        LinkAction, NewWindow, can_download, classify, new_window, not_private_page, stopped_page,
         unreachable_page,
     },
     site::{self, Source},
@@ -136,7 +138,15 @@ define_class!(
                 return handler.call((WKNavigationActionPolicy::Cancel,));
             };
             if unsafe { action.shouldPerformDownload() } {
-                return handler.call((WKNavigationActionPolicy::Cancel,));
+                let host = frame_host(unsafe { action.sourceFrame() }.as_deref());
+                let handler = handler.copy();
+                return self.allow_download(&url, host, move |yes| {
+                    handler.call((if yes {
+                        WKNavigationActionPolicy::Download
+                    } else {
+                        WKNavigationActionPolicy::Cancel
+                    },));
+                });
             }
             let allowed = self.allows(action, &url) && !self.open_as_tab(webview, action, &url);
             handler.call((if allowed {
@@ -144,6 +154,38 @@ define_class!(
             } else {
                 WKNavigationActionPolicy::Cancel
             },));
+        }
+
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn decide_response(
+            &self,
+            webview: &WKWebView,
+            response: &WKNavigationResponse,
+            handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
+        ) {
+            let answer = unsafe { response.response() };
+            let attached = answer
+                .downcast_ref::<NSHTTPURLResponse>()
+                .is_some_and(is_attachment);
+            if unsafe { response.canShowMIMEType() } && !attached {
+                return handler.call((WKNavigationResponsePolicy::Allow,));
+            }
+            let Some(url) = answer.URL().and_then(|url| links::parse(&url)) else {
+                return handler.call((WKNavigationResponsePolicy::Cancel,));
+            };
+            // A frame's file is named after where it comes from, not after the page around it.
+            let page = links::page(webview)
+                .filter(|_| unsafe { response.isForMainFrame() })
+                .filter(Url::has_host);
+            let host = page.as_ref().unwrap_or(&url).host_str().map(readable_host);
+            let handler = handler.copy();
+            self.allow_download(&url, host, move |yes| {
+                handler.call((if yes {
+                    WKNavigationResponsePolicy::Download
+                } else {
+                    WKNavigationResponsePolicy::Cancel
+                },));
+            });
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
@@ -156,6 +198,26 @@ define_class!(
                     unsafe { msg_send![&wry, webView: webview, didCommitNavigation: navigation] };
             }
             site::changed(self.ivars().id);
+        }
+
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn action_downloads(
+            &self,
+            _webview: &WKWebView,
+            _action: &WKNavigationAction,
+            download: &WKDownload,
+        ) {
+            self.follow(download);
+        }
+
+        #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+        fn response_downloads(
+            &self,
+            _webview: &WKWebView,
+            _response: &WKNavigationResponse,
+            download: &WKDownload,
+        ) {
+            self.follow(download);
         }
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
@@ -288,11 +350,12 @@ impl SiteDelegate {
         }
         let background = input::take(id, Use::Window)?;
         let configuration = configuration.retain();
-        let (_, view) = if kind == NewWindow::Popup {
+        let (new, view) = if kind == NewWindow::Popup {
             site::open_popup(webview, &url, configuration, size, position)?
         } else {
             site::open_tab(Source::Page(&url, configuration), background)?
         };
+        input::lend_download(new);
         Some(view)
     }
 
@@ -327,6 +390,20 @@ impl SiteDelegate {
         }
         true
     }
+
+    fn allow_download(&self, url: &Url, host: Option<String>, decide: impl FnOnce(bool) + 'static) {
+        if can_download(url) {
+            downloads::allow(self.ivars().id, host, decide);
+        } else {
+            decide(false);
+        }
+    }
+
+    fn follow(&self, download: &WKDownload) {
+        downloads::follow(download);
+        let id = self.ivars().id;
+        later(0.0, move || site::close_if_empty(id));
+    }
 }
 
 fn responds(object: &AnyObject, selector: Sel) -> bool {
@@ -341,6 +418,20 @@ fn wanted_page(action: &WKNavigationAction) -> Option<Url> {
         None | Some("") => Url::parse("about:blank").ok(),
         Some(text) => Url::parse(text).ok(),
     }
+}
+
+fn frame_host(frame: Option<&WKFrameInfo>) -> Option<String> {
+    let host = unsafe { frame?.securityOrigin().host() }.to_string();
+    (!host.is_empty()).then(|| readable_host(&host))
+}
+
+fn is_attachment(response: &NSHTTPURLResponse) -> bool {
+    let header = response.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition"));
+    header.is_some_and(|header| {
+        let header = header.to_string();
+        let kind = header.split(';').next().unwrap_or_default();
+        kind.trim().eq_ignore_ascii_case("attachment")
+    })
 }
 
 fn failed_page(error: &NSError) -> Option<Retained<NSURL>> {

@@ -3,6 +3,7 @@
 
 mod clipboard;
 mod dialogs;
+mod downloads;
 mod driver;
 mod page;
 mod popups;
@@ -118,6 +119,7 @@ pub fn start(app: &App) {
                     "popups" => driver.small_windows(),
                     "goodbye" => driver.goodbye(),
                     "dialogs" => driver.dialogs(),
+                    "downloads" => driver.downloads(),
                     _ => panic!("no check called {part}"),
                 }
             }

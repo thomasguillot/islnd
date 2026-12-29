@@ -16,7 +16,7 @@ use crate::{
     address,
     delegate::Attached,
     dialogs::Turn,
-    input,
+    downloads, input,
     later::later,
     links, questions,
     shell::{self, Rect, Row, Tab, render_script, safari_user_agent, tab_title},
@@ -390,6 +390,13 @@ fn close_popups() {
     }
 }
 
+/// Closes a window that only opened to start a download.
+pub fn close_if_empty(id: u32) {
+    if read_site(id, |site| site.attached.is_empty()) == Some(true) {
+        close(id);
+    }
+}
+
 pub fn common(builder: WebviewBuilder<tauri::Wry>) -> WebviewBuilder<tauri::Wry> {
     let builder = builder.devtools(cfg!(debug_assertions));
     #[cfg(debug_assertions)]
@@ -441,6 +448,10 @@ fn toolbar() -> Option<Retained<WKWebView>> {
 
 pub fn is_top_row(inner: &NSView) -> bool {
     toolbar().is_some_and(|toolbar| inner.isDescendantOf(&toolbar))
+}
+
+pub fn app_name() -> String {
+    read(|sites| Some(sites.name.clone())).unwrap_or_default()
 }
 
 pub fn turn(id: u32) -> Turn {
@@ -540,6 +551,7 @@ impl Sites {
             loading: unsafe { webview.isLoading() },
             progress: unsafe { webview.estimatedProgress() },
             site: self.name_to_show(site),
+            download: downloads::line(),
         })
     }
 }

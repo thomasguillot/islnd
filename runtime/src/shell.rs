@@ -1,7 +1,7 @@
 use serde::Serialize;
 use tauri::Url;
 
-use crate::address::Shown;
+use crate::{address::Shown, downloads::Line};
 
 pub const TOOLBAR_HEIGHT: f64 = 44.0;
 const STRIP_HEIGHT: f64 = 28.0;
@@ -57,6 +57,7 @@ pub struct Row {
     pub loading: bool,
     pub progress: f64,
     pub site: Option<Shown>,
+    pub download: Option<Line>,
 }
 
 #[derive(Serialize)]
@@ -145,6 +146,10 @@ pub fn popup_frame(
         width,
         height,
     }
+}
+
+pub fn can_download(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "blob" | "data")
 }
 
 pub fn render_script(row: &Row) -> String {
@@ -308,6 +313,7 @@ mod tests {
                 host: "evil.net".into(),
                 secure: false,
             }),
+            download: None,
         };
         let script = render_script(&row);
         assert!(!script.contains(['<', '\u{2028}']));
@@ -324,6 +330,7 @@ mod tests {
             value["site"],
             serde_json::json!({"host": "evil.net", "secure": false})
         );
+        assert_eq!(value["download"], serde_json::Value::Null);
     }
 
     #[test]
@@ -422,6 +429,20 @@ mod tests {
             assert!(frame.x >= SCREEN.x && frame.y >= SCREEN.y, "{wild}");
             assert!(frame.x + frame.width <= SCREEN.x + SCREEN.width, "{wild}");
             assert!(frame.y + frame.height <= SCREEN.y + SCREEN.height, "{wild}");
+        }
+    }
+
+    #[test]
+    fn only_page_data_can_be_downloaded() {
+        for url in ["https://a.com/x", "blob:https://a.com/1", "data:text/csv,a"] {
+            assert!(can_download(&Url::parse(url).unwrap()), "{url}");
+        }
+        for url in [
+            "file:///etc/passwd",
+            "tauri://localhost/index.html",
+            "ftp://a.com/x",
+        ] {
+            assert!(!can_download(&Url::parse(url).unwrap()), "{url}");
         }
     }
 }
