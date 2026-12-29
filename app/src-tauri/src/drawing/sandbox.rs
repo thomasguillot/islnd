@@ -6,7 +6,8 @@ use std::{
 
 // WebKit's processes have sandboxes of their own. This one is for code that broke out of them
 // into the process they talk to, so it leaves only what drawing needs. The window server is one
-// of the services it does without, as it would name every open window.
+// of the services it does without, as it would name every open window. The network isn't fully
+// closed: a background download can still go out through nsurlsessiond, which WebKit needs.
 const PROFILE: &CStr = cr#"(version 1)
 (allow default)
 (deny network* system-socket)

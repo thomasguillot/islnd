@@ -55,7 +55,8 @@ pub struct SiteInfo {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteIcon {
-    /// As the site sent them. Nothing here has checked that they decode.
+    /// As the site sent them, or as `prepare` made them. Nothing here has checked that they
+    /// decode.
     pub bytes: Vec<u8>,
     pub kind: ImageKind,
     /// The shorter side that the file's header gives. Like the sizes a page lists, it is a

@@ -11,8 +11,6 @@ pub const ICO: &[u8] = &[0, 0, 1, 0];
 const MOST_STRETCHED: f64 = 20.0;
 // Of an image in an ICO. More than this isn't worth decoding.
 const PIXEL_LIMIT: u32 = 4096;
-// Of pictures inside an SVG, each of which can take a lot of memory.
-const INSIDE_LIMIT: usize = 20;
 
 /// What to draw, and how large.
 pub struct Source {
@@ -29,15 +27,6 @@ pub fn read(picture: &[u8]) -> Option<Source> {
         let scale = (longest / f64::from(width.max(height))).min(1.0);
         (image, (width.into(), height.into()), scale)
     } else {
-        let name = b"data:image";
-        let inside = picture.windows(name.len());
-        if inside
-            .filter(|text| text.eq_ignore_ascii_case(name))
-            .count()
-            > INSIDE_LIMIT
-        {
-            return None;
-        }
         let (width, height) = svg_size(picture)?;
         let scale = longest / width.max(height);
         (picture.to_owned(), (width, height), scale)

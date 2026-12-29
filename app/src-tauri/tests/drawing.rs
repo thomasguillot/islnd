@@ -234,14 +234,8 @@ fn hostile(server: &str) -> Vec<File> {
             Either,
         ),
         (
-            "21 pictures inside",
-            square(&pictures(21, 1, "data:")),
-            Refused,
-        ),
-        // Written so that they aren't counted.
-        (
             "30 vast pictures inside",
-            square(&pictures(30, 8000, "data&#58;")),
+            square(&pictures(30, 8000)),
             Refused,
         ),
         ("over 1 MB", square(&" ".repeat(1 << 20)), Refused),
@@ -252,7 +246,7 @@ fn hostile(server: &str) -> Vec<File> {
         .collect()
 }
 
-fn pictures(count: usize, side: u32, data: &str) -> String {
+fn pictures(count: usize, side: u32) -> String {
     many(count, |i| {
         let mut png = Vec::new();
         let mut encoder = png::Encoder::new(&mut png, side, side);
@@ -265,7 +259,7 @@ fn pictures(count: usize, side: u32, data: &str) -> String {
         writer.write_image_data(&pixels).unwrap();
         writer.finish().unwrap();
         let png = STANDARD.encode(png);
-        format!("<image width='100' height='100' href='{data}image/png;base64,{png}'/>")
+        format!("<image width='100' height='100' href='data:image/png;base64,{png}'/>")
     })
 }
 
