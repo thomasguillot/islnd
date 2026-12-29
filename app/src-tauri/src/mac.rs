@@ -3,6 +3,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process,
+    ptr::NonNull,
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc,
@@ -17,9 +18,10 @@ use islnd_site::SiteInfo;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSModalResponse, NSModalResponseOK, NSOpenPanel,
-    NSRunningApplication, NSWindow, NSWorkspace,
+    NSRunningApplication, NSWindow, NSWorkspace, NSWorkspaceApplicationKey,
+    NSWorkspaceDidTerminateApplicationNotification,
 };
-use objc2_foundation::{NSArray, NSString, NSURL, ns_string};
+use objc2_foundation::{NSArray, NSNotification, NSString, NSURL, ns_string};
 use objc2_uniform_type_identifiers::UTTypeImage;
 use tauri::{AppHandle, Manager};
 use url::Url;
@@ -123,6 +125,35 @@ fn show_panel(parent: *mut c_void, chosen: mpsc::Sender<Option<PathBuf>>) {
         let _ = chosen.send(path);
     });
     panel.beginSheetModalForWindow_completionHandler(parent, &done);
+}
+
+/// Calls `quit` with the bundle ID of every app that ends from now on.
+pub fn watch_quits(quit: impl Fn(String) + 'static) {
+    let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
+        // SAFETY: the notification is alive for the length of this call.
+        let notification = unsafe { notification.as_ref() };
+        // SAFETY: a constant that the framework provides.
+        let key = unsafe { NSWorkspaceApplicationKey };
+        let bundle_id = notification
+            .userInfo()
+            .and_then(|info| info.objectForKey(key))
+            .and_then(|app| app.downcast::<NSRunningApplication>().ok())
+            .and_then(|app| app.bundleIdentifier());
+        if let Some(bundle_id) = bundle_id {
+            quit(bundle_id.to_string());
+        }
+    });
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: the name is the framework's own, and with no queue the block runs where the
+    // notification is posted, which for these is the main thread.
+    unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(NSWorkspaceDidTerminateApplicationNotification),
+            None,
+            None,
+            &block,
+        );
+    }
 }
 
 /// Keeps the window where it was left, the way macOS does for its own apps.

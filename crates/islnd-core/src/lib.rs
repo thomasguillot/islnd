@@ -19,7 +19,7 @@ pub use bundle::{
 };
 pub use downloads::free_name;
 pub use icns::{IconPng, IconSet, pack_icns};
-pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, update};
+pub use lifecycle::{Refreshed, Running, SystemRunning, create, refresh, repair, update};
 pub use paths::Paths;
 pub use presets::{Preset, presets};
 pub use record::{

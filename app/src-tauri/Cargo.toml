@@ -22,7 +22,7 @@ islnd-core = { path = "../../crates/islnd-core" }
 islnd-site = { path = "../../crates/islnd-site" }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-uniform-type-identifiers", "NSOpenPanel", "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSWindow", "NSWorkspace"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSDictionary", "NSNotification", "NSOperation", "NSString", "NSURL"] }
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

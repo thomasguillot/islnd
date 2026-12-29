@@ -508,20 +508,64 @@ fn a_new_icon_replaces_the_one_listed_before() {
 }
 
 #[test]
-fn an_open_app_is_not_changed() {
+fn the_switches_and_address_of_an_open_app_are_saved_at_once() {
     let f = fixture();
     let id = f.make("Mail");
     f.open_now(&id);
-    let keep = with(draft("t", "Mail"), "icon", json!("keep"));
+    let built = f.info("Mail");
+    let change = with(draft("t", "Mail"), "icon", json!("keep"));
+    let change = with(change, "url", "example.com".into());
+    let mut change = with(change, "toolbar", false.into());
+    for key in ["tabs", "notifications", "unreadCount"] {
+        change[key] = (key != "tabs").into();
+    }
+
+    let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
+
+    assert_eq!(changed["open"], true);
+    let app = &f.apps()[0];
+    assert_eq!(app["url"], "https://example.com/");
+    assert_eq!(app["toolbar"], false);
+    assert_eq!(app["tabs"], false);
+    assert_eq!(app["notifications"], true);
+    assert_eq!(app["unreadCount"], true);
+    assert_eq!(f.info("Mail"), built);
+}
+
+#[test]
+fn the_name_and_icon_of_an_open_app_are_not_changed_and_nothing_else_is_saved() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.open_now(&id);
+    let both = with(draft("t", "Mail"), "toolbar", false.into());
     for change in [
-        with(keep.clone(), "name", "Work".into()),
-        with(keep, "toolbar", false.into()),
+        with(
+            with(both.clone(), "icon", json!("keep")),
+            "name",
+            "Work".into(),
+        ),
+        with(both.clone(), "icon", json!({ "preset": "docs" })),
+        with(both, "icon", images(&DEFAULT_SIZES)),
     ] {
         let args = json!({ "id": id, "draft": change });
         assert_eq!(f.code("change_app", args), "app_open");
     }
     assert_eq!(f.apps()[0]["name"], "Mail");
     assert_eq!(f.apps()[0]["toolbar"], true);
+}
+
+#[test]
+fn a_missing_app_stays_missing_when_its_settings_are_saved() {
+    let f = fixture();
+    let id = f.make("Mail");
+    fs::remove_dir_all(f.bundle("Mail")).unwrap();
+    let change = with(draft("t", "Mail"), "toolbar", false.into());
+
+    let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
+
+    assert_eq!(changed["status"], "missing");
+    assert_eq!(changed["toolbar"], false);
+    assert!(!f.bundle("Mail").exists());
 }
 
 #[test]
@@ -533,6 +577,41 @@ fn a_missing_or_unknown_app_is_not_changed() {
         let args = json!({ "id": id, "draft": draft("t", "Work") });
         assert_eq!(f.code("change_app", args), "app_not_found", "{id}");
     }
+}
+
+#[test]
+fn a_missing_app_is_repaired_on_request_with_the_same_id() {
+    let f = fixture();
+    let id = f.make("Mail");
+    fs::remove_dir_all(f.bundle("Mail")).unwrap();
+    assert_eq!(f.maker.refresh_all(), Default::default());
+    assert!(!f.bundle("Mail").exists());
+
+    let repaired = f.ok("repair_app", json!({ "id": id }));
+
+    assert_eq!(repaired["id"], id.as_str());
+    assert_eq!(repaired["status"], "ok");
+    assert!(f.info("Mail").contains(&id));
+}
+
+#[test]
+fn what_cannot_be_repaired_says_why() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.open_now(&id);
+    assert_eq!(f.code("repair_app", json!({ "id": id })), "app_open");
+    f.mac.open.lock().unwrap().clear();
+
+    fs::remove_file(f.bundle("Mail").join("Contents/Info.plist")).unwrap();
+    assert_eq!(f.code("repair_app", json!({ "id": id })), "name_taken");
+
+    fs::write(f.record(&id), "{").unwrap();
+    assert_eq!(f.code("repair_app", json!({ "id": id })), "app_damaged");
+    let unknown = json!({ "id": "aaaaaaaa" });
+    assert_eq!(f.code("repair_app", unknown), "app_not_found");
+
+    f.ok("delete_app", json!({ "id": id, "removeDataAnyway": true }));
+    assert!(f.apps().is_empty());
 }
 
 #[test]
@@ -779,6 +858,68 @@ fn the_first_list_starts_one_update_and_reports_it() {
 
     f.apps();
     assert!(events.recv_timeout(Duration::from_millis(300)).is_err());
+}
+
+fn bundle_id(id: &str) -> String {
+    format!("com.thomasguillot.islnd.site.{id}")
+}
+
+// An app that was open while the others were updated.
+fn waiting(f: &Fixture) -> String {
+    let id = f.make("Mail");
+    f.open_now(&id);
+    fs::write(f.dir.path().join("template/version"), "2.0.0").unwrap();
+    assert_eq!(f.maker.refresh_all().waiting, 1);
+    id
+}
+
+#[test]
+fn an_app_that_was_open_is_updated_once_it_is_really_gone() {
+    let f = fixture();
+    let id = waiting(&f);
+
+    // Told that it quit while its process is still there.
+    let report = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(Duration::from_millis(60));
+            f.mac.open.lock().unwrap().clear();
+        });
+        f.maker.app_quit(&bundle_id(&id))
+    });
+
+    let report = report.unwrap();
+    assert_eq!((report.updated, report.waiting, report.failed), (1, 0, 0));
+    assert!(f.info("Mail").contains("2.0.0"));
+    assert_eq!(f.apps()[0]["waitingForUpdate"], false);
+}
+
+#[test]
+fn an_app_that_does_not_go_keeps_waiting() {
+    let f = fixture();
+    let id = waiting(&f);
+    let asked = Instant::now();
+    assert_eq!(f.maker.app_quit(&bundle_id(&id)), None);
+    assert!(asked.elapsed() >= Duration::from_millis(200));
+    assert!(f.info("Mail").contains("1.0.0"));
+    assert_eq!(f.apps()[0]["waitingForUpdate"], true);
+}
+
+#[test]
+fn quitting_an_app_with_nothing_to_update_says_nothing() {
+    let f = fixture();
+    let current = f.make("Mail");
+    let deleted = f.make("Work");
+    f.ok(
+        "delete_app",
+        json!({ "id": deleted, "removeDataAnyway": false }),
+    );
+    for id in [
+        bundle_id(&current),
+        bundle_id(&deleted),
+        "com.apple.Safari".into(),
+    ] {
+        assert_eq!(f.maker.app_quit(&id), None, "{id}");
+    }
 }
 
 #[test]

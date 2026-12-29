@@ -10,6 +10,7 @@
     "allow-cancel-look-up",
     "allow-make-app",
     "allow-change-app",
+    "allow-repair-app",
     "allow-delete-app",
     "allow-clear-app-data",
     "allow-open-app",

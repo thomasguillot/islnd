@@ -4,6 +4,7 @@ pub const COMMANDS: &[&str] = &[
     "cancel_look_up",
     "make_app",
     "change_app",
+    "repair_app",
     "delete_app",
     "clear_app_data",
     "open_app",

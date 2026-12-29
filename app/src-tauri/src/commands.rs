@@ -4,7 +4,7 @@ use islnd_core::parse_address;
 use tauri::{AppHandle, Emitter, Runtime, State, async_runtime::spawn_blocking};
 
 use crate::{
-    dto::{App, Deleted, Details, Draft, Library, Site},
+    dto::{App, Deleted, Details, Draft, Library, Refreshed, Site},
     error::{ErrorCode, Failure},
     maker::Maker,
 };
@@ -22,20 +22,21 @@ async fn run<T: Send + 'static>(
         .unwrap_or_else(|e| Err(Failure::new(ErrorCode::Unexpected, e)))
 }
 
-// Sent once the apps have been brought up to date after starting.
+// Sent once apps have been brought up to date, after starting or after one quits.
 const REFRESHED: &str = "apps-refreshed";
+
+pub fn report<R: Runtime>(app: &AppHandle<R>, refreshed: Refreshed) {
+    if let Err(e) = app.emit(REFRESHED, refreshed) {
+        eprintln!("{e}");
+    }
+}
 
 // The update starts with the first list, as the page is listening for its result by then.
 fn start_refresh<R: Runtime>(app: AppHandle<R>, maker: Arc<Maker>) {
     if !maker.claim_refresh() {
         return;
     }
-    thread::spawn(move || {
-        let report = maker.refresh_all();
-        if let Err(e) = app.emit(REFRESHED, report) {
-            eprintln!("{e}");
-        }
-    });
+    thread::spawn(move || report(&app, maker.refresh_all()));
 }
 
 #[tauri::command]
@@ -70,6 +71,11 @@ pub async fn make_app(maker: Shared<'_>, draft: Draft) -> Result<App, Failure> {
 #[tauri::command]
 pub async fn change_app(maker: Shared<'_>, id: String, draft: Draft) -> Result<App, Failure> {
     run(maker, move |maker| maker.change(&id, &draft)).await
+}
+
+#[tauri::command]
+pub async fn repair_app(maker: Shared<'_>, id: String) -> Result<App, Failure> {
+    run(maker, move |maker| maker.repair(&id)).await
 }
 
 #[tauri::command]

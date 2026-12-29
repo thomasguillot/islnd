@@ -15,7 +15,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use islnd_core::{
     AppId, AppRecord, Error, IconPng, IconSet, IconSource, Paths, Running, SessionState, SiteData,
     Store, Template, Trash, clear_data, create, delete, find_all_installed, find_installed,
-    installed_version, pack_icns, parse_address, parse_name, presets, refresh, update,
+    installed_version, pack_icns, parse_address, parse_name, presets, refresh, repair, update,
 };
 use islnd_site::{ImageKind, SiteInfo};
 use tempfile::NamedTempFile;
@@ -269,10 +269,6 @@ impl Maker {
         let id = AppId::parse(id)?;
         let paths = &self.setup.paths;
         let stored = self.load(&id)?;
-        let app = find_installed(&stored, paths).ok_or(ErrorCode::AppNotFound)?;
-        if self.system.is_running(&id.bundle_id(), &app) {
-            return Err(ErrorCode::AppOpen.into());
-        }
         let mut record = stored.clone();
         record.name = parse_name(&draft.name)?;
         record.url = parse_address(&draft.url)?;
@@ -295,7 +291,16 @@ impl Maker {
         if installed_version(&app).as_ref() == Some(&template.version) {
             locked(&self.waiting).remove(&id);
         }
-        Ok(self.summary(&saved, Some(&app)))
+        Ok(self.summary(&saved, find_installed(&saved, paths).as_deref()))
+    }
+
+    /// Builds the app again from its record, only ever because the person asked.
+    pub fn repair(&self, id: &str) -> Result<App, Failure> {
+        let id = AppId::parse(id)?;
+        self.load(&id)?;
+        let (app, record) = repair(&id, &self.template()?, &self.setup.paths, &*self.system)?;
+        locked(&self.waiting).remove(&id);
+        Ok(self.summary(&record, Some(&app)))
     }
 
     pub fn delete(&self, id: &str, remove_data_anyway: bool) -> Result<Deleted, Failure> {
@@ -424,6 +429,42 @@ impl Maker {
             .choose_picture()
             .map(|path| picture::read(&path))
             .transpose()
+    }
+
+    /// Brings an app that has just quit up to this version of Islnd. Gives what to report,
+    /// if anything changed.
+    pub fn app_quit(&self, bundle_id: &str) -> Option<Refreshed> {
+        let id = AppId::from_bundle_id(bundle_id)?;
+        let record = Store::new(&self.setup.paths).load(&id).ok()?;
+        let template = self.template().ok()?;
+        let until = Instant::now() + self.setup.quit_wait;
+        let outcome = loop {
+            // Refreshing waits for as long as anything of the app still runs.
+            match refresh(&record, &template, &self.setup.paths, &*self.system) {
+                Ok(islnd_core::Refreshed::Deferred) if Instant::now() < until => {
+                    thread::sleep(QUIT_CHECK.min(self.setup.quit_wait));
+                }
+                outcome => break outcome,
+            }
+        };
+        let mut waiting = locked(&self.waiting);
+        let (updated, failed) = match outcome {
+            Ok(islnd_core::Refreshed::Updated) => (1, 0),
+            Ok(islnd_core::Refreshed::Current) if waiting.contains(&id) => (0, 0),
+            Ok(_) | Err(Error::NotInstalled(_)) => return None,
+            Err(e) => {
+                eprintln!("{} wasn't updated: {e}", record.name);
+                (0, 1)
+            }
+        };
+        if failed == 0 {
+            waiting.remove(&id);
+        }
+        Some(Refreshed {
+            updated,
+            waiting: waiting.len() as u32,
+            failed,
+        })
     }
 
     /// True only the first time it is asked.

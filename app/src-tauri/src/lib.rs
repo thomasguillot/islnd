@@ -8,9 +8,9 @@ mod maker;
 mod only_one;
 mod picture;
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, thread, time::Duration};
 
-use islnd_core::{Paths, SiteData, macos_major};
+use islnd_core::{BUNDLE_PREFIX, Paths, SiteData, macos_major};
 use only_one::Claim;
 use tauri::{
     App, Builder, Context, Manager, Runtime, Url, WebviewWindowBuilder,
@@ -35,6 +35,7 @@ pub fn builder<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         commands::cancel_look_up,
         commands::make_app,
         commands::change_app,
+        commands::repair_app,
         commands::delete_app,
         commands::clear_app_data,
         commands::open_app,
@@ -131,7 +132,20 @@ fn start(app: &mut App, places: Places) -> tauri::Result<()> {
         trash_folder: places.trash,
     };
     let maker = Arc::new(Maker::new(setup, Box::new(system)));
-    app.manage(maker);
+    app.manage(maker.clone());
+
+    let handle = app.handle().clone();
+    mac::watch_quits(move |bundle_id| {
+        if !bundle_id.starts_with(BUNDLE_PREFIX) {
+            return;
+        }
+        let (handle, maker) = (handle.clone(), maker.clone());
+        thread::spawn(move || {
+            if let Some(refreshed) = maker.app_quit(&bundle_id) {
+                commands::report(&handle, refreshed);
+            }
+        });
+    });
 
     let config = app.config().app.windows[0].clone();
     let window = WebviewWindowBuilder::from_config(app, &config)?

@@ -7,6 +7,7 @@ export const commandNames = [
   "cancel_look_up",
   "make_app",
   "change_app",
+  "repair_app",
   "delete_app",
   "clear_app_data",
   "open_app",
@@ -140,6 +141,8 @@ export const lookUpSite = (url: string) => call<Site>("look_up_site", { url });
 export const cancelLookUp = () => call<null>("cancel_look_up");
 export const makeApp = (draft: Draft) => call<App>("make_app", { draft });
 export const changeApp = (id: string, draft: Draft) => call<App>("change_app", { id, draft });
+/** Builds a missing app again, keeping its ID and so its login. */
+export const repairApp = (id: string) => call<App>("repair_app", { id });
 export const deleteApp = (id: string, removeDataAnyway: boolean) =>
   call<Deleted>("delete_app", { id, removeDataAnyway });
 export const clearAppData = (id: string) => call<null>("clear_app_data", { id });
@@ -149,6 +152,9 @@ export const appDetails = (id: string) => call<Details>("app_details", { id });
 /** A data URL, or null when nothing was chosen. */
 export const choosePicture = () => call<string | null>("choose_picture");
 
-/** Listen before the first `listApps`, which starts the update. */
+/**
+ * Sent after the update at startup, and again when an app that was open quits and is updated.
+ * Listen before the first `listApps`, which starts the update.
+ */
 export const onAppsRefreshed = (run: (report: Refreshed) => void): Promise<UnlistenFn> =>
   listen<Refreshed>("apps-refreshed", (event) => run(event.payload));

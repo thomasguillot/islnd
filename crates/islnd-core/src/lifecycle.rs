@@ -271,6 +271,30 @@ pub fn refresh(
     }
 }
 
+/// Builds the app again from its stored record, whether its bundle is there or not. Returns the
+/// app and the record.
+pub fn repair(
+    id: &AppId,
+    template: &Template,
+    paths: &Paths,
+    running: &dyn Running,
+) -> Result<(PathBuf, AppRecord), Error> {
+    let _lock = lock(id, paths)?;
+    tidy_previous_icons(id, paths)?;
+    let record = Store::new(paths).load(id)?;
+    let ready = || {
+        let bundle_id = id.bundle_id();
+        let open = match find_installed(&record, paths) {
+            Some(app) => running.is_running(&bundle_id, &app),
+            None => running.is_running_without_bundle(&bundle_id),
+        };
+        if open { Err(Error::Running) } else { Ok(()) }
+    };
+    ready()?;
+    let app = install_over(&record, &record, template, paths, &ready)?;
+    Ok((app, record))
+}
+
 // The original may have been saved again since it was copied, so the bytes decide.
 fn same_icon(new: &AppRecord, stored: &AppRecord, template: &Template, paths: &Paths) -> bool {
     stored.icon == IconSource::Custom
