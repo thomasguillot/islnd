@@ -87,13 +87,16 @@ impl Sites {
     fn note_pages(&mut self) {
         for site in self.open.iter().filter(|site| site.popup.is_none()) {
             let webview = &site.attached.webview;
-            // Until its page arrives, a tab keeps the name it has.
+            // Until its page arrives and says its title, a tab keeps the name it has.
             let Some(url) = links::page(webview) else {
                 continue;
             };
             let title = unsafe { webview.title() }.map(|title| title.to_string());
-            let title = tab_title(&title.unwrap_or_default(), url.host_str(), &self.name);
-            self.tabs.set_title(site.id, title);
+            let title = title.unwrap_or_default();
+            if !title.is_empty() || !unsafe { webview.isLoading() } {
+                let title = tab_title(&title, url.host_str(), &self.name);
+                self.tabs.set_title(site.id, title);
+            }
             self.tabs.set_url(site.id, url);
         }
     }
