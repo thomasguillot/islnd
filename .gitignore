@@ -1,0 +1,9 @@
+.*/
+!.github/
+!.well-known/
+.DS_Store
+docs/
+target/
+node_modules/
+dist/
+runtime/gen/schemas/
