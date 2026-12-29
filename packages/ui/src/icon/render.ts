@@ -35,18 +35,18 @@ async function asPictureError<Result>(work: () => Promise<Result>): Promise<Resu
   }
 }
 
+// Drawing the decoded image itself gives the first frame of an animated file.
 async function drawBitmap(picture: Picture, longest: number) {
-  await load(picture.dataUrl);
-  const isDrawing = picture.dataUrl.startsWith("data:image/svg+xml");
-  const long = Math.max(picture.width, picture.height);
-  const scale = (isDrawing ? longest : Math.min(longest, long)) / long;
-  const width = Math.max(1, Math.round(picture.width * scale));
-  const height = Math.max(1, Math.round(picture.height * scale));
-  // WebKit gives an SVG without a size of its own a 300 x 150 box, so it is drawn inside one that has.
-  const frame = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image width="${width}" height="${height}" href="${picture.dataUrl}"/></svg>`;
+  const image = await load(picture.dataUrl);
+  // The decoder's size has a photo's EXIF rotation applied, which the size in its header does not.
+  const size = { width: image.naturalWidth, height: image.naturalHeight };
+  const scale = Math.min(1, longest / Math.max(size.width, size.height));
+  const width = Math.max(1, Math.round(size.width * scale));
+  const height = Math.max(1, Math.round(size.height * scale));
   const { canvas, context } = newCanvas(width, height);
-  context.drawImage(await load(svgDataUrl(frame)), 0, 0, width, height);
-  return { canvas, context };
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, 0, 0, width, height);
+  return { canvas, context, size };
 }
 
 export async function inspectPicture(dataUrl: string): Promise<Required<PictureLook>> {
@@ -93,8 +93,8 @@ export async function renderIcon(spec: IconSpec, set: IconSet): Promise<Rendered
   }
   return asPictureError(async () => {
     const picture = readPicture(spec.dataUrl);
-    const { canvas } = await drawBitmap(picture, largestBitmap);
-    const bitmap = { ...picture, dataUrl: canvas.toDataURL("image/png") };
+    const { canvas, size } = await drawBitmap(picture, largestBitmap);
+    const bitmap = { ...size, dataUrl: canvas.toDataURL("image/png") };
     return drawSizes(set, (pixels) => drawPicture(bitmap, spec, set, pixels));
   });
 }

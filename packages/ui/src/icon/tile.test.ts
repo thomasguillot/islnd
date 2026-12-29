@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { palettes, tileColors } from "./palette";
 import { PictureError } from "./picture-error";
-import { png, svgUrl } from "./pictures.fixture";
+import { png } from "./pictures.fixture";
 import { measure } from "./shape";
 import { drawGlass, iconSizes, tileSvg, type IconSet, type IconSpec } from "./tile";
 
@@ -257,7 +257,6 @@ describe("safety", () => {
       { kind: "symbol", name: "star", color: hostile },
       { kind: "symbol", name: "__proto__", color: "constructor" },
       { kind: "letter", letter: hostile, color: "toString" },
-      { kind: "picture", dataUrl: svgUrl(`<svg viewBox="0 0 1 1"><script>alert(1)</script></svg>`) },
       { kind: "picture", dataUrl: png(1, 1), fit: hostile, tile: hostile },
     ] as IconSpec[];
     for (const spec of specs) {

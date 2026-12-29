@@ -21,20 +21,16 @@ describe("readPicture", () => {
     }
   });
 
-  it("reads the shape of an SVG from its viewBox or size", () => {
-    expect(readPicture(svgUrl('<svg viewBox="0 0 30 10"/>'))).toMatchObject({ width: 30, height: 10 });
-    expect(readPicture(svgUrl("<svg width='48px' height='24' viewBox='0,0,5,5'/>"))).toMatchObject({ width: 48, height: 24 });
-    expect(readPicture(svgUrl('<!-- <svg viewBox="0 0 9 1"> --><svg width="100%" height="100%" viewBox="0 0 2 1"/>'))).toMatchObject({ width: 2, height: 1 });
-  });
-
   it("goes by the bytes, not by the label", () => {
     const mislabeled = png(10, 10).replace("image/png", "image/jpeg");
     expect(readPicture(mislabeled).dataUrl).toMatch(/^data:image\/png;base64,/);
   });
 
-  it("accepts percent-encoded SVGs and returns plain base64", () => {
-    const { dataUrl } = readPicture(`data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg viewBox="0 0 1 1"><text>é"\'</text></svg>')}`);
-    expect(dataUrl).toMatch(/^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/);
+  it("refuses SVG, however it is labeled or encoded", () => {
+    const markup = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';
+    expect(failure(svgUrl(markup))).toBe("unsupported");
+    expect(failure(`data:image/svg+xml,${encodeURIComponent(markup)}`)).toBe("unsupported");
+    expect(failure(svgUrl(markup).replace("svg+xml", "png"))).toBe("unsupported");
   });
 
   it("refuses what isn't a picture", () => {
@@ -42,9 +38,9 @@ describe("readPicture", () => {
     expect(failure("data:text/html;base64,PHN2Zz4=")).toBe("unsupported");
     expect(failure("data:image/gif;base64,R0lGODlhAQABAAAAACw=")).toBe("unsupported");
     expect(failure('data:image/png;base64,AAAA"/><script>')).toBe("unreadable");
-    expect(failure("data:image/png;base64,AAAAAAAA")).toBe("unreadable");
-    expect(failure("data:image/svg+xml,%E0%A4%A")).toBe("unreadable");
-    expect(failure(svgUrl("<p>no</p>"))).toBe("unreadable");
+    expect(failure("data:image/png;base64,AAAAAAAA")).toBe("unsupported");
+    expect(failure("data:image/png;base64,AAAAA")).toBe("unreadable");
+    expect(failure("data:image/png,AAAA")).toBe("unsupported");
     expect(failure(png(0, 10))).toBe("unreadable");
   });
 
@@ -64,27 +60,10 @@ describe("readPicture", () => {
     expect(failure(png(4096, 4096))).toBeUndefined();
   });
 
-  it("refuses extreme proportions and impossible boxes", () => {
+  it("refuses extreme proportions", () => {
     expect(failure(png(2000, 100))).toBeUndefined();
     expect(failure(png(2001, 100))).toBe("unsupported");
-    expect(failure(svgUrl('<svg viewBox="0 0 1 21"/>'))).toBe("unsupported");
-    for (const box of ["0 0 0 5", "0 0 -4 5", "0 0 5", "0 0 a b", "0 0 1e999 5", "NaN 0 5 5", ""]) {
-      expect(failure(svgUrl(`<svg width="5" height="5" viewBox="${box}"/>`)), box).toBe("unreadable");
-    }
-  });
-
-  it("answers hostile files without hanging, with a typed error", () => {
-    const full = (piece: string, bytes: number) => piece.repeat(Math.floor(bytes / piece.length));
-    let longest = 0;
-    for (const piece of ["<!--", "<svg ", "<", "<svg a='", "<!DOCTYPE [", "<?", "<![CDATA[", "<a>", "</a>", '<a b="', "&"]) {
-      for (const bytes of [3 * 1024 * 1024, 1024 * 1024 - 100]) {
-        const dataUrl = svgUrl(full(piece, bytes));
-        const start = performance.now();
-        expect(["unsupported", "unreadable", "too-large"]).toContain(failure(dataUrl));
-        longest = Math.max(longest, performance.now() - start);
-      }
-    }
-    expect(longest).toBeLessThan(3000);
+    expect(failure(png(100, 2001))).toBe("unsupported");
   });
 
   it("only ever raises its own error, whatever the bytes", () => {
@@ -101,7 +80,6 @@ describe("readPicture", () => {
       ["webp", toBytes(webp("VP8 ", 9, 9))],
       ["webp", toBytes(webp("VP8L", 9, 9))],
       ["webp", toBytes(webp("VP8X", 9, 9))],
-      ["svg+xml", toBytes(svgUrl('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "b">]><svg viewBox="0 0 9 9"><g id="a"/><use href="#a"/></svg>'))],
     ];
     const attempt = (type: string, bytes: Uint8Array) => {
       const outcome = failure(bytesUrl(type, bytes));

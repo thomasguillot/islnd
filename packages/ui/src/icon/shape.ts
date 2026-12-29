@@ -184,10 +184,6 @@ function edgesOf(drawn: Point[][]): Edges {
   return edges;
 }
 
-export function measureEdges(path: string): Edges {
-  return edgesOf(outlines(path));
-}
-
 export function measure(path: string): Shape {
   const drawn = outlines(path);
   const edges = edgesOf(drawn);

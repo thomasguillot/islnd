@@ -1,19 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PictureError } from "./picture-error";
-import { png, svgUrl } from "./pictures.fixture";
+import { png, toBytes } from "./pictures.fixture";
 import { inspectPicture, renderIcon } from "./render";
 
 type Canvas = { width: number; height: number; draws: { source: string; box: number[] }[] };
 
 let refuse: (source: string) => boolean;
+let turned: boolean;
 let canvases: Canvas[];
 let pixel: (x: number, y: number) => [number, number, number, number];
 let breakCanvas: "" | "context" | "draw" | "blob" | "read";
 
 class FakeImage {
   src = "";
+  naturalWidth = 0;
+  naturalHeight = 0;
   async decode() {
     if (refuse(this.src)) throw new DOMException("broken", "EncodingError");
+    if (!this.src.startsWith("data:image/png")) return;
+    const header = Buffer.from(toBytes(this.src));
+    const size = [header.readUInt32BE(16), header.readUInt32BE(20)] as const;
+    [this.naturalWidth, this.naturalHeight] = turned ? [size[1], size[0]] : size;
   }
 }
 
@@ -50,6 +57,7 @@ class FakeCanvas implements Canvas {
 
 beforeEach(() => {
   refuse = () => false;
+  turned = false;
   breakCanvas = "";
   canvases = [];
   pixel = () => [90, 90, 200, 255];
@@ -93,17 +101,26 @@ describe("renderIcon", () => {
   });
 
   it("draws a picture once and makes every size from that bitmap", async () => {
-    const markup = svgUrl('<svg viewBox="0 0 4 3"><path d="M0 0"/></svg>');
-    await renderIcon({ kind: "picture", dataUrl: markup }, "classic");
+    const original = png(2000, 1500);
+    await renderIcon({ kind: "picture", dataUrl: original }, "classic");
     const [bitmap, ...sizes] = canvases;
     expect([bitmap!.width, bitmap!.height]).toEqual([1024, 768]);
     expect(bitmap!.draws).toHaveLength(1);
-    expect(bitmap!.draws[0]!.box).toEqual([0, 0, 1024, 768]);
+    expect(bitmap!.draws[0]).toEqual({ source: original, box: [0, 0, 1024, 768] });
     expect(sizes).toHaveLength(7);
     for (const { draws } of sizes) {
       expect(draws[0]!.source).toContain(png(1024, 768));
-      expect(draws[0]!.source).not.toContain(markup);
+      expect(draws[0]!.source).not.toContain(original);
     }
+  });
+
+  it("takes the shape of a rotated photo from the decoder", async () => {
+    turned = true;
+    await renderIcon({ kind: "picture", dataUrl: png(900, 300) }, "default");
+    const [bitmap, ...sizes] = canvases;
+    expect([bitmap!.width, bitmap!.height]).toEqual([300, 900]);
+    const [, width, height] = sizes[0]!.draws[0]!.source.match(/<image x="\S+" y="\S+" width="(\S+)" height="(\S+)"/)!;
+    expect(Number(height) / Number(width)).toBeCloseTo(3, 1);
   });
 
   it("neither enlarges a small picture nor keeps more than 1024 px of a large one", async () => {

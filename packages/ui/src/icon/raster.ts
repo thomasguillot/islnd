@@ -4,13 +4,6 @@ export type Size = { width: number; height: number };
 
 const largestSide = 4096;
 
-export function toBytes(encoded: string): Uint8Array {
-  const text = atob(encoded);
-  const bytes = new Uint8Array(text.length);
-  for (let at = 0; at < text.length; at += 1) bytes[at] = text.charCodeAt(at);
-  return bytes;
-}
-
 const startsWith = (bytes: Uint8Array, text: string, at = 0) =>
   [...text].every((letter, index) => bytes[at + index] === letter.charCodeAt(0));
 
