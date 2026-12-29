@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
-out=${out:-$root/target/template}
+out=${out:-$root/target/release/template}
 while [ "$out" != / ] && [ "${out%/}" != "$out" ]; do out=${out%/}; done
 
 need cargo "Install it from https://rustup.rs."
