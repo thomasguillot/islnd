@@ -1,6 +1,7 @@
 use std::{
     cell::RefCell,
-    sync::{atomic::Ordering::SeqCst, mpsc::channel},
+    ptr::null_mut,
+    sync::{OnceLock, atomic::Ordering::SeqCst, mpsc::channel},
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -8,7 +9,7 @@ use std::{
 use objc2::{
     ClassType, MainThreadMarker, ffi, msg_send,
     rc::{Retained, Weak},
-    runtime::{AnyClass, AnyObject, Imp, Sel},
+    runtime::{AnyClass, Imp, Sel},
     sel,
 };
 use objc2_app_kit::{NSApplication, NSButton, NSTextField, NSView, NSWindow};
@@ -32,15 +33,23 @@ pub struct Driver {
     pub top: f64,
 }
 
-/// Someone else's app is in front during a check, and then no window of ours has the keyboard.
-/// The Edit menu needs one to know what it acts on.
+/// While the person uses another app during a check, no window of ours has the keyboard. The menus
+/// need one to know what they act on. A sheet that is named too early never takes the keyboard.
 fn stand_in_as_key_window() {
-    unsafe extern "C-unwind" fn main(_: *const AnyObject, _: Sel) -> *mut NSWindow {
+    type Answer = unsafe extern "C-unwind" fn(*const NSApplication, Sel) -> *mut NSWindow;
+    static REAL: OnceLock<Answer> = OnceLock::new();
+    unsafe extern "C-unwind" fn main(app: *const NSApplication, selector: Sel) -> *mut NSWindow {
+        if unsafe { (*app).isActive() } {
+            return REAL
+                .get()
+                .map_or(null_mut(), |real| unsafe { real(app, selector) });
+        }
         let window = window::native().map(|window| window.attachedSheet().unwrap_or(window));
-        window.map_or(std::ptr::null_mut(), Retained::autorelease_ptr)
+        window.map_or(null_mut(), Retained::autorelease_ptr)
     }
-    let with = main as *const ();
-    unsafe { replace_method(NSApplication::class(), sel!(keyWindow), with) };
+    let real =
+        unsafe { replace_method(NSApplication::class(), sel!(keyWindow), main as *const ()) };
+    let _ = REAL.set(unsafe { std::mem::transmute::<Imp, Answer>(real) });
 }
 
 impl Driver {
@@ -246,6 +255,10 @@ impl Driver {
         receive.recv_timeout(Duration::from_secs(10)).unwrap()
     }
 
+    pub fn is_in_front(&self) -> bool {
+        self.main(|_| NSApplication::sharedApplication(main_thread()).isActive())
+    }
+
     pub fn sheet(&self) -> String {
         self.main(|window| {
             let mut texts = Vec::new();
@@ -271,15 +284,15 @@ impl Driver {
     }
 }
 
-/// Has every object of a class answer with a function of ours.
+/// Has every object of a class answer with a function of ours. Gives back the one before.
 ///
 /// # Safety
 /// The function must take and return what the method does.
-pub unsafe fn replace_method(class: &AnyClass, selector: Sel, with: *const ()) {
+pub unsafe fn replace_method(class: &AnyClass, selector: Sel, with: *const ()) -> Imp {
     unsafe {
         let method = ffi::class_getInstanceMethod(class, selector);
         let with = std::mem::transmute::<*const (), Imp>(with);
-        ffi::method_setImplementation(method.cast_mut(), with);
+        ffi::method_setImplementation(method.cast_mut(), with).unwrap()
     }
 }
 

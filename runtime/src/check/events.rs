@@ -134,6 +134,9 @@ impl Driver {
     }
 
     fn send_key(&self, text: &str, code: u16, flags: NSEventModifierFlags) {
+        if !self.is_in_front() {
+            super::log("NOTE someone uses another app, so keys may go nowhere");
+        }
         let text = text.to_owned();
         self.main(move |window| {
             let sheet = window.attachedSheet();
