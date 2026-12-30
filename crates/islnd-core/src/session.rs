@@ -40,6 +40,15 @@ pub struct SavedTab {
     pub title: String,
 }
 
+impl SavedTab {
+    fn untitled(url: &Url) -> Self {
+        Self {
+            url: url.clone(),
+            title: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Detected {
@@ -52,6 +61,8 @@ pub struct Detected {
 pub struct SessionState {
     pub schema: u32,
     pub last_opened: Option<u64>,
+    /// The app's address when this was saved.
+    pub home: Option<Url>,
     pub frame: Option<Frame>,
     pub tabs: Vec<SavedTab>,
     pub active: usize,
@@ -70,6 +81,8 @@ pub struct SessionState {
 struct Stored {
     schema: u32,
     last_opened: Option<u64>,
+    #[serde(default)]
+    home: Value,
     #[serde(default, deserialize_with = "usable_frame")]
     frame: Option<Frame>,
     #[serde(default)]
@@ -106,6 +119,7 @@ impl From<Stored> for SessionState {
         Self {
             schema: stored.schema,
             last_opened: stored.last_opened,
+            home: serde_json::from_value(stored.home).ok(),
             frame: stored.frame,
             tabs,
             active,
@@ -127,6 +141,7 @@ impl Default for SessionState {
         Self {
             schema: SCHEMA,
             last_opened: None,
+            home: None,
             frame: None,
             tabs: Vec::new(),
             active: 0,
@@ -155,6 +170,7 @@ impl SessionState {
         let state = Self {
             schema: SCHEMA,
             last_opened: self.last_opened,
+            home: self.home.clone(),
             frame: self.frame.filter(Frame::is_usable),
             tabs: self.tabs.iter().map(without_credentials).collect(),
             active: self.active,
@@ -180,6 +196,20 @@ impl SessionState {
         }
     }
 
+    /// For the start of the app: a new address opens in front of the tabs from before.
+    pub fn open_at(&mut self, home: &Url) {
+        if self.home.as_ref().is_some_and(|before| before != home) {
+            let open = self.tabs.iter().position(|tab| tab.url == *home);
+            self.active = open.unwrap_or_else(|| {
+                self.tabs.insert(0, SavedTab::untitled(home));
+                0
+            });
+        }
+        self.home = Some(home.clone());
+        self.move_to(home);
+    }
+
+    /// Forgets what was seen on another host. The tabs stay as they are.
     pub fn move_to(&mut self, home: &Url) {
         self.detected = self.detected_at(home);
         self.detected_for = home.host_str().map(str::to_owned);
@@ -197,11 +227,7 @@ impl SessionState {
             }
         }
         if tabs.is_empty() {
-            let home = SavedTab {
-                url: home.clone(),
-                title: String::new(),
-            };
-            return (vec![home], 0);
+            return (vec![SavedTab::untitled(home)], 0);
         }
         let start = active.saturating_sub(TAB_LIMIT - 1);
         let kept = tabs.into_iter().skip(start).take(TAB_LIMIT).collect();

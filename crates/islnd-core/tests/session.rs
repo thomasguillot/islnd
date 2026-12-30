@@ -69,6 +69,7 @@ fn a_saved_state_loads_back_equal() {
     let (_dir, paths, id) = setup();
     let saved = SessionState {
         last_opened: Some(1_800_000_000),
+        home: Some(url("https://mail.test/inbox")),
         frame: Some(frame()),
         detected: Detected {
             notifications: true,
@@ -106,10 +107,44 @@ fn another_host_forgets_what_was_detected() {
 }
 
 #[test]
+fn a_new_address_opens_in_front_of_the_old_tabs_once() {
+    let (old, new) = (url("https://old.test/"), url("https://old.test/new"));
+    let mut state = state(vec![page(1), page(2)], 1);
+    state.open_at(&old);
+    assert_eq!(
+        (addresses(&state.tabs), state.active),
+        (vec![page(1), page(2)], 1)
+    );
+
+    // A change while the app is open leaves its tabs alone until the next start.
+    state.move_to(&new);
+    assert_eq!(state.active, 1);
+    state.open_at(&new);
+    let all = vec![new.clone(), page(1), page(2)];
+    assert_eq!((addresses(&state.tabs), state.active), (all.clone(), 0));
+
+    state.active = 2;
+    state.open_at(&new);
+    assert_eq!((addresses(&state.tabs), state.active), (all, 2));
+}
+
+#[test]
+fn a_new_address_that_is_open_already_comes_to_the_front() {
+    let mut state = state(vec![page(1), page(2)], 0);
+    state.open_at(&page(1));
+    state.open_at(&page(2));
+    assert_eq!(
+        (addresses(&state.tabs), state.active),
+        (vec![page(1), page(2)], 1)
+    );
+}
+
+#[test]
 fn the_default_is_empty_with_the_current_schema() {
     let default = SessionState::default();
     assert_eq!(default.schema, 1);
     assert_eq!(default.last_opened, None);
+    assert_eq!(default.home, None);
     assert_eq!(default.frame, None);
     assert!(default.tabs.is_empty());
     assert_eq!(default.active, 0);
@@ -373,11 +408,14 @@ fn the_zoom_is_kept_within_limits() {
 
 #[test]
 fn a_state_from_before_detection_has_nothing_detected() {
-    let loaded = load_tabs(r#""tabs":[{"url":"https://example.com/1"}],"active":0,"zoom":1.25"#);
+    let mut loaded =
+        load_tabs(r#""tabs":[{"url":"https://example.com/1"}],"active":0,"zoom":1.25"#);
+    assert_eq!(loaded.home, None);
     assert_eq!(loaded.detected, Detected::default());
     assert!(!loaded.mac_refuses);
     assert!(!loaded.told_refused);
     assert_eq!(loaded.blocking_refused, None);
+    loaded.open_at(&url("https://home.test/"));
     assert_eq!(addresses(&loaded.tabs), [page(1)]);
 }
 
@@ -389,6 +427,7 @@ fn damaged_answers_are_dropped_without_the_rest() {
         r#""detected":{"notifications":true,"unread_count":7}"#,
         r#""mac_refuses":"yes","told_refused":1,"blocking_refused":-1"#,
         r#""blocking_refused":4294967296"#,
+        r#""home":"mail""#,
     ] {
         let loaded = load_tabs(&format!(
             r#""tabs":[{{"url":"https://example.com/1"}}],"active":0,{damaged}"#
