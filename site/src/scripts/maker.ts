@@ -50,6 +50,7 @@ function showApp(): void {
   letterInput.parentElement!.title = `Letter ${letter}`;
 
   const isDemo = app.host === demo.host;
+  select(`input[name=symbol][value="${demo.symbol}"]`).parentElement!.hidden = !isDemo;
   demoPage.hidden = !isDemo;
   skeletonPage.hidden = isDemo;
   previewPage.setAttribute("aria-label", isDemo ? demoLabel : `${app.host}, open in its own window`);
@@ -93,7 +94,7 @@ nameField.addEventListener("input", () => {
 for (const input of selectAll<HTMLInputElement>("input[name=symbol], input[name=color]")) {
   input.addEventListener("change", () => {
     if (input.name === "symbol") {
-      chosen.symbol = true;
+      chosen.symbol = input.value !== demo.symbol;
       app.symbol = input.value;
     } else {
       chosen.color = true;

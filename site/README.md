@@ -11,6 +11,7 @@ pnpm --filter @islnd/site test
 pnpm --filter @islnd/site lint
 pnpm --filter @islnd/site check:glass   # builds, then checks how the glass takes over, its contrast and its stillness
 pnpm --filter @islnd/site check:help    # builds, then checks the help page at six widths, also without JavaScript
+pnpm --filter @islnd/site check:names   # builds, then checks that the names in the app windows fit from 320 to 1440 px
 pnpm --filter @islnd/site check:narrow  # builds, then measures the hero at every width from 320 to 400 px
 ```
 
@@ -26,6 +27,8 @@ The checks need Playwright's Chromium and WebKit on the machine.
 | `src/components/` | One Astro component per part of the page, with the styles beside them. |
 | `src/lib/coast.ts` | Shapes and sizes of the islands and both shores. The still drawing and the shader both use them. |
 | `src/lib/islands.ts` | Where each island sits. Desktop: left %, top %, size in px. Phone: left %, top px, size in px. |
+| `src/lib/scenes.ts` | The pictures on the postcards in the made-up mail site, drawn as SVG. |
+| `src/lib/mail.ts` | Who sent which postcard. |
 | `src/lib/app.ts` | The rules behind the icon maker. Addresses and letters are read by `packages/ui`, as in the app. |
 | `src/lib/shader.ts` | Fills the shapes and sizes into the shader. |
 | `src/scripts/sea.ts` | Runs the water, the ball and the island a visitor makes. |

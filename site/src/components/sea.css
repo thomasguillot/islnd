@@ -18,7 +18,7 @@
 .wordmark { isolation: isolate; cursor: default; display: flex; align-items: center; gap: 11px; font-size: 23px; line-height: 28px; font-weight: 560; font-variation-settings: "ROND" 100; letter-spacing: -.012em }
 .wordmark .icon { z-index: -1; width: 32px; border-radius: 22.5%; box-shadow: 0 0 0 1px #ffffff66, 0 0 0 0 #8fe0dc00; transition: scale .5s cubic-bezier(.34, 1.56, .64, 1), box-shadow .4s var(--ease) }
 .wordmark .icon::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(115deg, #fff0 40%, #ffffffa6 50%, #fff0 60%) 100% 0 / 300% 100% no-repeat; box-shadow: inset 0 1px 1px #ffffffd9, inset 0 5px 6px -4px #ffffff8c, inset 0 -5px 7px -4px #7fdbe0b3; opacity: 0; transition: opacity .15s, background-position .7s ease-in-out }
-.intro { position: absolute; left: max(var(--gutter), (100% - 1224px) / 2); top: calc(max(100svh, 800px) * .27); width: min(42%, 540px) }
+.intro { position: absolute; left: max(var(--gutter), (100% - 1224px) / 2); top: calc(max(100svh, 800px) * .2); width: min(42%, 540px) }
 .intro p { margin-top: 24px; max-width: 36ch; font-size: 19px; line-height: 28px }
 .intro .facts { margin-top: 0; max-width: none; font-size: 14px; line-height: 20px; color: var(--on-water-muted) }
 
@@ -66,13 +66,13 @@
 @media (max-width: 1430px), (max-height: 880px) {
   .island { --size: calc(var(--desktop-size) * .84) }
   .island.near-shore { top: 61% }
-  .island.made { --size: 44px; top: 61.5% }
+  .island.made { --size: 44px; top: 66% }
 }
 @media (max-height: 880px) {
-  .intro { top: calc(max(100svh, 800px) * .225) }
+  .intro { top: calc(max(100svh, 800px) * .15) }
 }
 @media (max-width: 1100px) {
-  .hero { --sea-top: 440px; height: calc(var(--sea-top) + 920px); max-height: none }
+  .hero { --sea-top: 510px; height: calc(var(--sea-top) + 920px); max-height: none }
   .intro { top: 96px; width: min(560px, 100% - 2 * var(--gutter)) }
   .island:is(*, .made, .near-shore) { --size: calc(var(--phone-size) * 1.4); left: var(--phone-x); top: calc(var(--sea-top) + var(--phone-y) * 1.35) }
   .island.beside-headline { --size: 90px; left: 84%; top: 150px }
@@ -81,7 +81,7 @@
   .islnd-i { left: min(76%, 100% - 222px); top: 262px; width: 200px; height: 200px }
 }
 @media (max-width: 700px) {
-  .hero { --sea-top: 452px; height: calc(var(--sea-top) + 748px) }
+  .hero { --sea-top: 512px; height: calc(var(--sea-top) + 748px) }
   .intro { top: 116px }
   .intro p { font-size: 18px; line-height: 27px }
   .island:is(*, .made, .near-shore) { --size: var(--phone-size); top: calc(var(--sea-top) + var(--phone-y)) }
@@ -94,5 +94,5 @@
   .intro .facts { letter-spacing: -.01em }
 }
 @media (max-width: 359.98px) {
-  .hero { --sea-top: 572px }
+  .hero { --sea-top: 640px }
 }

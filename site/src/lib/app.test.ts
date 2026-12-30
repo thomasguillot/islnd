@@ -91,7 +91,7 @@ describe("moving to another address", () => {
     expect(moveTo(picked, { ...untouched, color: true }, "example.com")).toMatchObject({ symbol: "letter", color: "teal" });
   });
 
-  it("returns to the envelope for the demo address", () => {
+  it("returns to the stamp for the demo address", () => {
     const moved = moveTo(start, untouched, "example.com");
     expect(moveTo(moved, untouched, demo.host)).toEqual(start);
   });

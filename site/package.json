@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "check:glass": "astro build && node checks/glass.mjs",
     "check:help": "astro build && node checks/help.mjs",
+    "check:names": "astro build && node checks/names.mjs",
     "check:narrow": "astro build && node checks/narrow.mjs",
     "test": "vitest run"
   },
