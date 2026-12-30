@@ -9,6 +9,7 @@ use crate::{
     downloads::{self, Line},
     fullscreen, links, popup, session,
     site::{self, Site, Sites, change, read},
+    text::text,
     unread,
 };
 
@@ -94,7 +95,7 @@ impl Sites {
             let Some(url) = links::page(webview) else {
                 continue;
             };
-            let title = unsafe { webview.title() }.map(|title| title.to_string());
+            let title = unsafe { webview.title() }.map(|title| text(&title));
             let title = title.unwrap_or_default();
             let host = url.host_str().unwrap_or_default();
             counts |= site.unread.title(host, &title).is_some();

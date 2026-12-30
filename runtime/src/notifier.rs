@@ -18,7 +18,9 @@ use crate::{
     notifications::{self, Mac, Message, Origin, Pace, Recent, Shown},
     pages::{self, Reply},
     questions::{self, Question},
-    session, site, window,
+    session, site,
+    text::text,
+    window,
 };
 
 const FRAME_LIMIT: usize = 50;
@@ -313,8 +315,8 @@ fn origin(frame: &WKFrameInfo) -> Origin {
     let origin = unsafe { frame.securityOrigin() };
     unsafe {
         Origin {
-            protocol: origin.protocol().to_string(),
-            host: origin.host().to_string(),
+            protocol: text(&origin.protocol()),
+            host: text(&origin.host()),
             port: origin.port(),
         }
     }

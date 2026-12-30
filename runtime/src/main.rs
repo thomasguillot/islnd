@@ -40,6 +40,7 @@ mod session;
 mod settings;
 mod shell;
 mod site;
+mod text;
 mod unread;
 mod unsaved;
 mod window;

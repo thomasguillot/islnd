@@ -1,6 +1,6 @@
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ptr::{NonNull, null_mut},
     time::{Duration, Instant},
 };
@@ -100,6 +100,8 @@ impl<F> Lent<F> {
 
 thread_local! {
     static PRESSES: RefCell<Presses> = RefCell::default();
+    /// The pages someone has clicked or typed in since they loaded.
+    static USED: RefCell<HashSet<u32>> = RefCell::default();
     static LENT: RefCell<Lent<Retained<WKFrameInfo>>> = RefCell::default();
 }
 
@@ -136,9 +138,25 @@ pub fn last(site: u32) -> Option<Instant> {
     PRESSES.with_borrow(|presses| presses.0.get(&site).map(|press| press.at))
 }
 
-pub fn forget(site: u32) {
+/// Whether there can be anything unsaved.
+pub fn is_used(site: u32) -> bool {
+    USED.with_borrow(|used| used.contains(&site))
+}
+
+/// A tab shows another page now.
+pub fn left(site: u32) {
+    USED.with_borrow_mut(|used| used.remove(&site));
+}
+
+/// Takes back what the last click or key press allowed.
+pub fn forget_press(site: u32) {
     PRESSES.with_borrow_mut(|presses| presses.0.remove(&site));
     LENT.with_borrow_mut(|lent| lent.0.remove(&site));
+}
+
+pub fn forget(site: u32) {
+    forget_press(site);
+    left(site);
 }
 
 /// A shortcut that a menu took wasn't meant for the page.
@@ -218,6 +236,7 @@ fn seen(event: &NSEvent, mtm: MainThreadMarker) -> bool {
 }
 
 fn press(site: u32, tab: Option<Place>) {
+    USED.with_borrow_mut(|used| used.insert(site));
     PRESSES.with_borrow_mut(|presses| presses.press(site, Instant::now(), tab));
 }
 

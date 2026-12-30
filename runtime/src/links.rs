@@ -11,10 +11,11 @@ use crate::{
     private,
     questions::{self, Question},
     shell::{LinkAction, classify},
+    text::text,
 };
 
 pub fn parse(url: &NSURL) -> Option<Url> {
-    Url::parse(&url.absoluteString()?.to_string()).ok()
+    Url::parse(&text(&*url.absoluteString()?)).ok()
 }
 
 /// The address of the page on screen. WKWebView's own `URL` already names the next page while it
@@ -96,6 +97,7 @@ pub fn ask(site: u32, action: &WKNavigationAction, scheme: &str) {
 }
 
 pub fn frame_host(frame: Option<&WKFrameInfo>) -> Option<String> {
-    let host = unsafe { frame?.securityOrigin().host() }.to_string();
+    let host = unsafe { frame?.securityOrigin().host() };
+    let host = text(&host);
     (!host.is_empty()).then(|| readable_host(&host))
 }

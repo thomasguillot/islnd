@@ -6,7 +6,7 @@ use objc2::{
     runtime::{AnyClass, AnyObject, Imp, Sel},
     sel,
 };
-use objc2_app_kit::{NSPasteboard, NSPasteboardNameGeneral};
+use objc2_app_kit::{NSPasteboard, NSPasteboardNameGeneral, NSPasteboardTypeString};
 use objc2_foundation::NSString;
 
 static BY_NAME: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
@@ -50,4 +50,15 @@ pub fn use_private() {
             ffi::method_setImplementation(method, replacement);
         }
     }
+}
+
+pub fn write(text: &str) {
+    let board = NSPasteboard::generalPasteboard();
+    board.clearContents();
+    board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+}
+
+pub fn read() -> String {
+    let text = NSPasteboard::generalPasteboard().stringForType(unsafe { NSPasteboardTypeString });
+    text.map_or_else(String::new, |text| text.to_string())
 }

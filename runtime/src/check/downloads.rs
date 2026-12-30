@@ -197,7 +197,7 @@ fn folder() -> PathBuf {
     env::var_os("ISLND_DOWNLOADS").unwrap().into()
 }
 
-fn files() -> Vec<String> {
+pub fn files() -> Vec<String> {
     let mut names: Vec<_> = fs::read_dir(folder())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())

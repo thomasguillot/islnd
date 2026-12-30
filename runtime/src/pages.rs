@@ -21,19 +21,19 @@ use crate::{border::guarded, isolation, links, notifier, site};
 const SCRIPT: &str = include_str!("notifications.js");
 const PERMISSION: &str = "__PERMISSION__";
 
-/// The way back to a page that sent a message.
+/// The way back to a page that sent a message. Using it takes it, as it works only once.
 pub struct Reply(RcBlock<dyn Fn(*mut AnyObject, *mut NSString)>);
 
 impl Reply {
-    pub fn done(&self, done: bool) {
+    pub fn done(self, done: bool) {
         self.answer(&NSNumber::new_bool(done));
     }
 
-    pub fn permission(&self, permission: &str) {
+    pub fn permission(self, permission: &str) {
         self.answer(&NSString::from_str(permission));
     }
 
-    fn answer(&self, answer: &AnyObject) {
+    fn answer(self, answer: &AnyObject) {
         let answer = std::ptr::from_ref(answer).cast_mut();
         self.0.call((answer, std::ptr::null_mut()));
     }

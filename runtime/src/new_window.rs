@@ -12,6 +12,7 @@ use crate::{
     popup,
     shell::{NewWindow, new_window},
     site,
+    text::text,
 };
 
 /// Gives a page the window it asked for, if a click or key press allows one.
@@ -98,7 +99,7 @@ fn has_referrer(action: &WKNavigationAction) -> bool {
 
 fn is_link(action: &WKNavigationAction) -> bool {
     let method = unsafe { action.request() }.HTTPMethod();
-    let gets = method.is_none_or(|method| method.to_string() == "GET");
+    let gets = method.is_none_or(|method| text(&method) == "GET");
     gets && unsafe { action.navigationType() } == WKNavigationType::LinkActivated
 }
 
@@ -109,8 +110,8 @@ fn quoted(url: &Url) -> String {
 // window.open() without an address asks for an empty page.
 fn wanted_page(action: &WKNavigationAction) -> Option<Url> {
     let request = unsafe { action.request() };
-    let text = request.URL().and_then(|url| url.absoluteString());
-    match text.map(|text| text.to_string()).as_deref() {
+    let address = request.URL().and_then(|url| url.absoluteString());
+    match address.map(|address| text(&address)).as_deref() {
         None | Some("") => Url::parse("about:blank").ok(),
         Some(text) => Url::parse(text).ok(),
     }

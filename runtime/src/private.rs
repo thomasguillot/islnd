@@ -22,6 +22,12 @@ pub fn asked_for(selector: Sel) {
     }
 }
 
+/// As if this version of macOS couldn't ask pages itself.
+#[cfg(debug_assertions)]
+pub fn forget_leaving() {
+    ASKS_BEFORE_LEAVING.set(false);
+}
+
 /// Whether the page can go at once. It answers later if not, and nothing means the web engine
 /// can't ask it.
 pub fn try_close(webview: &WKWebView) -> Option<bool> {

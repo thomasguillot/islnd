@@ -85,6 +85,7 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
         "/words" => include_str!("../../tests/fixtures/words.html"),
         "/unsaved" => include_str!("../../tests/fixtures/unsaved.html"),
         "/listen" => include_str!("../../tests/fixtures/listen.html"),
+        "/grab" => include_str!("../../tests/fixtures/grab.html"),
         "/junk.js" => include_str!("../../tests/fixtures/junk.js"),
         "/notify" => include_str!("../../tests/fixtures/notify.html"),
         "/notify-frame" => include_str!("../../tests/fixtures/notify-frame.html"),

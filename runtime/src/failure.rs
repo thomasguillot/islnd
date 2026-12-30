@@ -9,7 +9,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::WKWebView;
 
-use crate::{address::readable_host, links};
+use crate::{address::readable_host, links, text::text};
 
 fn failed_page(error: &NSError) -> Option<Retained<NSURL>> {
     let network = unsafe { NSURLErrorDomain };
@@ -51,7 +51,7 @@ pub fn report(webview: &WKWebView, error: &NSError) {
 
 /// Shows a page of ours at the address it stands in for, so Reload tries that address again.
 pub fn show_instead(webview: &WKWebView, url: &NSURL, page: fn(&str) -> String) {
-    let host = url.host().map(|host| readable_host(&host.to_string()));
+    let host = url.host().map(|host| readable_host(&text(&host)));
     let page = NSString::from_str(&page(&host.unwrap_or_default()));
     let request = NSURLRequest::requestWithURL(url);
     unsafe { webview.loadSimulatedRequest_responseHTMLString(&request, &page) };

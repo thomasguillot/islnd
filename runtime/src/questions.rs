@@ -269,7 +269,7 @@ fn finished(id: u64, code: NSModalResponse) {
         if code == SET_ASIDE {
             let typed = entry.sheet.take().and_then(|sheet| sheet.field);
             if let Some(field) = typed {
-                entry.question.field = Some(field.stringValue().to_string());
+                entry.question.field = Some(crate::text::text(&field.stringValue()));
             }
             return None;
         }
@@ -279,7 +279,7 @@ fn finished(id: u64, code: NSModalResponse) {
         let sheet = entry.sheet.as_ref();
         let text = sheet
             .and_then(|sheet| sheet.field.as_ref())
-            .map(|field| field.stringValue().to_string());
+            .map(|field| crate::text::text(&field.stringValue()));
         let stop = entry.question.can_stop
             && sheet
                 .and_then(|sheet| sheet.alert.suppressionButton())

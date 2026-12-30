@@ -24,6 +24,7 @@ use crate::{
     later::later,
     row::push_row,
     site,
+    text::text,
 };
 
 const SHOWN_FOR: Duration = Duration::from_secs(10);
@@ -203,22 +204,24 @@ define_class!(
             let refused = response
                 .downcast_ref::<NSHTTPURLResponse>()
                 .is_some_and(|response| response.statusCode() >= 400);
-            let file = guarded(None, || begin(download, &suggested.to_string(), refused));
+            let file = guarded(None, || begin(download, &text(suggested), refused));
             let given = file.is_some();
             let url = file.as_deref().map(file_url);
             let url = url
                 .as_ref()
                 .map_or(std::ptr::null_mut(), |url| Retained::as_ptr(url).cast_mut());
             handler.call((url,));
-            if let Some(file) = file {
-                mark_early(file, MARK_TRIES);
-            }
-            if given {
-                note_unfinished();
-                push_row();
-            } else {
-                end(download, false);
-            }
+            guarded((), || {
+                if let Some(file) = file {
+                    mark_early(file, MARK_TRIES);
+                }
+                if given {
+                    note_unfinished();
+                    push_row();
+                } else {
+                    end(download, false);
+                }
+            });
         }
 
         #[unsafe(method(downloadDidFinish:))]

@@ -39,12 +39,16 @@ pub fn ask(id: u32, goal: Goal) -> bool {
         return true;
     }
     match private::try_close(&view) {
-        Some(true) => {
+        // The script that asks counts as a click, so a page nobody used doesn't get it.
+        None if input::is_used(id) => {
+            input::forget_press(id);
+            unsaved::ask(id, &view);
+        }
+        None | Some(true) => {
             change_site(id, |site| site.stage = Stage::Stayed(Instant::now()));
             return false;
         }
         Some(false) => {}
-        None => unsaved::ask(id, &view),
     }
     if questions::waiting(id) {
         window::bring_forward(id);

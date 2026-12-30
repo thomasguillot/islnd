@@ -1,14 +1,15 @@
 use std::time::Instant;
 
-use block2::DynBlock;
-use objc2::{rc::Retained, runtime::Bool};
 use objc2_foundation::NSString;
 use objc2_web_kit::WKFrameInfo;
 
 use crate::{
+    border::Once,
     closing, links,
     questions::{self, Question, Topic},
-    site, window,
+    site,
+    text::text,
+    window,
 };
 
 const PATIENCE: u32 = 3;
@@ -68,61 +69,47 @@ pub fn asker(frame: Option<&WKFrameInfo>) -> String {
     })
 }
 
-pub fn alert(site: u32, frame: &WKFrameInfo, message: &NSString, done: &DynBlock<dyn Fn()>) {
+pub fn alert(site: u32, frame: &WKFrameInfo, message: &NSString, done: Once<()>) {
     let question = Question {
         title: format!("{} says", asker(Some(frame))),
-        text: message.to_string(),
+        text: text(message),
         buttons: ["OK", ""],
         ..Question::default()
     };
-    let done = done.copy();
-    ask(site, question, move |_| done.call(()));
+    ask(site, question, move |_| done.give(()));
 }
 
-pub fn confirm(site: u32, frame: &WKFrameInfo, message: &NSString, done: &DynBlock<dyn Fn(Bool)>) {
+pub fn confirm(site: u32, frame: &WKFrameInfo, message: &NSString, done: Once<bool>) {
     let question = Question {
         title: format!("{} asks", asker(Some(frame))),
-        text: message.to_string(),
+        text: text(message),
         buttons: ["OK", "Cancel"],
         escape: 1,
         ..Question::default()
     };
-    let done = done.copy();
-    ask(site, question, move |answer| {
-        done.call((Bool::new(answer.is_some()),));
-    });
+    ask(site, question, move |answer| done.give(answer.is_some()));
 }
 
 pub fn prompt(
     site: u32,
     frame: &WKFrameInfo,
     message: &NSString,
-    text: Option<&NSString>,
-    done: &DynBlock<dyn Fn(*mut NSString)>,
+    default: Option<&NSString>,
+    done: Once<Option<String>>,
 ) {
     let question = Question {
         title: format!("{} asks", asker(Some(frame))),
-        text: message.to_string(),
+        text: text(message),
         buttons: ["OK", "Cancel"],
         escape: 1,
-        field: Some(text.map(ToString::to_string).unwrap_or_default()),
+        field: Some(default.map(text).unwrap_or_default()),
         ..Question::default()
     };
-    let done = done.copy();
-    ask(site, question, move |answer| {
-        let text = answer.map(|text| NSString::from_str(&text));
-        let text = text.as_ref().map_or(std::ptr::null_mut(), |text| {
-            Retained::as_ptr(text).cast_mut()
-        });
-        done.call((text,));
-    });
+    ask(site, question, move |answer| done.give(answer));
 }
 
-pub fn leave(site: u32, frame: &WKFrameInfo, done: &DynBlock<dyn Fn(Bool)>) {
-    let done = done.copy();
-    leave_page(site, asker(Some(frame)), move |leave| {
-        done.call((Bool::new(leave),));
-    });
+pub fn leave(site: u32, frame: &WKFrameInfo, done: Once<bool>) {
+    leave_page(site, asker(Some(frame)), move |leave| done.give(leave));
 }
 
 pub fn leave_page(site: u32, asker: String, done: impl FnOnce(bool) + 'static) {

@@ -4,21 +4,24 @@ use std::{thread::sleep, time::Duration};
 
 use super::{
     check,
+    downloads::files,
     driver::{Driver, js},
     expect,
 };
-use crate::{links, site};
+use crate::{links, private, site, text::text};
 
 impl Driver {
     pub fn hostile(&self) {
         self.no_free_click();
         self.junk();
         self.outlived();
+        self.half_letters();
+        self.closed_without_macos();
     }
 
     /// The page's own title, read without running anything in it, as that counts as a click.
     fn quiet_title(&self) -> String {
-        self.native(|view| unsafe { view.title() }.map_or_else(String::new, |t| t.to_string()))
+        self.native(|view| unsafe { view.title() }.map_or_else(String::new, |title| text(&title)))
     }
 
     fn quiet(&self, name: &str, wanted: &str) {
@@ -109,5 +112,93 @@ impl Driver {
         self.popups()[1].cannot_call("a window of a window without its tab");
         popup.cannot_call("the window before it");
         self.tidy();
+    }
+
+    /// JavaScript text may hold half an emoji, which is no text to anyone else.
+    fn half_letters(&self) {
+        self.half_title();
+        self.half_dialogs();
+        self.half_download();
+    }
+
+    fn half_title(&self) {
+        self.open("/tabs");
+        js(&self.site, "(document.title='a\\ud800b',1)");
+        // Not with wait(), whose note asks the page for its title, which wry can't take.
+        self.until(|| self.front_title() == "a\u{fffd}b");
+        expect(
+            "half a letter in a title is replaced",
+            self.front_title(),
+            "a\u{fffd}b",
+        );
+        js(&self.site, "(document.title='Tabs',1)");
+    }
+
+    fn half_dialogs(&self) {
+        for (call, wanted) in [
+            ("alert('a\\ud800b')", "127.0.0.1 says a\u{fffd}b"),
+            ("confirm('a\\udc00b')", "127.0.0.1 asks a\u{fffd}b"),
+            (
+                "prompt('a\\ud800b','c\\ud800d')",
+                "127.0.0.1 asks a\u{fffd}b",
+            ),
+        ] {
+            js(
+                &self.site,
+                &format!("(setTimeout(()=>{{window.said=JSON.stringify({call}??0)}},50),1)"),
+            );
+            self.wait(&format!("{call} asks"), || self.sheet().starts_with(wanted));
+            self.press_in_sheet("OK");
+            self.until(|| self.sheet().is_empty());
+        }
+        expect(
+            "and the answer has it replaced",
+            js(&self.site, "said"),
+            "\"c\u{fffd}d\"",
+        );
+    }
+
+    fn half_download(&self) {
+        js(
+            &self.site,
+            "(save.href=URL.createObjectURL(new Blob(['x'])),save.download='a\\ud800b.txt',1)",
+        );
+        self.click(&self.site, "save");
+        self.wait("a file name has it replaced", || {
+            files().iter().any(|name| name == "a\u{fffd}b.txt")
+        });
+    }
+
+    /// The way that is left when macOS can't ask a page about unsaved changes.
+    fn closed_without_macos(&self) {
+        self.main(|_| super::clipboard::write("mine"));
+        let tab = self.open_tab();
+        tab.open("/grab");
+        self.main(|_| private::forget_leaving());
+        self.close_tab(&self.tab_ids()[1]);
+        self.wait("a page nobody used closes at once", || {
+            self.tab_ids().len() == 1
+        });
+        expect(
+            "and gets no click for it",
+            self.main(|_| super::clipboard::read()),
+            "mine",
+        );
+        let tab = self.open_tab();
+        tab.open("/grab");
+        tab.click(&tab.site, "text");
+        self.main(|_| private::forget_leaving());
+        self.key("w", 13, true);
+        self.wait("one that was used asks", || {
+            self.sheet().starts_with("Leave this page?")
+        });
+        sleep(Duration::from_millis(500));
+        expect(
+            "without opening a window",
+            self.tab_ids().len().to_string(),
+            "2",
+        );
+        self.press_in_sheet("Leave");
+        self.wait("and goes", || self.tab_ids().len() == 1);
     }
 }

@@ -92,7 +92,7 @@ impl Message {
         if text.length() > MESSAGE_LIMIT {
             return None;
         }
-        let mut message = serde_json::from_str(&text.to_string()).ok()?;
+        let mut message = serde_json::from_str(&crate::text::text(text)).ok()?;
         if let Self::Show {
             title, body, tag, ..
         } = &mut message
