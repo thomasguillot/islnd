@@ -2,10 +2,14 @@
 
 use std::{thread::sleep, time::Duration};
 
+use objc2::{ClassType, rc::Retained, runtime::Sel, sel};
+use objc2_foundation::{NSURL, ns_string};
+use objc2_web_kit::WKWebView;
+
 use super::{
     check,
     downloads::files,
-    driver::{Driver, js},
+    driver::{Driver, js, replace_method},
     expect,
 };
 use crate::{links, private, site, text::text};
@@ -15,6 +19,7 @@ impl Driver {
         self.no_free_click();
         self.junk();
         self.outlived();
+        self.unreadable();
         self.half_letters();
         self.closed_without_macos();
     }
@@ -111,6 +116,42 @@ impl Driver {
         });
         self.popups()[1].cannot_call("a window of a window without its tab");
         popup.cannot_call("the window before it");
+        self.tidy();
+    }
+
+    /// Has the web engine name an address we can't read for every page.
+    pub fn lose_address(&self) -> usize {
+        unsafe extern "C-unwind" fn odd(_: *const WKWebView, _: Sel) -> *mut NSURL {
+            let url = NSURL::URLWithString(ns_string!("https://xn--a-ba/")).unwrap();
+            Retained::autorelease_ptr(url)
+        }
+        self.main(|_| unsafe {
+            replace_method(WKWebView::class(), sel!(_committedURL), odd as *const ()) as usize
+        })
+    }
+
+    pub fn find_address(&self, real: usize) {
+        self.main(move |_| unsafe {
+            replace_method(WKWebView::class(), sel!(_committedURL), real as *const ());
+        });
+    }
+
+    /// The web engine takes some hosts that we can't read.
+    fn unreadable(&self) {
+        self.open("/tabs");
+        self.click(&self.site, "sized");
+        self.until(|| self.popups().len() == 1);
+        let real = self.lose_address();
+        js(&self.site, "(document.title='Bank',1)");
+        js(&self.popups()[0].site, "(document.title='Bank',1)");
+        let host = "document.getElementById('site').hidden+' '+document.getElementById('host').textContent";
+        self.wait("an address we can't read is called unknown", || {
+            js(&self.toolbar, host) == "false Unknown address"
+        });
+        self.wait("in a small window too", || {
+            self.popups()[0].main(|window| window.title().to_string()) == "Unknown address"
+        });
+        self.find_address(real);
         self.tidy();
     }
 

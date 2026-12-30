@@ -18,6 +18,10 @@ use objc2_web_kit::{
 
 use crate::{blocking, border::guarded, isolation, links, notifier, site};
 
+// SAFETY, for the calls to the web engine without a note of their own: its views, frames and
+// actions never leave the main thread, as their types make sure, and every argument is alive and of
+// the kind the method takes.
+
 const SCRIPT: &str = include_str!("notifications.js");
 const PERMISSION: &str = "__PERMISSION__";
 
@@ -73,6 +77,7 @@ pub fn configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> 
     let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
     let controller = unsafe { configuration.userContentController() };
     let handler = HANDLER.with_borrow_mut(|handler| {
+        // SAFETY: the plain init of NSObject.
         let new = || unsafe { msg_send![super(Handler::alloc(mtm).set_ivars(())), init] };
         handler.get_or_insert_with(new).clone()
     });

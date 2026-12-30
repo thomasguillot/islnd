@@ -23,14 +23,11 @@ pub(crate) fn from_data_url(url: &Url, limit: usize) -> Option<Vec<u8>> {
 
 /// The kind comes from the bytes, as servers often name it wrongly.
 pub(crate) fn read(bytes: Vec<u8>) -> Option<SiteIcon> {
-    let (kind, pixels) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        (ImageKind::Png, png_pixels(&bytes))
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        (ImageKind::Jpeg, jpeg_pixels(&bytes))
+    let shorter = |sides: Option<(u32, u32)>| sides.map(|(width, height)| width.min(height));
+    let (kind, pixels) = if let Some((kind, sides)) = bitmap(&bytes) {
+        (kind, shorter(sides))
     } else if bytes.starts_with(&[0, 0, 1, 0]) {
         (ImageKind::Ico, ico_pixels(&bytes))
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        (ImageKind::Webp, webp_pixels(&bytes))
     } else if is_svg(&bytes) {
         (ImageKind::Svg, None)
     } else {
@@ -43,13 +40,26 @@ pub(crate) fn read(bytes: Vec<u8>) -> Option<SiteIcon> {
     })
 }
 
-// All of these give the shorter side.
-fn png_pixels(bytes: &[u8]) -> Option<u32> {
-    let number = |at| Some(u32::from_be_bytes(*bytes.get(at..)?.first_chunk()?));
-    Some(number(16)?.min(number(20)?))
+/// What a PNG, JPEG or WebP is, and its width and height, if its header has them. A photo may
+/// have been taken with the camera on its side, which these don't tell. None for anything else.
+pub fn bitmap(bytes: &[u8]) -> Option<(ImageKind, Option<(u32, u32)>)> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some((ImageKind::Png, png_sides(bytes)))
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some((ImageKind::Jpeg, jpeg_sides(bytes)))
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some((ImageKind::Webp, webp_sides(bytes)))
+    } else {
+        None
+    }
 }
 
-fn jpeg_pixels(bytes: &[u8]) -> Option<u32> {
+fn png_sides(bytes: &[u8]) -> Option<(u32, u32)> {
+    let number = |at| Some(u32::from_be_bytes(*bytes.get(at..)?.first_chunk()?));
+    number(16).zip(number(20))
+}
+
+fn jpeg_sides(bytes: &[u8]) -> Option<(u32, u32)> {
     let number = |at| Some(u16::from_be_bytes(*bytes.get(at..)?.first_chunk()?));
     let mut at = 2;
     loop {
@@ -60,14 +70,14 @@ fn jpeg_pixels(bytes: &[u8]) -> Option<u32> {
             0xFF => at += 1,
             0x01 | 0xD0..=0xD8 => at += 2,
             0xC0..=0xCF if !matches!(bytes[at + 1], 0xC4 | 0xC8 | 0xCC) => {
-                return Some(number(at + 5)?.min(number(at + 7)?).into());
+                return Some((number(at + 7)?.into(), number(at + 5)?.into()));
             }
             _ => at += 2 + usize::from(number(at + 2)?),
         }
     }
 }
 
-// The largest of the images inside, where 0 stands for 256.
+// The shorter side of the largest of the images inside, where 0 stands for 256.
 fn ico_pixels(bytes: &[u8]) -> Option<u32> {
     let count = u16::from_le_bytes(*bytes.get(4..)?.first_chunk()?);
     let side = |byte: u8| if byte == 0 { 256 } else { u32::from(byte) };
@@ -81,7 +91,7 @@ fn ico_pixels(bytes: &[u8]) -> Option<u32> {
         .max()
 }
 
-fn webp_pixels(bytes: &[u8]) -> Option<u32> {
+fn webp_sides(bytes: &[u8]) -> Option<(u32, u32)> {
     let little = |at: usize, length: usize| {
         let part = bytes.get(at..at + length)?;
         Some(part.iter().rev().fold(0, |n, &b| n << 8 | u32::from(b)))
@@ -95,7 +105,7 @@ fn webp_pixels(bytes: &[u8]) -> Option<u32> {
         }
         _ => return None,
     };
-    Some(width.min(height))
+    Some((width, height))
 }
 
 // The first element has to be the drawing, so that a web page holding one is not taken for it.

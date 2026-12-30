@@ -28,6 +28,7 @@ struct Ivars {
 }
 
 define_class!(
+    // SAFETY: NSObject has no rules for its subclasses, and this one has no Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "IslndMenuTarget"]
@@ -72,6 +73,7 @@ pub fn install(name: &str, tabs_on: bool, mtm: MainThreadMarker) {
         actions: RefCell::default(),
         new_tab: OnceCell::new(),
     });
+    // SAFETY: the plain init of NSObject.
     let target: Retained<Target> = unsafe { msg_send![super(target), init] };
     let bar = Bar {
         menu: NSMenu::new(mtm),
@@ -231,6 +233,7 @@ impl Menu<'_> {
     /// For whatever has the keyboard, or the app itself.
     fn system(&self, title: &str, act: Sel, key: &str, keys: Keys) -> Retained<NSMenuItem> {
         let (title, key) = (NSString::from_str(title), NSString::from_str(key));
+        // SAFETY: the callers name actions that take the item, or nothing.
         let item = unsafe {
             self.menu
                 .addItemWithTitle_action_keyEquivalent(&title, Some(act), &key)
@@ -241,6 +244,8 @@ impl Menu<'_> {
 
     fn own(&self, title: &str, action: Action, key: &str, keys: Keys) -> Retained<NSMenuItem> {
         let item = self.system(title, sel!(perform:), key, keys);
+        // SAFETY: the target answers to `perform:`, and `TARGET` keeps it for as long as the app
+        // runs.
         unsafe { item.setTarget(Some(self.target)) };
         let mut actions = self.target.ivars().actions.borrow_mut();
         item.setTag(actions.len() as isize);

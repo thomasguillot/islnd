@@ -108,8 +108,10 @@ pub fn find(text: String, backwards: bool, typing: bool) {
     let mtm = MainThreadMarker::from(&*webview);
     let sought = NSString::from_str(&text);
     let done = RcBlock::new(move |result: NonNull<WKFindResult>| {
+        // SAFETY: the result is alive until the block returns.
         tell(&text, unsafe { result.as_ref().matchFound() });
     });
+    // SAFETY: called on the main thread, and the web engine copies the block.
     unsafe {
         let how = WKFindConfiguration::new(mtm);
         how.setBackwards(backwards);

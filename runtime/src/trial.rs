@@ -75,7 +75,10 @@ pub fn run(lists: &[List], request: &NSURLRequest, then: impl FnOnce(Verdict) + 
     let Some(url) = request.URL() else { return };
     let then: Then = Box::new(then);
     let trial = Trial::alloc(mtm).set_ivars(Cell::new(Some(then)));
+    // SAFETY: the plain init of NSObject.
     let trial: Retained<Trial> = unsafe { msg_send![super(trial), init] };
+    // SAFETY: called on the main thread. The web view doesn't keep its delegate alive, but `later`
+    // below does.
     let view = unsafe {
         let configuration = WKWebViewConfiguration::new(mtm);
         configuration.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));

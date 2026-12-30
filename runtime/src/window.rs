@@ -75,6 +75,7 @@ pub fn build(app: &mut App, name: &str, saved: Option<Frame>) -> tauri::Result<W
         }
     });
     let native: Retained<NSWindow> =
+        // SAFETY: Tauri gives the window's own NSWindow, which is alive.
         unsafe { Retained::retain(window.ns_window()?.cast()) }.expect("the window is alive");
     NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
     follow(&native);
@@ -117,6 +118,7 @@ fn is_top_row(url: &Url) -> bool {
 
 fn follow(window: &NSWindow) {
     let center = NSNotificationCenter::defaultCenter();
+    // SAFETY: constants that the framework provides.
     let names = unsafe {
         [
             NSWindowDidResizeNotification,
@@ -127,6 +129,7 @@ fn follow(window: &NSWindow) {
     for name in names {
         observe(&center, name, window, move || {
             place_lights();
+            // SAFETY: as above.
             if *name == *unsafe { NSWindowDidExitFullScreenNotification } && take_hiding() {
                 hide();
             }
@@ -134,6 +137,7 @@ fn follow(window: &NSWindow) {
         });
     }
     for view in lights::moved_with(window) {
+        // SAFETY: as above.
         let name = unsafe { NSViewFrameDidChangeNotification };
         observe(&center, name, &view, place_lights);
     }
@@ -147,6 +151,8 @@ fn observe(
     act: impl Fn() + 'static,
 ) {
     let changed = RcBlock::new(move |_: NonNull<NSNotification>| act());
+    // SAFETY: with no queue the block runs where the notification is posted, which for windows and
+    // views is the main thread.
     unsafe {
         center.addObserverForName_object_queue_usingBlock(Some(name), Some(object), None, &changed);
     }
@@ -198,6 +204,7 @@ pub fn arrange() {
 
 // The web engine moves a page that fills the screen into a window of its own.
 fn put(view: &NSView, place: Rect, content: &NSView) {
+    // SAFETY: called on the main thread, and the view above is retained.
     let Some(parent) = (unsafe { view.superview() }).filter(|_| view.isDescendantOf(content))
     else {
         return;

@@ -13,6 +13,10 @@ use objc2_web_kit::{WKFullscreenState, WKWebView};
 
 use crate::{address, later::later, leaving::HANGS_AFTER, links, private, site, window};
 
+// SAFETY, for the calls to the web engine without a note of their own: its views, frames and
+// actions never leave the main thread, as their types make sure, and every argument is alive and of
+// the kind the method takes.
+
 const SHOWN_FOR: f64 = 3.0;
 const BACK_BY: f64 = 0.5;
 const FROM_TOP: f64 = 64.0;
@@ -89,6 +93,7 @@ fn leave(view: &WKWebView) {
     let Some(window) = view.window().filter(|_| fills(view)) else {
         return;
     };
+    // SAFETY: called on the main thread, and the sender may be left out.
     unsafe { window.cancelOperation(None) };
     let view = view.retain();
     later(HANGS_AFTER.as_secs_f64(), move || {
@@ -176,6 +181,9 @@ fn remove(notice: &NSPanel) {
 }
 
 fn host(view: &WKWebView) -> Option<String> {
+    if links::is_unknown(view) {
+        return Some(address::UNKNOWN.to_owned());
+    }
     let page = links::page(view)?;
     page.host_str().map(address::readable_host)
 }
@@ -215,6 +223,7 @@ fn notice(window: &NSWindow, host: &str) -> Retained<NSPanel> {
     plate.setCornerRadius(12.0);
     plate.setFillColor(&NSColor::colorWithWhite_alpha(0.1, 0.95));
     label.setFrameOrigin(NSPoint::new(PADDING.0, PADDING.1));
+    // SAFETY: this leaves releasing it to `Retained`.
     unsafe { panel.setReleasedWhenClosed(false) };
     panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
     panel.setOpaque(false);
@@ -224,6 +233,7 @@ fn notice(window: &NSWindow, host: &str) -> Retained<NSPanel> {
         content.addSubview(&plate);
         content.addSubview(&label);
     }
+    // SAFETY: both windows are alive, and `remove` takes the panel off again.
     unsafe { window.addChildWindow_ordered(&panel, NSWindowOrderingMode::Above) };
     panel
 }

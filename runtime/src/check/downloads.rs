@@ -22,8 +22,89 @@ impl Driver {
         self.data_of_its_own();
         self.new_tab_download();
         self.failures();
+        self.started_by_the_page();
+        self.started_by_another_site();
+        self.open("/tabs");
         self.several();
         self.upload();
+    }
+
+    /// Clicks on the page itself, which then does this.
+    fn press(&self, act: &str) {
+        js(&self.site, &format!("(act=()=>{{{act}}},1)"));
+        self.click(&self.site, "press");
+    }
+
+    fn saves(&self, name: &str, file: &str) {
+        self.wait(name, || files().iter().any(|saved| saved == file));
+        expect("without a question", self.sheet(), "");
+    }
+
+    /// Mail and documents often send a file through another of their hosts.
+    fn started_by_the_page(&self) {
+        self.open("/doors");
+        for (act, file, name) in [
+            (
+                "inFrame('mail.txt')",
+                "mail.txt",
+                "a file from another host, in a frame of the page",
+            ),
+            (
+                "tell(own,'link','own.txt')",
+                "own.txt",
+                "one that a frame of the page's own site links to",
+            ),
+            (
+                "tell(own,'self','own-self.txt')",
+                "own-self.txt",
+                "one that such a frame goes to",
+            ),
+            (
+                "inTab(file('tab.txt'))",
+                "tab.txt",
+                "one from another host, in a new tab",
+            ),
+        ] {
+            self.press(act);
+            self.saves(name, file);
+        }
+        self.until(|| self.tab_ids().len() == 1);
+        self.press("inTab(`${elsewhere}/hop?/file?name=hop.txt`)");
+        self.saves("one that the page in a new tab goes on to", "hop.txt");
+        self.close_tab(&self.tab_ids()[1]);
+        self.until(|| self.tab_ids().len() == 1);
+    }
+
+    fn started_by_another_site(&self) {
+        for what in ["link", "self", "nested", "top", "tab"] {
+            self.open("/doors");
+            let file = format!("evil-{what}.txt");
+            self.press(&format!("setTimeout(tell,300,other,'{what}','{file}')"));
+            self.wait(
+                &format!("a click on the page is none for another site's frame: {what}"),
+                || self.sheet() == "Allow localhost to download files?",
+            );
+            self.press_in_sheet("Don't Allow");
+            self.wait("Don't Allow leaves the page as it was", || {
+                self.sheet().is_empty() && self.tab_ids().len() == 1 && self.title() == "Doors"
+            });
+            check(
+                "and nothing is saved",
+                !files().contains(&file),
+                files().join(", "),
+            );
+            self.click_command("reload");
+            sleep(Duration::from_millis(500));
+        }
+        self.open("/doors");
+        self.press("setTimeout(tell,300,other,'link','evil.txt')");
+        self.until(|| !self.sheet().is_empty());
+        self.press_when_ready("Allow");
+        self.wait("Allow saves it", || {
+            files().contains(&"evil.txt".to_owned())
+        });
+        js(&self.site, "(inFrame('after.txt'),1)");
+        self.saves("and the page still has its click", "after.txt");
     }
 
     fn line(&self) -> String {

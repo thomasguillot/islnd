@@ -5,6 +5,9 @@ use crate::{
     site::{change, read},
 };
 
+// SAFETY, for the calls to the web engine: its views, frames and actions never leave the main
+// thread, as their types make sure, and every argument is alive and of the kind the method takes.
+
 const STEPS: [f64; 11] = [0.5, 0.75, 0.85, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
 pub fn larger(zoom: f64) -> Option<f64> {

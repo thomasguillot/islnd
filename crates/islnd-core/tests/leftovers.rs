@@ -98,6 +98,7 @@ fn an_app_without_a_record_is_found_by_its_number_and_can_be_deleted() {
 
     let data = SiteData {
         library: dir.path().join("Library"),
+        temporary: dir.path().join("C"),
     };
     let trashed = dir.path().join("trashed");
     delete(
@@ -120,6 +121,7 @@ fn a_broken_app_is_deleted_to_the_trash() {
     fs::write(bundle.join("Contents/Info.plist"), "not a plist").unwrap();
     let data = SiteData {
         library: dir.path().join("Library"),
+        temporary: dir.path().join("C"),
     };
     let trashed = dir.path().join("trashed");
 

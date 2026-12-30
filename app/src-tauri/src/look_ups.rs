@@ -32,19 +32,14 @@ pub fn site(url: &Url, found: SiteInfo) -> Site {
     Site {
         url: url.to_string(),
         name: found.name,
-        icon: found.icon.and_then(|icon| {
-            let (kind, mime) = match icon.kind {
-                ImageKind::Png => ("png", "image/png"),
-                ImageKind::Jpeg => ("jpeg", "image/jpeg"),
-                ImageKind::Webp => ("webp", "image/webp"),
-                // Drawn by now. The page never gets one as it came.
-                ImageKind::Svg | ImageKind::Ico => return None,
-            };
-            Some(SiteImage {
-                data_url: picture::data_url(mime, &icon.bytes),
-                kind,
-            })
-        }),
+        // Drawn by now, which makes it a PNG. The page never gets one as it came.
+        icon: found
+            .icon
+            .filter(|icon| icon.kind == ImageKind::Png)
+            .map(|icon| SiteImage {
+                data_url: picture::data_url("image/png", &icon.bytes),
+                kind: "png",
+            }),
         answered: !found.unreached,
     }
 }

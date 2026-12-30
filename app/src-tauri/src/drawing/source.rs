@@ -1,16 +1,19 @@
+use islnd_site::{ImageKind, bitmap};
 use quick_xml::{
     Reader,
     events::{BytesStart, Event},
 };
 
-use super::LONGEST_SIDE;
+use super::{LONGEST_SIDE, PICTURE_LIMIT};
 
 pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 pub const ICO: &[u8] = &[0, 0, 1, 0];
 
 const MOST_STRETCHED: f64 = 20.0;
-// Of an image in an ICO. More than this isn't worth decoding.
+// More than this isn't worth decoding.
 const PIXEL_LIMIT: u32 = 4096;
+// An SVG or ICO of this size has no good reason to be.
+const DRAWING_LIMIT: usize = 1 << 20;
 
 /// What to draw, and how large.
 pub struct Source {
@@ -19,13 +22,42 @@ pub struct Source {
     pub height: u32,
 }
 
-/// An SVG fills the longest side. An ICO gives its largest image, which is only ever made smaller.
+pub fn is_too_large(picture: &[u8]) -> bool {
+    match bitmap(picture) {
+        Some((_, sides)) => {
+            let (width, height) = sides.unwrap_or_default();
+            picture.len() > PICTURE_LIMIT || width.max(height) > PIXEL_LIMIT
+        }
+        None => picture.len() > DRAWING_LIMIT,
+    }
+}
+
+/// How a page names its kind.
+pub fn mime(picture: &[u8]) -> &'static str {
+    match bitmap(picture) {
+        Some((ImageKind::Jpeg, _)) => "image/jpeg",
+        Some((ImageKind::Webp, _)) => "image/webp",
+        Some(_) => "image/png",
+        None if picture.starts_with(ICO) => "image/x-icon",
+        None => "image/svg+xml",
+    }
+}
+
+/// An SVG fills the longest side. An ICO gives its largest image. That and every other picture is
+/// only ever made smaller.
 pub fn read(picture: &[u8]) -> Option<Source> {
     let longest = f64::from(LONGEST_SIDE);
-    let (bytes, (width, height), scale) = if picture.starts_with(ICO) {
-        let (image, (width, height)) = largest(picture)?;
+    let shrunk = |(width, height): (u32, u32)| {
         let scale = (longest / f64::from(width.max(height))).min(1.0);
-        (image, (width.into(), height.into()), scale)
+        ((width.into(), height.into()), scale)
+    };
+    let (bytes, (width, height), scale) = if let Some((_, sides)) = bitmap(picture) {
+        let (sides, scale) = shrunk(sides?);
+        (picture.to_owned(), sides, scale)
+    } else if picture.starts_with(ICO) {
+        let (image, sides) = largest(picture)?;
+        let (sides, scale) = shrunk(sides);
+        (image, sides, scale)
     } else {
         let (width, height) = svg_size(picture)?;
         let scale = longest / width.max(height);

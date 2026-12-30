@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Door</title>
+<script>
+const make = (tag, properties) => {
+  const made = Object.assign(document.createElement(tag), properties);
+  document.body.append(made);
+  return made;
+};
+const around = `http://127.0.0.1:${location.port}`;
+const acts = {
+  link: (file) => make("a", { href: file, download: "" }).click(),
+  self: (file) => { location = file; },
+  nested: (file) => make("iframe", { src: around + file }),
+  top: (file) => { top.location = around + file; },
+  tab: (file) => window.open(file),
+  mail: () => { location = "mailto:frame@example.com"; },
+};
+addEventListener("message", ({ data: [what, name] }) => acts[what](`/file?name=${name}`));
+</script>
+</html>

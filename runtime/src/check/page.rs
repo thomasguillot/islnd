@@ -200,6 +200,27 @@ impl Driver {
         self.key("\r", 36, false);
         self.wait("the frame's question closes", || self.sheet().is_empty());
         sleep(Duration::from_millis(500));
+
+        self.open("/doors");
+        self.click(&self.site, "press");
+        js(&self.site, "(tell(other,'mail'),1)");
+        self.wait(
+            "another site's frame may ask once for a click on the page",
+            || self.sheet().contains("localhost wants to open"),
+        );
+        self.key("\r", 36, false);
+        self.until(|| self.sheet().is_empty());
+        js(&self.site, "(tell(other,'mail'),1)");
+        sleep(Duration::from_millis(500));
+        expect("but not again", self.sheet(), "");
+        js(&self.site, "(location.href='mailto:page@example.com',1)");
+        self.wait("and leaves the page its own question", || {
+            self.sheet().contains("127.0.0.1 wants to open")
+        });
+        self.key("\r", 36, false);
+        self.until(|| self.sheet().is_empty());
+        self.click_command("home");
+        self.until(|| self.title().starts_with("Home"));
     }
 
     fn offline(&self) {

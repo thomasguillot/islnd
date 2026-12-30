@@ -2,7 +2,7 @@ mod server;
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -226,6 +226,30 @@ fn an_icon_counts_by_the_size_it_turns_out_to_have() {
     };
     let info = look_up(&server.url("/"), AGENT, &AtomicBool::new(false), prepare);
     assert_eq!(icon_side(&info), Some(192));
+}
+
+#[test]
+fn an_icon_that_cannot_win_is_not_prepared() {
+    let server = Server::new(|path| match path {
+        "/" => html(
+            r#"<link rel="icon" sizes="512x512" href="/claims.png">
+            <link rel="icon" sizes="96x96" href="/larger.png">
+            <link rel="icon" sizes="64x64" href="/small.png">"#,
+        ),
+        "/claims.png" => Reply::Ok(png(16)),
+        "/larger.png" => Reply::Ok(png(96)),
+        _ => Reply::Ok(png(64)),
+    });
+    let prepared = Arc::new(Mutex::new(Vec::new()));
+    let seen = prepared.clone();
+    // Made smaller, which costs it nothing.
+    let prepare = move |icon: SiteIcon, _: &AtomicBool| {
+        seen.lock().unwrap().push(icon.pixels.unwrap());
+        Some(png(8))
+    };
+    let info = look_up(&server.url("/"), AGENT, &AtomicBool::new(false), prepare);
+    assert_eq!(icon_side(&info), Some(8));
+    assert_eq!(*prepared.lock().unwrap(), [16, 96]);
 }
 
 #[test]

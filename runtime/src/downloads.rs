@@ -72,8 +72,11 @@ pub fn follow(download: &WKDownload) {
     DOWNLOADS.with_borrow_mut(|all| {
         let delegate = all.delegate.get_or_insert_with(|| {
             let delegate = Delegate::alloc(mtm).set_ivars(());
+            // SAFETY: the plain init of NSObject.
             unsafe { msg_send![super(delegate), init] }
         });
+        // SAFETY: called on the main thread. `DOWNLOADS` keeps the delegate for as long as the app
+        // runs.
         unsafe { download.setDelegate(Some(ProtocolObject::from_ref(&**delegate))) };
         all.next += 1;
         all.items.push(Item {
@@ -161,6 +164,7 @@ fn note_unfinished() {
     });
     let paths = NSArray::from_retained_slice(&paths);
     let defaults = NSUserDefaults::standardUserDefaults();
+    // SAFETY: a list of texts is something the settings can hold.
     unsafe { defaults.setObject_forKey(Some(&paths), &NSString::from_str(UNFINISHED)) };
 }
 
@@ -185,6 +189,7 @@ fn folder() -> PathBuf {
 }
 
 define_class!(
+    // SAFETY: NSObject has no rules for its subclasses, and this one has no Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "IslndDownloadDelegate"]

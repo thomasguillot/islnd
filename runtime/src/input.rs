@@ -24,6 +24,8 @@ const RETURN: [u16; 2] = [36, 76];
 pub enum Use {
     Window,
     Question,
+    /// For all frames of other sites together, as no one can tell whether the click was in one.
+    OtherSite,
     Download,
 }
 
@@ -37,7 +39,7 @@ enum Place {
 struct Press {
     at: Instant,
     tab: Option<Place>,
-    used: [bool; 3],
+    used: [bool; 4],
 }
 
 #[derive(Default)]
@@ -45,12 +47,12 @@ struct Presses(HashMap<u32, Press>);
 
 impl Presses {
     fn press(&mut self, site: u32, at: Instant, tab: Option<Place>) {
-        let used = [false; 3];
+        let used = [false; 4];
         self.0.insert(site, Press { at, tab, used });
     }
 
     fn lend_download(&mut self, site: u32, at: Instant) {
-        let used = [true, true, false];
+        let used = [true, true, true, false];
         self.0.insert(
             site,
             Press {
@@ -168,6 +170,7 @@ pub fn forget_all() {
 pub fn watch() {
     let handler = RcBlock::new(|event: NonNull<NSEvent>| {
         let handled =
+            // SAFETY: the event is alive until the block returns.
             MainThreadMarker::new().is_some_and(|mtm| seen(unsafe { event.as_ref() }, mtm));
         if handled { null_mut() } else { event.as_ptr() }
     });
@@ -177,6 +180,7 @@ pub fn watch() {
         | NSEventMask::OtherMouseDown
         | NSEventMask::KeyDown
         | NSEventMask::MouseMoved;
+    // SAFETY: the block gives back the event it got, or none, which drops it.
     unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &handler) };
 }
 
@@ -260,6 +264,7 @@ fn clicked(window: &NSWindow, event: &NSEvent) -> Option<Retained<NSView>> {
 
 // A click on the top row must not take the keyboard away from the page.
 fn keep_focus(window: &NSWindow, site: &WKWebView) {
+    // SAFETY: windows have this method, which takes a view. The run loop keeps both until then.
     let _: () = unsafe {
         msg_send![
             window,

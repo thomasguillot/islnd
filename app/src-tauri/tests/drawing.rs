@@ -339,6 +339,112 @@ fn icos() -> Vec<File> {
     ]
 }
 
+// Red on the left and green on the right.
+const JPEG: &str = "/9j//gAQTGF2YzYzLjI0LjEwMAD/2wBDAAgQEBMQExYWFhYWFhoYGhsbGxoaGhobGxsdHR0iIiIdHR0bGx0dICAiIiUmJSMjIiMmJigoKDAwLi44ODpFRVP/xABQAAEBAQAAAAAAAAAAAAAAAAAAAQYBAQADAQAAAAAAAAAAAAAAAAABBggHEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAEAAgAwESAAISAAMSAP/aAAwDAQACEQMRAD8AxYqY7+AAIJGSgAB//9k=";
+const WEBP: &str = "UklGRiYAAABXRUJQVlA4TBkAAAAvH8ADAA9QwPmP+Q+DQCDJX3qABSL6H8ULAA==";
+
+// What a camera writes about how it was held, big end first or little end first.
+fn exif(orientation: u8, is_little: bool) -> Vec<u8> {
+    if is_little {
+        let start = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0";
+        [&start[..], &[orientation, 0, 0, 0, 0, 0, 0, 0]].concat()
+    } else {
+        let start = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01";
+        [&start[..], &[0, orientation, 0, 0, 0, 0, 0, 0]].concat()
+    }
+}
+
+fn jpeg(orientation: Option<u8>) -> Vec<u8> {
+    let mut jpeg = STANDARD.decode(JPEG).unwrap();
+    if let Some(orientation) = orientation {
+        let exif = exif(orientation, false);
+        let length = (exif.len() as u16 + 8).to_be_bytes();
+        jpeg.splice(
+            2..2,
+            [b"\xff\xe1", &length[..], b"Exif\0\0", &exif].concat(),
+        );
+    }
+    jpeg
+}
+
+fn turned_png(orientation: u8) -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut info = png::Info::with_size(32, 16);
+    info.color_type = png::ColorType::Rgba;
+    info.exif_metadata = Some(exif(orientation, false).into());
+    let encoder = png::Encoder::with_info(&mut png, info).unwrap();
+    let mut writer = encoder.write_header().unwrap();
+    let row = [RED.repeat(16), [0, 128, 0, 255].repeat(16)].concat();
+    writer.write_image_data(&row.repeat(16)).unwrap();
+    writer.finish().unwrap();
+    assert!(png.windows(4).any(|part| part == b"eXIf"));
+    png
+}
+
+fn turned_webp(orientation: u8) -> Vec<u8> {
+    let webp = STANDARD.decode(WEBP).unwrap();
+    let exif = exif(orientation, true);
+    let head = b"VP8X\x0a\0\0\0\x08\0\0\0\x1f\0\0\x0f\0\0";
+    let length = (exif.len() as u32).to_le_bytes();
+    let parts = [&b"WEBP"[..], head, &webp[12..], b"EXIF", &length, &exif].concat();
+    [b"RIFF", &(parts.len() as u32).to_le_bytes()[..], &parts].concat()
+}
+
+// Of 12 megapixels, as a phone takes them.
+fn photo(folder: &Path) -> Vec<u8> {
+    let (from, to) = (folder.join("photo.png"), folder.join("photo.jpg"));
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, 4032, 3024);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    let pixels: Vec<u8> = (0..4032 * 3024_u32)
+        .flat_map(|at| {
+            let (x, y) = (at % 4032, at / 4032);
+            [x / 16, y / 12, ((x / 9) ^ (y / 9)) & 127].map(|part| part as u8)
+        })
+        .collect();
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    fs::write(&from, png).unwrap();
+    let args = ["-s", "format", "jpeg", "-s", "formatOptions", "60"];
+    let status = Command::new("/usr/bin/sips")
+        .args(args)
+        .args([&from, Path::new("--out"), &to])
+        .stdout(Stdio::null())
+        .status();
+    assert!(status.unwrap().success());
+    fs::read(to).unwrap()
+}
+
+fn bitmaps(folder: &Path) -> Vec<File> {
+    let photo = photo(folder);
+    println!("the photo has {} bytes", photo.len());
+    let cut = photo[..photo.len() / 2].to_vec();
+    let mut turned = photo.clone();
+    let exif = &jpeg(Some(6))[2..38];
+    turned.splice(2..2, exif.iter().copied());
+    let mut vast = png(8, 8, RED);
+    vast[16..24].copy_from_slice(&[0, 0, 0x10, 1, 0, 0, 0x10, 1]);
+    vec![
+        ("icon", png(180, 180, GREEN), Drawn(180, 180)),
+        ("large icon", png(1024, 1024, GREEN), Drawn(824, 824)),
+        ("jpeg", jpeg(None), Drawn(32, 16)),
+        ("jpeg on its side", jpeg(Some(6)), Drawn(16, 32)),
+        ("jpeg upside down", jpeg(Some(3)), Drawn(32, 16)),
+        ("png on its side", turned_png(6), Drawn(16, 32)),
+        ("png upside down", turned_png(3), Drawn(32, 16)),
+        ("webp on its side", turned_webp(6), Drawn(16, 32)),
+        ("webp upside down", turned_webp(3), Drawn(32, 16)),
+        ("webp", STANDARD.decode(WEBP).unwrap(), Drawn(32, 16)),
+        ("photo", photo, Drawn(824, 618)),
+        ("photo on its side", turned, Drawn(618, 824)),
+        ("photo cut short", cut, Either),
+        ("empty jpeg", vec![0xFF, 0xD8, 0xFF, 0xE0], Refused),
+        ("4097 px", vast, Refused),
+        ("damaged png", png(64, 64, RED)[..50].to_vec(), Refused),
+    ]
+}
+
 // Answers every request with 404 and keeps its path.
 fn server() -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -624,7 +730,12 @@ fn real_files_are_drawn_or_refused_in_time_and_leave_nothing_behind() {
     let folder = env::var_os("ISLND_DRAWN").map_or(out.path().to_owned(), Into::into);
     let mut wrong = Vec::new();
     let mut slowest_after = Duration::ZERO;
-    for (hostile, files) in [(false, plain()), (false, icos()), (true, hostile(&address))] {
+    for (hostile, files) in [
+        (false, plain()),
+        (false, icos()),
+        (false, bitmaps(out.path())),
+        (true, hostile(&address)),
+    ] {
         for (name, picture, expected) in files {
             fs::write(folder.join(name.replace(':', "-")), &picture).unwrap();
             let (drawn, time, used, left) = watched(picture);

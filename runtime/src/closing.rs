@@ -10,12 +10,15 @@ use crate::{
     fullscreen, input,
     later::later,
     leaving::{Goal, HANGS_AFTER, Next, Stage},
-    notifier, private,
+    notifier, permission, private,
     questions::{self, Question, Topic},
     quit, session,
     site::{change, change_site, read, read_site, show_active, top_row, view},
     unsaved, window,
 };
+
+// SAFETY, for the calls to the web engine: its views, frames and actions never leave the main
+// thread, as their types make sure, and every argument is alive and of the kind the method takes.
 
 // The page usually closes first.
 const CLOSED_BY: f64 = 1.0;
@@ -181,6 +184,7 @@ pub fn close(id: u32) {
     input::forget(id);
     fullscreen::forget(id);
     notifier::forget(id);
+    permission::start_over(id);
     drop(site.attached);
     let closed = site.webview.close();
     match site.popup {

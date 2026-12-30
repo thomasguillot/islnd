@@ -4,6 +4,9 @@ use tauri::Url;
 
 pub use islnd_core::readable_host;
 
+/// Stands for a host or an address that the web engine takes and we can't read.
+pub const UNKNOWN: &str = "Unknown address";
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Shown {
     pub host: String,
@@ -25,6 +28,16 @@ pub fn shown(url: Option<&Url>, home: &Url) -> Option<Shown> {
         host: readable_host(host),
         secure,
     })
+}
+
+/// A host the web engine names, as it can be shown.
+pub fn host_name(host: &str) -> String {
+    let can_read = |host: &str| Url::parse(&format!("https://{host}/")).is_ok();
+    if can_read(host) || can_read(&format!("[{host}]")) {
+        readable_host(host)
+    } else {
+        UNKNOWN.to_owned()
+    }
 }
 
 /// The address someone typed, by the same rules as an app's own, but plain http may go anywhere.
@@ -140,6 +153,17 @@ mod tests {
         assert_eq!(seen("data:text/html,example.com"), place("data:", true));
         let home = Url::parse("https://example.com").unwrap();
         assert_eq!(shown(None, &home).unwrap().host, "about:blank");
+    }
+
+    #[test]
+    fn a_host_we_cant_read_has_a_name_too() {
+        for host in ["example.com", "[::1]", "::1", "127.0.0.1"] {
+            assert_eq!(host_name(host), host);
+        }
+        assert_eq!(host_name("xn--mnchen-3ya.de"), "m\u{fc}nchen.de");
+        for host in ["xn--a-ba", "a b"] {
+            assert_eq!(host_name(host), UNKNOWN);
+        }
     }
 
     #[test]

@@ -4,7 +4,8 @@ use std::{
     io::{self, Read, Write},
     mem::zeroed,
     process::exit,
-    ptr, slice,
+    ptr::{self, NonNull},
+    slice,
     sync::atomic::{AtomicI32, Ordering},
     thread,
     time::{Duration, Instant},
@@ -12,17 +13,20 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use block2::{DynBlock, RcBlock};
+use islnd_site::bitmap;
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
-    rc::Retained, runtime::ProtocolObject, sel,
+    rc::Retained,
+    runtime::{AnyObject, ProtocolObject},
+    sel,
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBitmapImageFileType, NSBitmapImageRep,
     NSColorSpace, NSDeviceRGBColorSpace, NSGraphicsContext, NSImage,
 };
 use objc2_foundation::{
-    NSDictionary, NSError, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSSize,
-    NSString, ns_string,
+    NSDictionary, NSError, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
+    NSSize, NSString, ns_string,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKWebView,
@@ -86,21 +90,31 @@ fn draw(_: &Locked, width: u32, height: u32) -> Option<()> {
     let mut picture = Vec::new();
     let limit = PICTURE_LIMIT as u64 + 1;
     io::stdin().take(limit).read_to_end(&mut picture).ok()?;
-    if picture.is_empty() || picture.len() > PICTURE_LIMIT {
+    if picture.is_empty() || source::is_too_large(&picture) {
         return None;
     }
-    let kind = if picture.starts_with(source::PNG) {
-        "png"
-    } else if picture.starts_with(source::ICO) {
-        "x-icon"
+    // Pixels stay sharp unless there are more of them than there is room for.
+    let sides = bitmap(&picture).and_then(|(_, sides)| sides);
+    let rendering = if sides.is_some_and(|sides| sides > (width, height)) {
+        "auto"
     } else {
-        "svg+xml"
+        "pixelated"
+    };
+    let url = format!(
+        "data:{};base64,{}",
+        source::mime(&picture),
+        STANDARD.encode(&picture)
+    );
+    // Not shown, only measured.
+    let measured = if sides.is_some() {
+        format!("<img hidden src={url}>")
+    } else {
+        String::new()
     };
     let page = NSString::from_str(&format!(
         "<!doctype html><meta http-equiv=Content-Security-Policy content=\"default-src 'none'; \
          img-src data:; style-src 'unsafe-inline'\"><style>html{{height:100%;background:\
-         url(data:image/{kind};base64,{}) 0 0/100% 100% no-repeat;image-rendering:pixelated}}</style>",
-        STANDARD.encode(picture)
+         url({url}) 0 0/100% 100% no-repeat;image-rendering:{rendering}}}</style>{measured}"
     ));
 
     let mtm = MainThreadMarker::new()?;
@@ -165,24 +179,16 @@ define_class!(
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn finished(&self, view: &WKWebView, _: Option<&WKNavigation>) {
-            let next = self.ivars().picture.take();
+            let Some(next) = self.ivars().picture.take() else {
+                return turn(view);
+            };
             let view = view.retain();
             let drawing = view.clone();
-            let done = RcBlock::new(move |image: *mut NSImage, _: *mut NSError| {
-                if let Some(page) = &next {
-                    watch_memory(&view);
-                    send(&[READY]);
-                    // SAFETY: called on the main thread.
-                    unsafe { view.loadHTMLString_baseURL(page, None) };
-                    return;
-                }
-                // SAFETY: WebKit gives an image or null.
-                let image = unsafe { image.as_ref() };
-                let Some(png) = image.and_then(|image| png(image, view.frame().size)) else {
-                    exit(1);
-                };
-                send(&png);
-                exit(0);
+            let done = RcBlock::new(move |_: *mut NSImage, _: *mut NSError| {
+                watch_memory(&view);
+                send(&[READY]);
+                // SAFETY: called on the main thread.
+                unsafe { view.loadHTMLString_baseURL(&next, None) };
             });
             // SAFETY: called on the main thread.
             unsafe { drawing.takeSnapshotWithConfiguration_completionHandler(None, &done) };
@@ -204,6 +210,43 @@ impl Delegate {
         // SAFETY: the plain init of NSObject.
         unsafe { msg_send![super(this), init] }
     }
+}
+
+// A photo can say that the camera was held on its side, and WebKit shows it upright. Only WebKit
+// knows for certain, as each kind of picture has its own ways to say so.
+fn turn(view: &WKWebView) {
+    let script =
+        "(image => image ? image.naturalWidth - image.naturalHeight : 0)(document.images[0])";
+    let view = view.retain();
+    let asked = view.clone();
+    let done = RcBlock::new(move |wider: *mut AnyObject, _: *mut NSError| {
+        // SAFETY: WebKit gives an object or null.
+        let wider = unsafe { wider.as_ref() }.and_then(|wider| wider.downcast_ref::<NSNumber>());
+        let NSSize { width, height } = view.frame().size;
+        if wider.map_or(0.0, NSNumber::doubleValue) * (width - height) < 0.0 {
+            view.setFrameSize(NSSize::new(height, width));
+        }
+        draw_out(&view);
+    });
+    // SAFETY: called on the main thread, and WebKit copies the block.
+    unsafe {
+        asked.evaluateJavaScript_completionHandler(&NSString::from_str(script), Some(&done));
+    }
+}
+
+fn draw_out(view: &WKWebView) {
+    let drawing = view.retain();
+    let done = RcBlock::new(move |image: *mut NSImage, _: *mut NSError| {
+        // SAFETY: WebKit gives an image or null.
+        let image = unsafe { image.as_ref() };
+        let Some(png) = image.and_then(|image| png(image, drawing.frame().size)) else {
+            exit(1);
+        };
+        send(&png);
+        exit(0);
+    });
+    // SAFETY: called on the main thread.
+    unsafe { view.takeSnapshotWithConfiguration_completionHandler(None, &done) };
 }
 
 // Not documented either. Without it, only the time is limited.
@@ -242,7 +285,8 @@ fn png(image: &NSImage, size: NSSize) -> Option<Vec<u8>> {
         NSGraphicsContext::setCurrentContext(Some(&context));
         image.drawInRect(NSRect::new(NSPoint::ZERO, size));
         context.flushGraphics();
-        let bytes = slice::from_raw_parts(pixels.bitmapData(), (width * height * 4) as usize);
+        let start = NonNull::new(pixels.bitmapData())?;
+        let bytes = slice::from_raw_parts(start.as_ptr(), (width * height * 4) as usize);
         if bytes.iter().skip(3).step_by(4).all(|&alpha| alpha == 0) {
             return None;
         }

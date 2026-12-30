@@ -93,6 +93,7 @@ fn places() -> Places {
             return Places {
                 data: SiteData {
                     library: data.join("Library"),
+                    temporary: data.join("C"),
                 },
                 trash: Some(data.join("Trash")),
                 template: folder("ISLND_TEMPLATE"),

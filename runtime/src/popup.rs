@@ -63,12 +63,17 @@ pub fn name(id: u32) {
     let Some(window) = view.window() else { return };
     let room = window.frame().size.width - 2.0 * BESIDE_TITLE;
     let font = NSFont::titleBarFontOfSize(0.0);
+    // SAFETY: a constant that the framework provides.
     let attributes = NSDictionary::from_retained_objects(
         &[unsafe { NSFontAttributeName }],
         &[font.into_super().into_super()],
     );
+    if links::is_unknown(&view) {
+        return window.setTitle(&NSString::from_str(address::UNKNOWN));
+    }
     let title = address::window_title(links::page(&view).as_ref(), |title| {
         let title = NSString::from_str(title);
+        // SAFETY: the one attribute has a value of its kind, a font.
         unsafe { title.sizeWithAttributes(Some(&attributes)) }.width <= room
     });
     window.setTitle(&NSString::from_str(&title));
@@ -84,6 +89,7 @@ fn make_window(app: &AppHandle, id: u32, frame: Rect) -> tauri::Result<Window> {
     let window = builder.build()?;
     // Tauri lays the page under the title bar, which hides part of the size a page asked for.
     let native: Retained<NSWindow> =
+        // SAFETY: Tauri gives the window's own NSWindow, which is alive.
         unsafe { Retained::retain(window.ns_window()?.cast()) }.expect("the window is alive");
     native.setStyleMask(native.styleMask() & !NSWindowStyleMask::FullSizeContentView);
     native.setContentSize(NSSize::new(frame.width, frame.height));

@@ -69,6 +69,18 @@ impl Driver {
             self.fills() == "false" && self.title() == "Second page"
         });
         check("nor the notice", self.notice().is_empty(), self.notice());
+
+        self.open("/tabs");
+        js(&self.site, FILL);
+        sleep(Duration::from_secs(1));
+        let real = self.lose_address();
+        self.fill("a page with an address we can't read may fill it");
+        self.wait("and the notice says so", || {
+            self.notice() == "Unknown address is now full screen. Press Escape to leave."
+        });
+        self.escape();
+        self.until(|| self.fills() == "false" && self.is_home());
+        self.find_address(real);
         self.click_command("home");
     }
 

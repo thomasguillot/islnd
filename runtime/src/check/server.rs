@@ -109,6 +109,18 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
             sleep(Duration::from_secs(12));
             "<!doctype html><title>Late</title>"
         }
+        "/doors" => include_str!("../../tests/fixtures/doors.html"),
+        "/door" => include_str!("../../tests/fixtures/door.html"),
+        "/hop" => {
+            "<!doctype html><title>Hop</title><script>location=location.search.slice(1)</script>"
+        }
+        "/away" => {
+            return write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: {query}\r\nContent-Length: 0\r\n\
+                 Connection: close\r\n\r\n"
+            );
+        }
         "/ads" => include_str!("../../tests/fixtures/ads.html"),
         "/ad.js" => "loaded.push('ad')",
         "/needed.js" => "loaded.push('needed')",

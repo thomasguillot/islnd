@@ -12,10 +12,12 @@ use objc2_web_kit::WKWebView;
 use crate::{address::readable_host, links, text::text};
 
 fn failed_page(error: &NSError) -> Option<Retained<NSURL>> {
+    // SAFETY: a constant that the framework provides.
     let network = unsafe { NSURLErrorDomain };
     if *error.domain() != *network || error.code() == NSURLErrorCancelled {
         return None;
     }
+    // SAFETY: as above.
     let key = unsafe { NSURLErrorFailingURLErrorKey };
     let url = error
         .userInfo()
@@ -26,6 +28,7 @@ fn failed_page(error: &NSError) -> Option<Retained<NSURL>> {
 }
 
 fn is_certificate_problem(error: &NSError) -> bool {
+    // SAFETY: as above.
     let key = unsafe { NSURLErrorFailingURLPeerTrustErrorKey };
     error.userInfo().objectForKey(key).is_some()
         || [
@@ -59,6 +62,7 @@ pub fn show_instead(webview: &WKWebView, url: &NSURL, page: fn(&str) -> String) 
     let host = url.host().map(|host| readable_host(&text(&host)));
     let page = NSString::from_str(&page(&host.unwrap_or_default()));
     let request = NSURLRequest::requestWithURL(url);
+    // SAFETY: called on the main thread.
     unsafe { webview.loadSimulatedRequest_responseHTMLString(&request, &page) };
 }
 

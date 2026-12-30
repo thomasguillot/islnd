@@ -71,6 +71,7 @@ fn setup() -> Setup {
         },
         data: SiteData {
             library: dir.path().join("Library"),
+            temporary: dir.path().join("C"),
         },
         template: Template {
             runtime,
@@ -199,6 +200,7 @@ impl Setup {
 fn folders_are_exactly_the_seven_places_named_by_the_bundle_id() {
     let data = SiteData {
         library: "/somewhere/Library".into(),
+        temporary: "/somewhere/C".into(),
     };
     let id = AppId::parse("abcd2345").unwrap();
     let expected: Vec<_> = places("abcd2345")
@@ -212,6 +214,74 @@ fn folders_are_exactly_the_seven_places_named_by_the_bundle_id() {
 fn the_system_library_is_the_home_library() {
     let home = std::env::home_dir().unwrap();
     assert_eq!(SiteData::system().library, home.join("Library"));
+}
+
+#[test]
+fn the_system_temporary_folder_is_the_one_macos_gives_this_user() {
+    let output = Command::new("/usr/bin/getconf")
+        .arg("DARWIN_USER_CACHE_DIR")
+        .output()
+        .unwrap();
+    let folder = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(SiteData::system().temporary, Path::new(folder.trim()));
+}
+
+#[test]
+fn clearing_and_deleting_remove_the_temporary_folders_of_this_app_only() {
+    for deletes in [false, true] {
+        let s = setup();
+        let (record, _) = s.app("Mail");
+        let bundle = record.id.bundle_id();
+        let ours = [
+            bundle.clone(),
+            format!("com.apple.WebKit.GPU+{bundle}"),
+            format!("com.apple.WebKit.Networking+{bundle}"),
+            format!("com.apple.WebKit.WebContent.EnhancedSecurity+{bundle}"),
+        ];
+        let others = [
+            "com.thomasguillot.islnd".to_owned(),
+            "com.apple.WebKit.GPU".to_owned(),
+            "com.apple.WebKit.GPU+com.thomasguillot.islnd".to_owned(),
+            "com.apple.WebKit.GPU+com.thomasguillot.islnd.site.other234".to_owned(),
+            format!("com.apple.WebKit.GPU+{bundle}x"),
+            format!("com.apple.WebKit.GPU+{bundle}.more"),
+            format!("com.apple.WebKit.GPU+x{bundle}"),
+            format!("com.apple.WebKit.GPU+x+{bundle}"),
+            format!("com.example.else+{bundle}"),
+            format!("{bundle}.more"),
+        ];
+        for name in ours.iter().chain(&others) {
+            write(&s.data.temporary.join(name).join("deep/file"), b"x");
+        }
+        let kept = s.dir.path().join("kept");
+        write(&kept.join("file"), b"x");
+        let link = format!("com.apple.WebKit.Link+{bundle}");
+        symlink(&kept, s.data.temporary.join(&link)).unwrap();
+
+        if deletes {
+            s.delete(&record.id).unwrap();
+        } else {
+            s.clear(&record.id).unwrap();
+        }
+
+        let there = |name: &String| there(&s.data.temporary.join(name));
+        assert!(!ours.iter().chain([&link]).any(there));
+        assert!(others.iter().all(there));
+        assert!(kept.join("file").exists());
+    }
+}
+
+#[test]
+fn a_temporary_folder_that_stays_doesnt_stop_the_delete() {
+    let s = setup();
+    let (record, _) = s.app("Mail");
+    let name = format!("com.apple.WebKit.GPU+{}", record.id.bundle_id());
+    let folder = s.data.temporary.join(name);
+    write(&folder.join("file"), b"x");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    s.delete(&record.id).unwrap();
+    assert!(folder.exists());
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[test]
