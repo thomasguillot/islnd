@@ -1174,7 +1174,7 @@ export function GlassLayer({
           cursorLight: o?.cursorLight ?? true,
           pointerLight: o?.pointerLight ?? true,
           // What the rim of clear glass mirrors: the page around it. Tinted glass mirrors nothing.
-          reflection: !clear ? undefined : {
+          reflection: !clear || backdrop ? undefined : {
             height: sh,
             live,
             paint: (around, reach) => {

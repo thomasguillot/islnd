@@ -2370,7 +2370,7 @@ void main() {
       float hue = max(max(nearby.r, nearby.g), nearby.b) - min(min(nearby.r, nearby.g), nearby.b);
       if (peak > 0.0 && hue > 0.008) {
         float bevel = faceLine(-d, 1.2, px) / max(faceCover(d, px), 1e-4);
-        framed += (1.0 - framed) * delta * inversesqrt(0.05 + peak) * smoothstep(0.008, 0.075, hue) * (0.3 * wash * wash + 0.76 * bevel);
+        framed += (1.0 - frostCover) * (1.0 - framed) * delta * inversesqrt(0.05 + peak) * smoothstep(0.008, 0.075, hue) * (0.3 * wash * wash + 0.76 * bevel);
       }
     }
     glass = mix(glass, framed, frameHere);
