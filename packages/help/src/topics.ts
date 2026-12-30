@@ -35,7 +35,7 @@ export const topics: Topic[] = [
         id: "updates",
         question: "How do my apps get updates?",
         answer:
-          "They come with islnd. When you open a newer version of islnd, it updates the apps you made, and one that is open is updated after you quit it. You stay signed in.",
+          "They come with islnd, which doesn't update itself. When you install a newer version and open it, it updates the apps you made, and one that is open is updated after you quit it. You stay signed in.",
       },
       {
         id: "delete-an-app",
@@ -64,7 +64,7 @@ export const topics: Topic[] = [
         id: "what-islnd-sees",
         question: "Does islnd see or send what I do?",
         answer:
-          "islnd has no account and no tracking, and it doesn't collect your passwords or what you do on a page. By itself it only goes online to ask a site for its name and icon, and to download the lists it blocks ads with from easylist.to. The websites you use see your visits, as in a browser.",
+          "islnd has no account and no tracking, and it doesn't collect your passwords or what you do on a page. It goes online to ask a site for its name and icon, and to download the lists it blocks ads with from easylist.to, also while its window is closed. The websites you use see your visits, as in a browser, and macOS may check addresses for known fraud.",
       },
       {
         id: "passkeys",
@@ -76,7 +76,7 @@ export const topics: Topic[] = [
         id: "clear-data",
         question: "How do I clear what a website stored?",
         answer:
-          "Click *Clear data…* in the app's settings in islnd. This signs you out and removes everything the website stored on this Mac, with the app's open tabs. The app stays.",
+          "Click *Clear data…* in the app's settings in islnd. This signs you out, removes everything the website stored on this Mac and forgets the open tabs. The app stays.",
       },
     ],
   },
@@ -93,7 +93,7 @@ export const topics: Topic[] = [
         id: "tabs",
         question: "What changes when I turn tabs off?",
         answer:
-          "With *Tabs* on, Command-T opens a tab and links can open in new ones. With it off, a link that would open a new tab opens in the same window, and *Back* returns to where you were. Small windows, such as those for signing in, still open.",
+          "With *Tabs* on, Command-T opens a tab and links can open in new ones. With it off, a link that would open a new tab opens in the same window, and *Back* returns to where you were. Some windows, such as those for signing in, still open.",
       },
       {
         id: "getting-around",
@@ -105,7 +105,7 @@ export const topics: Topic[] = [
         id: "notifications",
         question: "How do I get notifications and an unread count?",
         answer:
-          "Both are off at first. In the app's settings, turn on *Notifications* and allow them when macOS asks, or turn on *Unread count* to see a number on the icon in the Dock. They only work while the app is open, but you can close its window.",
+          "In the app's settings in islnd, turn on *Notifications*, or *Unread count* for a number on the icon in the Dock, then click *Save*. Open the app, and allow notifications when macOS asks. Both only work while the app is open, but you can close its window.",
       },
       {
         id: "ads-and-trackers",
@@ -123,7 +123,7 @@ export const topics: Topic[] = [
         id: "downloads",
         question: "Where do downloads go?",
         answer:
-          "To your Downloads folder. The toolbar shows the file's name, and *Show* takes you to it in the Finder. If a website wants to download several files at once, you're asked first.",
+          "To your Downloads folder. The toolbar shows the file's name, and for a few seconds after it's saved, *Show* takes you to it in the Finder. If a website wants to download several files at once, you're asked first.",
       },
       {
         id: "extensions",
@@ -139,13 +139,13 @@ export const topics: Topic[] = [
         id: "site-looks-broken",
         question: "A website looks broken. What can I do?",
         answer:
-          "Press Command-R to load the page again. If that doesn't help, click the shield in the toolbar, then *Turn Off for This App*, as blocking ads can break a page. You can turn it back on in the app's settings.",
+          "Press Command-R to load the page again. If that doesn't help, click the shield in the toolbar, then *Turn Off for This App*, as blocking ads can break a page. If you see no shield, look for *Block ads and trackers* in the app's settings in islnd, where you can also turn it back on.",
       },
       {
         id: "no-notifications",
         question: "Why don't I get notifications?",
         answer:
-          "If *Notifications* can't be turned on, use the app for a bit first, as islnd has to see the website use them. If macOS is blocking them, click *Open System Settings…* below the switch and allow them there. They also stop when you quit the app.",
+          "If *Notifications* or *Unread count* can't be turned on, use the app for a bit first, as islnd has to see the website use them. Check that notifications are also on in the website's own settings. If macOS is blocking them, click *Open System Settings…* below the switch and allow them there.",
       },
     ],
   },
