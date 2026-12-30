@@ -1,0 +1,68 @@
+# islnd website
+
+The one-page site at https://islnd.space.fast/, built with Astro as static files.
+
+```sh
+pnpm install
+pnpm --filter @islnd/site dev       # http://127.0.0.1:4321
+pnpm --filter @islnd/site build     # type check, then build into site/dist
+pnpm --filter @islnd/site preview
+pnpm --filter @islnd/site test
+pnpm --filter @islnd/site lint
+pnpm --filter @islnd/site check:narrow  # builds, then measures the hero at every width from 320 to 400 px
+```
+
+`check:narrow` needs Playwright's Chromium and WebKit on the machine.
+
+## Where things are
+
+| Path | What it holds |
+| --- | --- |
+| `src/site.ts` | Title, description, address, the GitHub links and the indexing switch. |
+| `src/pages/` | The front page, the 404 page and `robots.txt`. |
+| `src/components/` | One Astro component per part of the page, with the styles beside them. |
+| `src/lib/coast.ts` | Shapes and sizes of the islands and both shores. The still drawing and the shader both use them. |
+| `src/lib/islands.ts` | Where each island sits. Desktop: left %, top %, size in px. Phone: left %, top px, size in px. |
+| `src/lib/app.ts` | The rules behind the icon maker. Addresses and letters are read by `packages/ui`, as in the app. |
+| `src/lib/shader.ts` | Fills the shapes and sizes into the shader. |
+| `src/scripts/sea.ts` | Runs the water, the ball and the island a visitor makes. |
+| `src/scripts/water.glsl` | The water. |
+| `src/scripts/maker.ts` | Keeps the icon, window and Dock in step with the fields. |
+
+Icons are drawn by the app's own icon maker, from `packages/ui`.
+
+## How the water works
+
+The hero and the footer each have a canvas with a small WebGL 2 shader. For every pixel it works out how far the nearest coast is, then picks a flat color for that distance: sand, inner shallows, outer shallows, shelf, deep water. The footer's i also has land.
+
+The coasts come from the same formulas in `water.glsl` and `coast.ts`, so the still drawing and the moving water match. If you change a shape or the waterline in one, change it in the other. The waterline is counted in pixels from the left edge. The wave that moves the shore is also written twice: in `water.glsl` for the water and as `waveAt` in `sea.ts` for the ball. The points of the footer's i and the number of islands are filled into the shader from `coast.ts` and `islands.ts`.
+
+- Only the sea in view moves. It stops in a background tab.
+- The hero runs at 20 frames a second and the footer at 15, to save power.
+- With Reduce motion on, nothing moves. The setting applies at once.
+- Without JavaScript or WebGL 2, the still drawing stays.
+- With Reduce transparency on, the buttons use solid colors. Safari doesn't report this setting.
+
+## Content security policy
+
+`public/_headers` sends this header with every response on Spacefast. Another host needs it set there:
+
+```
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+```
+
+The build writes no inline scripts, style elements or style attributes, so keep `inlineStylesheets` and `assetsInlineLimit` as they are in `astro.config.ts`. `data:` is needed for the icons, which are SVG images.
+
+The site makes no requests to other servers, sets no cookies and has no analytics.
+
+## Search engines
+
+Indexing is blocked for now. To allow it, set `indexable` to `true` in `src/site.ts`.
+
+## Pictures
+
+`public/og.png` (1200 by 630) is a screenshot of the top of the front page in a 1200 by 630 window, with Reduce motion on. `public/apple-touch-icon.png` (180 by 180) is `public/islnd-icon.svg` on the deep water color, `#125f73`. Make them again after changing the hero or the icon.
+
+## Licenses
+
+The licenses for the fonts and symbols are in `public/licenses`.

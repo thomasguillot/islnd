@@ -1,0 +1,8 @@
+---
+type Props = { bands: { band: string; path: string }[]; beach: string };
+
+const { bands, beach } = Astro.props;
+---
+
+<svg class="shore" viewBox="0 0 3200 320" aria-hidden="true">{bands.map(({ band, path }) => <path class={band} d={path} />)}</svg>
+<svg class="beach" viewBox="0 0 3200 320" aria-hidden="true"><path d={beach} /></svg>

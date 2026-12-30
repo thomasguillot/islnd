@@ -1,0 +1,24 @@
+---
+import { home, work } from "../lib/mail";
+import AppWindow from "./AppWindow.astro";
+import Banner from "./Banner.astro";
+import Messages from "./Messages.astro";
+---
+
+<section class="content accounts">
+  <div class="windows">
+    <AppWindow look="postcard" label="Postcard, signed in as ana@work.example">
+      <div slot="tabs" class="tabs"><b><span>Inbox</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9" /></svg></b><span><span>Sent</span></span></div>
+      <Banner account="ana@work.example" />
+      <Messages rows={work} />
+    </AppWindow>
+    <AppWindow look="postcard at-home" label="Postcard Home, signed in as ana@home.example" title="Postcard Home">
+      <Banner account="ana@home.example" />
+      <Messages rows={home} />
+    </AppWindow>
+  </div>
+  <div class="columns">
+    <h2>The same site, signed in twice.</h2>
+    <p>Every app keeps its login to itself, apart from your browser and from the other apps. Clear your browser and you’re still signed in.</p>
+  </div>
+</section>

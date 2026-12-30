@@ -1,0 +1,23 @@
+---
+import Footer from "../components/Footer.astro";
+import Shore from "../components/Shore.astro";
+import Wordmark from "../components/Wordmark.astro";
+import Page from "../layouts/Page.astro";
+import { heroShore } from "../lib/coast";
+---
+
+<Page title="Page not found · islnd" isFound={false}>
+  <main>
+    <div class="water lost">
+      <canvas aria-hidden="true"></canvas>
+      <Shore {...heroShore} />
+      <Wordmark />
+      <div class="content">
+        <h1>No island here.</h1>
+        <p>There’s no page at this address.</p>
+        <div class="actions"><a class="button white" href="/">Back to the front page</a></div>
+      </div>
+    </div>
+  </main>
+  <Footer />
+</Page>

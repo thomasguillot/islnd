@@ -1,0 +1,24 @@
+---
+const details = [
+  ["Window", "Its own, for every app you make"],
+  ["Place", "In the Dock and your Applications folder"],
+  ["Icon", "1,512 symbols, a letter, a picture, or the site’s own"],
+  ["Tabs", "On or off, app by app"],
+  ["Notifications", "Off until you turn them on"],
+  ["Unread count", "Off until you turn it on"],
+  ["Ads and trackers", "Blocked, app by app"],
+  ["Account", "None"],
+  ["Subscription", "None"],
+  ["Limit on apps", "None"],
+  ["Tracking", "None"],
+  ["Size", "Small. It uses the Mac’s own web engine"],
+  ["Browser extensions", "Not supported"],
+  ["Passkeys", "May not work"],
+];
+---
+
+<section class="content columns details">
+  <h2>What you get, and what you don’t.</h2>
+  <p>I wanted my work email and documents as separate apps, without a subscription or a limit on how many. So I made this.</p>
+  <dl>{details.map(([term, value]) => <div><dt>{term}</dt><dd>{value}</dd></div>)}</dl>
+</section>
