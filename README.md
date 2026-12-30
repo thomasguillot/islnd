@@ -69,6 +69,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+`scripts/check-app.sh` tries what only a real app can show: clicks and keys, tabs,
+pop-ups, downloads, blocking, quitting, and coming back afterwards. It builds
+the runtime for tests, makes a few apps in a temporary folder, has them use
+themselves with pages they serve on this Mac, and removes everything at the end.
+Your own apps and the clipboard aren't touched, but windows open and close for a
+few minutes. Name parts to run only those, like
+`scripts/check-app.sh ending hostile`; `--help` lists them.
+
 One test, of the sandbox that draws pictures, needs a logged-in Mac.
 
 `pnpm --dir app check:focus` checks where keyboard focus goes, in WebKit, which
