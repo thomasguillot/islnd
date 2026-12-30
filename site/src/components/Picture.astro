@@ -1,0 +1,9 @@
+---
+import { sceneOf, type Scene } from "../lib/scenes";
+
+type Props = { scene: Scene; class?: string };
+
+const { scene, class: name } = Astro.props;
+---
+
+<svg class:list={["picture-side", name]} viewBox="0 0 300 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true" set:html={sceneOf(scene)} />

@@ -1,0 +1,31 @@
+---
+import type { TileColor } from "@islnd/ui/palette";
+import { findSymbol } from "@islnd/ui/symbols";
+import newApp from "../../../app/src/pictures/new-app.svg?url";
+import { demo } from "../lib/app";
+import { iconUri } from "../lib/icons";
+import AppWindow from "./AppWindow.astro";
+import Icon from "./Icon.astro";
+
+const apps: [name: string, symbol: string, color: TileColor][] = [
+  ["Postcard Home", demo.symbol, "purple"],
+  ["Documents", "file-text", "blue"],
+  ["Calendar", "calendar-dots", "orange"],
+  ["Chat", "chat-circle-text", "green"],
+  ["Music", "music-notes", "pink"],
+  ["Maps", "map-pin", "teal"],
+];
+const picture = (symbol: string, color: TileColor) => iconUri({ kind: "symbol", path: findSymbol(symbol)!.path, color });
+---
+
+<section class="content library">
+  <h2>As many as you like.</h2>
+  <p>islnd keeps all your apps in one place. It’s free, with no account, no subscription, and no tracking.</p>
+  <AppWindow title="islnd" label="islnd, with the apps you made and a place for a new one">
+    <ul>
+      <li><Icon src={picture(demo.symbol, demo.color)} data-your-icon /><span data-app-name>{demo.name}</span></li>
+        {apps.map(([name, symbol, color]) => <li><Icon src={picture(symbol, color)} /><span>{name}</span></li>)}
+      <li class="new"><Icon src={newApp} /><svg viewBox="0 0 42 42"><path d="M21 3v36M3 21h36" /></svg><span>New app</span></li>
+    </ul>
+  </AppWindow>
+</section>

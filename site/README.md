@@ -26,6 +26,8 @@ The checks need Playwright's Chromium and WebKit on the machine.
 | `src/components/` | One Astro component per part of the page, with the styles beside them. |
 | `src/lib/coast.ts` | Shapes and sizes of the islands and both shores. The still drawing and the shader both use them. |
 | `src/lib/islands.ts` | Where each island sits. Desktop: left %, top %, size in px. Phone: left %, top px, size in px. |
+| `src/lib/scenes.ts` | The pictures on the postcards in the made-up mail site, drawn as SVG. |
+| `src/lib/mail.ts` | Who sent which postcard. |
 | `src/lib/app.ts` | The rules behind the icon maker. Addresses and letters are read by `packages/ui`, as in the app. |
 | `src/lib/shader.ts` | Fills the shapes and sizes into the shader. |
 | `src/scripts/sea.ts` | Runs the water, the ball and the island a visitor makes. |

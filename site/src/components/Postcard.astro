@@ -2,24 +2,27 @@
 import { inbox } from "../lib/mail";
 import Banner from "./Banner.astro";
 import Messages from "./Messages.astro";
+import Picture from "./Picture.astro";
 ---
 
 <div class="postcard" aria-hidden="true">
   <Banner account="ana@postcard.example" />
   <div class="mailbox">
-    <Messages rows={inbox} />
-    <div class="card">
-      <div class="message">
-        <p class="subject">The boat is fixed</p>
-        <p>Hello Ana,</p>
-        <p>It floats again, and Saturday looks sunny. Come early and bring a sweater. I’ll make the soup.</p>
-        <p>Ines</p>
-      </div>
-      <div class="recipient">
-        <svg class="stamp" viewBox="0 0 60 70" aria-hidden="true"><path class="stamp-edge" d="M3 3h54v64H3z" /><path class="stamp-face" d="M8 8h44v54H8z" /><circle cx="37" cy="25" r="8" fill="#fff" /><path d="M8 45q11-8 22 0t22 0v17H8z" fill="#fff" opacity=".55" /></svg>
-        <p>Ana</p>
-        <p>12 Harbor Lane</p>
-        <p>Little Bay</p>
+    <Messages rows={inbox} hasOpen />
+    <div class="desk">
+      <Picture scene="boat" class="front" />
+      <div class="card">
+        <div class="message">
+          <p>Hello Ana,</p>
+          <p>The boat floats again, and Saturday looks sunny. Come early and bring a sweater. I’ll make the soup.</p>
+          <p>Ines</p>
+        </div>
+        <div class="recipient">
+          <svg class="postage" viewBox="0 0 118 66" aria-hidden="true"><rect class="stamp-paper" x="62" y="3" width="50" height="60" /><rect class="stamp-face" x="67" y="8" width="40" height="50" /><circle cx="94" cy="23" r="7" fill="#fff" /><path d="M67 43q10 -8 20 0t20 0v15H67Z" fill="#fff" /><g class="postmark"><circle cx="38" cy="34" r="23" /><circle cx="38" cy="34" r="15" /><path d="M62 24q8 -5 16 0t16 0M62 34q8 -5 16 0t16 0M62 44q8 -5 16 0t16 0" /></g></svg>
+          <p>Ana</p>
+          <p>12 Harbor Lane</p>
+          <p>Little Bay</p>
+        </div>
       </div>
     </div>
   </div>

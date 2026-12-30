@@ -1,13 +1,14 @@
 ---
 import type { Message } from "../lib/mail";
+import Picture from "./Picture.astro";
 
-type Props = { rows: Message[] };
+type Props = { rows: Message[]; hasOpen?: boolean };
 
-const { rows } = Astro.props;
+const { rows, hasOpen = false } = Astro.props;
 ---
 
-<ul>
-  {rows.map(([from, subject, preview, time, unread]) => (
-    <li class:list={{ unread }}><b>{from}</b><time>{time}</time><span>{subject}<em>{preview}</em></span></li>
+<ul class="wall">
+  {rows.map(([from, subject, scene, time, unread], index) => (
+    <li class:list={{ unread, open: hasOpen && index === 0 }}><Picture scene={scene} /><b>{from}</b><time>{time}</time><span>{subject}</span></li>
   ))}
 </ul>

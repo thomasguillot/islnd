@@ -4,4 +4,7 @@ type Props = { account: string };
 const { account } = Astro.props;
 ---
 
-<div class="banner"><strong>Postcard</strong><span>{account}</span></div>
+<div class="banner">
+  <svg viewBox="0 0 32 32" aria-hidden="true"><rect class="stamp-paper" x="2" y="2" width="28" height="28" /><rect class="stamp-face" x="5" y="5" width="22" height="22" rx="1" /><circle cx="19.500" cy="12.500" r="3.500" fill="#fff" /><path d="M5 21q5.500 -4.500 11 0t11 0v5q0 1 -1 1h-20q-1 0 -1 -1Z" fill="#fff" /></svg>
+  <strong>Postcard</strong><span>{account}</span>
+</div>

@@ -15,44 +15,42 @@
 .page-actions { margin-left: auto }
 .single-tab { min-width: 0; margin-right: -4px; padding: 0 12px }
 .single-tab strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.tabs { display: flex; flex: 0 1 auto; min-width: 0; height: 32px; padding: 2px; border-radius: 16px; white-space: nowrap; background: #e3e1dd; box-shadow: inset 0 1px 2px #0000001a, inset 0 0 0 .5px #00000014, 0 .5px 0 #fff }
-.tabs > * { flex: 0 1 auto; display: flex; align-items: center; width: 190px; min-width: 0; height: 28px; padding: 0 4px 0 14px; border-radius: 14px; color: #45433e }
-.tabs > b { gap: 4px; font-weight: 600; color: var(--ink); background: linear-gradient(#ffffffeb, #ffffffb3 40%, #ffffffd9); box-shadow: inset 0 .5px 0 #fff, inset 0 -.5px 0 #fff, .5px 0 0 #827e77, -.5px 0 0 #827e77, 0 0 0 .5px #00000033, 0 1px 4px #0000002e }
-.tabs span span, .tabs b span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis }
-.tabs svg { flex: none; width: 20px; height: 20px; padding: 4px; fill: currentColor }
 
-.postcard { --accent: #c33a2c }
-.postcard.at-home { --accent: #7a48c8 }
-.banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 52px; padding: 0 24px; color: #fff; background: var(--accent) }
-.banner strong { font: italic 600 21px/28px Georgia, ui-serif, serif; letter-spacing: -.01em }
-.banner span { overflow: hidden; text-overflow: ellipsis }
-.postcard ul { padding: 6px 0 }
-.postcard li { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 9px 24px 9px 34px }
-.postcard li + li::before { content: ""; position: absolute; left: 34px; right: 24px; top: 0; height: 1px; background: #e6e1da }
-.postcard li b { font-weight: 500 }
-.postcard .unread b { font-weight: 600 }
-.postcard .unread::after { content: ""; position: absolute; left: 17px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent) }
-.postcard time { color: var(--window-muted) }
-.postcard li span { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.postcard em { margin-left: 8px; font-style: normal; color: var(--window-muted) }
+.postcard { --accent: #c33a2c; --desk: #e9f1f0 }
+.at-home { --accent: #7a48c8; --desk: #f3ecfa }
+.postcard .stamp-face { fill: var(--accent) }
+.postcard .stamp-paper { fill: #fffdf8; stroke: #b9ad97; stroke-width: 2.6; stroke-dasharray: .1 4; stroke-linecap: round }
+.banner { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px; background: var(--desk) }
+.banner svg { flex: none; width: 30px; height: 30px; rotate: -5deg }
+.banner strong { font-size: 19px; line-height: 28px; font-weight: 600; letter-spacing: -.025em }
+.banner span { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: var(--window-muted) }
+.picture-side { display: block; border: 5px solid #fffdf8; border-radius: 4px; background: #fffdf8; box-shadow: 0 0 0 .5px #5b431f33, 0 6px 14px -8px #3a2c1a80 }
+.wall { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 24px; padding: 10px 24px 28px; background: var(--desk) }
+.wall li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px }
+.wall svg { grid-column: 1 / -1; width: 100%; height: auto; aspect-ratio: 3 / 2; margin-bottom: 10px }
+.wall li:nth-child(4n + 1) svg { rotate: -.8deg }
+.wall li:nth-child(4n) svg { rotate: .9deg }
+.wall b { font-weight: 600 }
+.wall .unread b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px }
+.wall time { color: var(--window-muted) }
+.wall span { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--window-muted) }
 
 #preview-page { height: calc(100% - 44px) }
-#preview-page .postcard { display: flex; flex-direction: column; height: 100% }
+#preview-page .postcard { display: flex; flex-direction: column; height: 100%; background: var(--desk) }
 #preview-page .banner { flex: none }
-.mailbox { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(230px, 34%) 1fr }
-.mailbox ul { overflow: hidden; border-right: 1px solid #e6e1da }
-.mailbox em { display: none }
-.mailbox .unread { background: #fbeeeb }
-.mailbox .unread + li::before { display: none }
-.card { align-self: center; justify-self: center; display: grid; grid-template-columns: 1.35fr 1fr; width: calc(100% - 56px); max-width: 540px; min-height: min(270px, 100% - 32px); padding: 22px 0; border-radius: 4px; font: 16px/23px Georgia, ui-serif, serif; color: #2b2723; background: #fffdf8; box-shadow: 0 0 0 1px #e3dccd, 0 10px 24px -14px #5b431f66; transform: rotate(-1.2deg) }
-.message { padding: 0 22px; border-right: 1px solid #ddd3c0 }
-.message .subject { margin-bottom: 10px; font-size: 18px; line-height: 24px; font-weight: 600; color: #ad2c1f; text-wrap: wrap }
-.message p:not(.subject) + p { margin-top: 8px }
-.recipient { display: flex; flex-direction: column; padding: 0 22px }
-.recipient p { padding: 7px 0 3px; border-bottom: 1px solid #d3c8b3; font-size: 15px; line-height: 20px; white-space: nowrap }
-.stamp { width: 52px; align-self: flex-end; margin-bottom: auto }
-.stamp-edge { fill: #fffdf8; stroke: #c9bda6; stroke-width: 4; stroke-dasharray: .1 5.5; stroke-linecap: round }
-.stamp-face { fill: var(--accent) }
+.mailbox { flex: 1; min-height: 0; display: grid; grid-template-columns: 42% 1fr }
+.mailbox .wall { align-content: start; gap: 18px 16px; padding: 12px 12px 0 24px; font-size: 13px; line-height: 18px }
+.mailbox .wall svg { border-width: 4px; margin-bottom: 8px }
+.mailbox .open svg { box-shadow: 0 0 0 3px var(--accent) }
+.desk { position: relative; margin: 0 28px 28px 20px }
+.desk .front { position: absolute; left: 0; top: 0; width: 82%; aspect-ratio: 3 / 2; border-width: 8px; rotate: -2.5deg }
+.card { position: absolute; right: 0; bottom: 0; display: grid; grid-template-columns: 1.3fr 1fr; width: 88%; padding: 18px 0; border-radius: 4px; font-size: 14px; line-height: 21px; color: #2b2723; background: #fffdf8; box-shadow: 0 0 0 .5px #5b431f33, 0 16px 30px -14px #3a2c1a99; rotate: 1.4deg }
+.message { padding: 4px 18px 0 22px; border-right: 1px solid #ddd3c0 }
+.message p + p { margin-top: 8px }
+.recipient { padding: 0 20px 0 18px }
+.recipient p { padding: 5px 0 3px; border-bottom: 1px solid #d3c8b3; font-size: 13px; line-height: 18px; white-space: nowrap }
+.postage { display: block; width: 118px; max-width: 100%; margin: 0 0 6px auto }
+.postmark { fill: none; stroke: #45433ea6; stroke-width: 1.6; stroke-linecap: round }
 
 .skeleton { height: 100%; padding: 0 clamp(20px, 4vw, 48px); overflow: hidden }
 .skeleton i { display: block; height: 10px; border-radius: 5px; background: #e4e6e8 }
@@ -70,18 +68,21 @@
 .skeleton-cards i { height: 110px; border-radius: 12px; background: #eff1f2 }
 
 @media (max-width: 1100px) {
-  .windows .navigation, .windows .tabs svg { display: none }
+  .windows .navigation { display: none }
 }
 @media (max-width: 700px) {
   .navigation svg:nth-child(2), .navigation svg:nth-child(3), .has-shield svg:last-child { display: none }
   .mailbox { grid-template-columns: 1fr }
-  .mailbox ul { display: none }
-  .card { width: calc(100% - 32px) }
-  .message, .recipient { padding: 0 14px }
-  .recipient p { font-size: 14px; white-space: normal }
+  .mailbox .wall { display: none }
+  .desk { margin: 4px 18px 22px }
+  .desk .front { width: 88% }
+  .card { width: 96%; padding: 14px 0 }
+  .message { padding: 0 12px 0 14px }
+  .recipient { padding: 0 14px 0 12px }
+  .wall { gap: 18px 14px; padding: 8px 16px 22px }
+  .banner { padding: 0 16px }
   .skeleton-bar i:not(.logo) { width: 28px }
 }
 @media (prefers-reduced-transparency: reduce) {
   .pill { background: linear-gradient(#fdfdfd, #f8f8f8 40%, #fcfcfc) }
-  .tabs > b { background: linear-gradient(#fff, #f9f9f9 40%, #fdfdfd) }
 }
