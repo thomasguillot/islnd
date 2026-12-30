@@ -15,6 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use islnd_site::bitmap;
+
 use crate::{
     error::{ErrorCode, Failure},
     locked,
@@ -43,6 +45,7 @@ pub fn draw_picture(islnd: &Path, picture: &[u8], stop: &AtomicBool) -> Result<V
     }
     let source = source::read(picture).ok_or_else(|| refused("nothing that can be drawn"))?;
     let sides = (source.width, source.height);
+    let can_be_turned = bitmap(&source.bytes).is_some();
     let _turn = locked(&TURN);
     let mut until = Instant::now() + TOTAL_LIMIT;
     let stopped = || stop.load(Ordering::SeqCst);
@@ -83,7 +86,13 @@ pub fn draw_picture(islnd: &Path, picture: &[u8], stop: &AtomicBool) -> Result<V
     let _ = child.wait();
     match png {
         Some(png) if png.len() as u64 > PNG_LIMIT => Err(ErrorCode::PictureTooLarge.into()),
-        Some(png) if source::png_sides(&png) == Some(sides) => Ok(png),
+        Some(png)
+            if source::png_sides(&png).is_some_and(|(width, height)| {
+                (width, height) == sides || can_be_turned && (height, width) == sides
+            }) =>
+        {
+            Ok(png)
+        }
         Some(_) => Err(refused("nothing was drawn")),
         None if stopped() => Err(ErrorCode::LookUpCancelled.into()),
         None => Err(refused("it couldn't be drawn in time")),
