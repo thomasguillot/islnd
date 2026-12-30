@@ -59,6 +59,35 @@ impl Patience {
     }
 }
 
+/// Before a form is sent once more. A page can cause this too, so it gets no more than its share.
+pub fn send_again(site: u32, done: impl FnOnce(bool) + 'static) {
+    if closing::is_asked(site) || questions::waiting(site) {
+        return done(false);
+    }
+    let can_stop = match site::turn(site) {
+        Turn::Skip => return done(false),
+        Turn::AskOrStop => true,
+        Turn::Ask => false,
+    };
+    let question = Question {
+        title: "Send this form again?".to_owned(),
+        text: "This page is the answer to something you sent. Loading it again sends it a second \
+               time, for example an order."
+            .to_owned(),
+        buttons: ["Don't Send", "Send Again"],
+        careful: true,
+        can_stop,
+        topic: Topic::Sending,
+        ..Question::default()
+    };
+    questions::ask(site, question, move |answer| {
+        if answer.stop {
+            site::stop_asking(site);
+        }
+        done(answer.button == Some(1));
+    });
+}
+
 /// The frame that asked, not the page around it: an ad must not borrow the site's name.
 pub fn asker(frame: Option<&WKFrameInfo>) -> String {
     links::frame_host(frame).unwrap_or_else(|| {

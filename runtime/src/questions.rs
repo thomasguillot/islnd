@@ -28,6 +28,8 @@ pub enum Topic {
     #[default]
     Other,
     Leaving,
+    /// A form would be sent once more.
+    Sending,
     /// Asked by us, as the page doesn't answer.
     Hanging,
 }

@@ -398,9 +398,10 @@ fn turn_off() {
     };
     session::keep(|state| state.blocking_refused = Some(asked));
     apply(Vec::new());
-    let has_form =
-        site::active_id().and_then(|site| site::read_site(site, |site| site.attached.has_form()));
-    if let Some(page) = site::active().filter(|_| has_form == Some(false)) {
+    // A form on its way would be lost.
+    let is_sending =
+        site::active_id().and_then(|site| site::read_site(site, |site| site.attached.is_sending()));
+    if let Some(page) = site::active().filter(|_| is_sending == Some(false)) {
         actions::on_page(Action::Reload, &page);
     }
     // The shield is gone, and with it the place of the keyboard.
