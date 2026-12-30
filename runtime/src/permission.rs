@@ -20,7 +20,7 @@ thread_local! {
     static VERDICTS: RefCell<HashMap<String, Verdict>> = RefCell::default();
 }
 
-/// Lets a page that was refused ask again.
+/// Lets a page that was refused ask again, once it is loaded anew or its tab is gone.
 pub fn start_over(site: u32) {
     VERDICTS.with_borrow_mut(|all| {
         all.retain(
@@ -29,10 +29,10 @@ pub fn start_over(site: u32) {
     });
 }
 
-/// Lets a page have one download for each click or key press. For more it needs a yes, which is
-/// asked for once per site.
-pub fn ask(site: u32, host: Option<String>, decide: impl FnOnce(bool) + 'static) {
-    if input::take(site, Use::Download).is_some() {
+/// Lets a page and the frames of its own origin have one download for each click or key press.
+/// For more, and for frames of other sites, it needs a yes, which is asked for once per site.
+pub fn ask(site: u32, is_own: bool, host: Option<String>, decide: impl FnOnce(bool) + 'static) {
+    if is_own && input::take(site, Use::Download).is_some() {
         return decide(true);
     }
     let key = host.clone().unwrap_or_else(|| format!("#{site}"));
@@ -58,8 +58,9 @@ pub fn ask(site: u32, host: Option<String>, decide: impl FnOnce(bool) + 'static)
     }
     let question = Question {
         title: format!(
-            "Allow {} to download several files?",
-            host.as_deref().unwrap_or("an embedded page")
+            "Allow {} to download {}files?",
+            host.as_deref().unwrap_or("an embedded page"),
+            if is_own { "several " } else { "" }
         ),
         buttons: ["Don't Allow", "Allow"],
         careful: true,

@@ -24,6 +24,8 @@ const RETURN: [u16; 2] = [36, 76];
 pub enum Use {
     Window,
     Question,
+    /// For all frames of other sites together, as no one can tell whether the click was in one.
+    OtherSite,
     Download,
 }
 
@@ -37,7 +39,7 @@ enum Place {
 struct Press {
     at: Instant,
     tab: Option<Place>,
-    used: [bool; 3],
+    used: [bool; 4],
 }
 
 #[derive(Default)]
@@ -45,12 +47,12 @@ struct Presses(HashMap<u32, Press>);
 
 impl Presses {
     fn press(&mut self, site: u32, at: Instant, tab: Option<Place>) {
-        let used = [false; 3];
+        let used = [false; 4];
         self.0.insert(site, Press { at, tab, used });
     }
 
     fn lend_download(&mut self, site: u32, at: Instant) {
-        let used = [true, true, false];
+        let used = [true, true, true, false];
         self.0.insert(
             site,
             Press {

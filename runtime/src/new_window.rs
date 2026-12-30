@@ -29,7 +29,7 @@ pub fn open(
     let position = unsafe { (number(features.x()), number(features.y())) };
     let mut kind = new_window(&url, size.0.is_some() || size.1.is_some());
     if let NewWindow::External(url) = &kind {
-        links::ask(id, action, url.scheme());
+        links::ask(id, webview, action, url.scheme());
     }
     if !matches!(kind, NewWindow::Tab | NewWindow::Popup) {
         return None;
@@ -50,7 +50,10 @@ pub fn open(
     } else {
         opening::open_tab(Source::Page(&url, configuration), background)?
     };
-    input::lend_download(new);
+    let frame = unsafe { action.sourceFrame() };
+    if frame.is_some_and(|frame| links::is_own(webview, &frame)) {
+        input::lend_download(new);
+    }
     Some(view)
 }
 

@@ -312,7 +312,7 @@ fn wait(site: u32, is_main: bool, permission: String, reply: Reply) {
     drop(dropped);
 }
 
-fn origin(frame: &WKFrameInfo) -> Origin {
+pub fn origin(frame: &WKFrameInfo) -> Origin {
     let origin = unsafe { frame.securityOrigin() };
     unsafe {
         Origin {

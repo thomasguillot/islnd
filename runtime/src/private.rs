@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use objc2::{ClassType, msg_send, rc::Retained, runtime::Sel, sel};
 use objc2_foundation::NSURL;
-use objc2_web_kit::{WKFrameInfo, WKWebView};
+use objc2_web_kit::{WKFrameInfo, WKNavigationResponse, WKWebView};
 
 thread_local! {
     static ASKS_BEFORE_LEAVING: Cell<bool> = const { Cell::new(false) };
@@ -47,6 +47,14 @@ pub fn is_same_frame(one: &WKFrameInfo, other: &WKFrameInfo) -> Option<bool> {
     can.then(|| unsafe { msg_send![one, _isSameFrame: other] })
 }
 
+/// The frame that asked for this answer, which may be to show in another one or in a new window.
+/// Nothing if the app asked for it, or if this version of macOS doesn't say.
+pub fn asked_by(response: &WKNavigationResponse) -> Option<Retained<WKFrameInfo>> {
+    let selector = sel!(_navigationInitiatingFrame);
+    let can = WKNavigationResponse::class().instance_method(selector);
+    can.and_then(|_| unsafe { msg_send![response, _navigationInitiatingFrame] })
+}
+
 /// Ends the program behind a page, as a crash would.
 pub fn end_process(webview: &WKWebView) {
     if has(sel!(_webProcessIdentifier)) {
@@ -80,6 +88,12 @@ pub fn missing() -> Vec<&'static str> {
             "_isSameFrame",
             WKFrameInfo::class()
                 .instance_method(sel!(_isSameFrame:))
+                .is_some(),
+        ),
+        (
+            "_navigationInitiatingFrame",
+            WKNavigationResponse::class()
+                .instance_method(sel!(_navigationInitiatingFrame))
                 .is_some(),
         ),
         ("the question before leaving", ASKS_BEFORE_LEAVING.get()),

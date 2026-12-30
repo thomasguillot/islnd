@@ -319,8 +319,8 @@ impl SiteDelegate {
             return answer.give(WKNavigationActionPolicy::Cancel);
         };
         if unsafe { action.shouldPerformDownload() } {
-            let host = links::frame_host(unsafe { action.sourceFrame() }.as_deref());
-            return self.allow_download(&url, host, move |yes| {
+            let frame = unsafe { action.sourceFrame() };
+            return self.allow_download(webview, frame.as_deref(), false, &url, move |yes| {
                 answer.give(if yes {
                     WKNavigationActionPolicy::Download
                 } else {
@@ -328,7 +328,7 @@ impl SiteDelegate {
                 });
             });
         }
-        let allowed = self.allows(action, &url)
+        let allowed = self.allows(webview, action, &url)
             && !new_window::open_as_tab(self.ivars().id, webview, action, &url);
         if allowed {
             self.expect(webview, action, &request);
@@ -356,12 +356,9 @@ impl SiteDelegate {
         let Some(url) = reply.URL().and_then(|url| links::parse(&url)) else {
             return answer.give(WKNavigationResponsePolicy::Cancel);
         };
-        // A frame's file is named after where it comes from, not after the page around it.
-        let page = links::page(webview)
-            .filter(|_| unsafe { response.isForMainFrame() })
-            .filter(Url::has_host);
-        let host = page.as_ref().unwrap_or(&url).host_str().map(readable_host);
-        self.allow_download(&url, host, move |yes| {
+        let frame = private::asked_by(response);
+        let is_main = unsafe { response.isForMainFrame() };
+        self.allow_download(webview, frame.as_deref(), is_main, &url, move |yes| {
             answer.give(if yes {
                 WKNavigationResponsePolicy::Download
             } else {
@@ -496,11 +493,11 @@ impl SiteDelegate {
             .or_else(|| arriving?.URL())
     }
 
-    fn allows(&self, action: &WKNavigationAction, url: &Url) -> bool {
+    fn allows(&self, webview: &WKWebView, action: &WKNavigationAction, url: &Url) -> bool {
         match classify(url) {
             LinkAction::Web | LinkAction::Blank => true,
             LinkAction::External(url) => {
-                links::ask(self.ivars().id, action, url.scheme());
+                links::ask(self.ivars().id, webview, action, url.scheme());
                 false
             }
             LinkAction::Refuse => {
@@ -511,12 +508,38 @@ impl SiteDelegate {
         }
     }
 
-    fn allow_download(&self, url: &Url, host: Option<String>, decide: impl FnOnce(bool) + 'static) {
-        if can_download(url) {
-            permission::ask(self.ivars().id, host, decide);
-        } else {
-            decide(false);
+    /// The frame is the one that asked for the file, wherever the file comes from. When that isn't
+    /// known, it matters whether the file came in place of the page.
+    fn allow_download(
+        &self,
+        webview: &WKWebView,
+        frame: Option<&WKFrameInfo>,
+        is_main: bool,
+        url: &Url,
+        decide: impl FnOnce(bool) + 'static,
+    ) {
+        if !can_download(url) {
+            return decide(false);
         }
+        // What a new window shows first, the page that opened it asked for.
+        let opener = frame.and_then(|frame| unsafe { frame.webView() });
+        let opener = opener.filter(|_| self.ivars().empty.get());
+        let page = opener.as_deref().unwrap_or(webview);
+        let (is_own, host) = match frame {
+            Some(by) => (links::is_own(page, by), links::frame_host(frame)),
+            None => {
+                let is_same =
+                    links::page(webview).is_some_and(|page| page.origin() == url.origin());
+                (is_main || is_same, url.host_str().map(readable_host))
+            }
+        };
+        let id = self.ivars().id;
+        permission::ask(id, is_own, host, move |yes| {
+            decide(yes);
+            if !yes {
+                later(0.0, move || closing::close_if_empty(id));
+            }
+        });
     }
 
     fn follow(&self, download: &WKDownload) {
