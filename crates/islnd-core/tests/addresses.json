@@ -56,7 +56,9 @@
     ["example.com", "example.com"],
     ["xn--mnchen-3ya.de", "münchen.de"],
     ["xn--e1afmkfd.xn--p1ai", "пример.рф"],
-    ["xn--r8jz45g.xn--zckzah", "例え.テスト"]
+    ["xn--r8jz45g.xn--zckzah", "例え.テスト"],
+    ["xn--r0a.xn--p1ai", "xn--r0a.xn--p1ai"],
+    ["xn--abc-.com", "xn--abc-.com"]
   ],
   "punycode": [
     "аррӏе.com",
