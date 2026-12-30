@@ -160,6 +160,12 @@ const pickIcon = async ({ page, button, settings }) => {
   await page.waitForTimeout(settle);
 };
 await check("icon sheet opened", "scene=4", "Site", pickIcon);
+await check("icon sheet opened again", "scene=4", "Site", async (tools) => {
+  await pickIcon(tools);
+  await tools.press("Escape");
+  await tools.page.waitForTimeout(settle);
+  await tools.button("Change icon").click();
+});
 await check("icon sheet left with Escape", "scene=4", "Change icon", async (tools) => {
   await pickIcon(tools);
   await tools.press("Escape");
@@ -367,34 +373,34 @@ for (const kind of ["Symbol", "Letter"]) {
   }
 }
 for (const [size, scene] of [["", "scene=4"], [" with large text", "scene=4&text=130"]]) {
-await check(`symbols, picker and footer in a small window${size}`, scene, "all usable", async (tools) => {
-  const { page } = tools;
-  await toCustom(tools, "Symbol");
-  await page.evaluate(async () => {
-    const sheet = [...document.querySelectorAll("[role=dialog]")].at(-1);
-    const body = sheet.querySelector(".picker-body");
-    const footer = sheet.querySelector(".actions").getBoundingClientRect();
-    const faults = [];
-    if (footer.bottom > innerHeight) faults.push("footer cut off");
-    const choices = sheet.querySelector(".picker-choices").getBoundingClientRect();
-    for (const part of [".glass-choice", ".colors", ".custom-color"]) {
-      const element = sheet.querySelector(part);
-      const past = Math.max(element.getBoundingClientRect().right, element.lastElementChild.getBoundingClientRect().right) - choices.right;
-      if (past > 1) faults.push(`${part} ${Math.round(past)} past the side`);
-    }
-    const { height } = sheet.querySelector(".symbols").getBoundingClientRect();
-    if (height < 80) faults.push(`symbols ${Math.round(height)} high`);
-    for (const part of [".symbols", ".colors", ".color-area", ".hue", ".glass-field:has([aria-label='Hex color'])"]) {
-      const element = sheet.querySelector(part);
-      element.scrollIntoView({ block: "nearest" });
-      const { top, bottom } = element.getBoundingClientRect();
-      const view = body.getBoundingClientRect();
-      if (top < view.top - 1 || bottom > view.bottom + 1 || bottom > footer.top) faults.push(`${part} out of reach`);
-    }
-    if (sheet.querySelector(".actions").getBoundingClientRect().top !== footer.top) faults.push("footer moved");
-    window.usable = faults.join(", ") || "all usable";
-  });
-}, { viewport: sizes[1], read: () => window.usable });
+  await check(`symbols, picker and footer in a small window${size}`, scene, "all usable", async (tools) => {
+    const { page } = tools;
+    await toCustom(tools, "Symbol");
+    await page.evaluate(async () => {
+      const sheet = [...document.querySelectorAll("[role=dialog]")].at(-1);
+      const body = sheet.querySelector(".picker-body");
+      const footer = sheet.querySelector(".actions").getBoundingClientRect();
+      const faults = [];
+      if (footer.bottom > innerHeight) faults.push("footer cut off");
+      const choices = sheet.querySelector(".picker-choices").getBoundingClientRect();
+      for (const part of [".glass-choice", ".colors", ".custom-color"]) {
+        const element = sheet.querySelector(part);
+        const past = Math.max(element.getBoundingClientRect().right, element.lastElementChild.getBoundingClientRect().right) - choices.right;
+        if (past > 1) faults.push(`${part} ${Math.round(past)} past the side`);
+      }
+      const { height } = sheet.querySelector(".symbols").getBoundingClientRect();
+      if (height < 80) faults.push(`symbols ${Math.round(height)} high`);
+      for (const part of [".symbols", ".colors", ".color-area", ".hue", ".glass-field:has([aria-label='Hex color'])"]) {
+        const element = sheet.querySelector(part);
+        element.scrollIntoView({ block: "nearest" });
+        const { top, bottom } = element.getBoundingClientRect();
+        const view = body.getBoundingClientRect();
+        if (top < view.top - 1 || bottom > view.bottom + 1 || bottom > footer.top) faults.push(`${part} out of reach`);
+      }
+      if (sheet.querySelector(".actions").getBoundingClientRect().top !== footer.top) faults.push("footer moved");
+      window.usable = faults.join(", ") || "all usable";
+    });
+  }, { viewport: sizes[1], read: () => window.usable });
 }
 await check("custom color brought into sight when chosen", "scene=4", "in sight", async (tools) => {
   await toCustom(tools, "Symbol");
@@ -422,6 +428,14 @@ for (const [what, finish] of [
     await page.getByRole("textbox", { name: "Hex color" }).waitFor();
   }, { read: reopened });
 }
+await check("Save with no color in the hex field", "scene=4", "Hex color", async (tools) => {
+  const { page } = tools;
+  await toCustom(tools, "Letter");
+  await page.getByRole("textbox", { name: "Hex color" }).fill("#00ff00");
+  await page.getByRole("textbox", { name: "Hex color" }).fill("#3366c");
+  await page.getByRole("dialog", { name: "Change icon" }).getByRole("button", { name: "Save" }).click();
+  await page.getByRole("alert").waitFor();
+});
 
 await browser.close();
 await server.close();

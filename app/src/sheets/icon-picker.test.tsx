@@ -301,7 +301,7 @@ describe("a custom color", () => {
     await user.clear(hex());
     await user.type(hex(), "zz");
     expect(hex().getAttribute("aria-invalid")).toBe("true");
-    expect((await make(user)).iconDesign).toMatchObject({ color: "#2f6fde" });
+    expect(drawing()).toBe(before);
   });
 
   test("takes three digits when the field is left", async () => {
@@ -372,15 +372,21 @@ describe("a custom color", () => {
     expect(hex().getAttribute("aria-invalid")).toBe("true");
   });
 
-  test("Save with no color in the field takes the last good one", async () => {
+  test("Save with no color in the field says so and saves nothing", async () => {
     const { user } = await start();
     await open(user);
     await user.clear(hex());
     await user.type(hex(), "#12");
     await save(user);
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(2);
+    expect(hex().getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(hex());
+    await user.clear(hex());
+    await user.type(hex(), "#123456");
+    await save(user);
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     await reopen(user);
-    expect(hex().value).toBe("#2f6fde");
+    expect(hex().value).toBe("#123456");
   });
 
   test("moves with the arrow keys, in the area and along the hue", async () => {

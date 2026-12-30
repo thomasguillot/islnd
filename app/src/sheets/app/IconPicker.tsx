@@ -99,6 +99,13 @@ export function IconPicker({ draft, onPick, onCancel, onSave }: Props) {
     if (event.key === "Enter" && (event.target as HTMLInputElement).type === "search") event.preventDefault();
   }
 
+  function save() {
+    if (isTaking) return;
+    const wrong = page.current!.querySelector<HTMLElement>("[aria-invalid]");
+    if (wrong) wrong.focus();
+    else onSave();
+  }
+
   return (
     <form
       ref={page}
@@ -141,7 +148,7 @@ export function IconPicker({ draft, onPick, onCancel, onSave }: Props) {
       </Scroller>
       <div className="actions">
         <Button onClick={onCancel}>{t("actions.cancel")}</Button>
-        <Button type="submit" kind="main" aria-disabled={isTaking} onClick={() => !isTaking && onSave()}>
+        <Button type="submit" kind="main" aria-disabled={isTaking} onClick={save}>
           {t("sheet.save")}
         </Button>
       </div>
