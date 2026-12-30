@@ -327,9 +327,31 @@ impl Driver {
             );
         }
         self.tidy();
+        self.keeps_its_name(&port);
         self.window
             .set_size(LogicalSize::new(640.0, 440.0))
             .unwrap();
+    }
+
+    /// Beside the host of another site, with many tabs.
+    fn keeps_its_name(&self, port: &str) {
+        self.window
+            .set_size(LogicalSize::new(1000.0, 440.0))
+            .unwrap();
+        for _ in 0..5 {
+            self.open_tab();
+        }
+        let front = self.front();
+        js(
+            &front.site,
+            &format!("(location.href='http://accounts.of-a-site.test:{port}/tabs',1)"),
+        );
+        let shown = "[byId('host').textContent,byId('host').scrollWidth<=byId('host').clientWidth,\
+            document.querySelector('[data-active] [role=tab]').offsetWidth>=80].join(' ')";
+        self.wait("the tab in front keeps room for its name", || {
+            js(&self.toolbar, shown).trim() == "accounts.of-a-site.test true true"
+        });
+        self.tidy();
     }
 
     fn unsaved_work(&self) {
