@@ -1,3 +1,61 @@
+:root {
+  --glass: linear-gradient(#ffffffe6, #ffffffa6 40%, #ffffffcc);
+  --lens: linear-gradient(#ffffffeb, #ffffffb3 40%, #ffffffd9);
+  --hair: 0.5px;
+  --rim:
+    inset 0 var(--hair) 0 #ffffff,
+    inset 0 calc(-1 * var(--hair)) 0 #ffffff,
+    var(--hair) 0 0 #00000038,
+    calc(-1 * var(--hair)) 0 0 #00000038,
+    0 0 0 var(--hair) #0000001a,
+    0 2px 5px #00000012;
+  --lens-rim:
+    inset 0 var(--hair) 0 #ffffff,
+    inset 0 calc(-1 * var(--hair)) 0 #ffffff,
+    var(--hair) 0 0 var(--row-edge),
+    calc(-1 * var(--hair)) 0 0 var(--row-edge),
+    0 0 0 var(--hair) #00000033,
+    0 1px 4px var(--pill-shadow);
+  --groove:
+    inset 0 1px 2px #0000001a,
+    inset 0 0 0 var(--hair) #00000014,
+    0 var(--hair) 0 #ffffff;
+  --press: #1c1b1914;
+  --touched: #ffffff80;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --glass: linear-gradient(#ffffff24, #ffffff17 30%, #ffffff17 70%, #ffffff24);
+    --lens: linear-gradient(#ffffff33, #ffffff24 30%, #ffffff24 70%, #ffffff30);
+    --rim:
+      inset 0 var(--hair) 0 #ffffff47,
+      inset 0 calc(-1 * var(--hair)) 0 #ffffff47,
+      var(--hair) 0 0 #00000080,
+      calc(-1 * var(--hair)) 0 0 #00000080,
+      0 2px 5px #0000001f;
+    --lens-rim:
+      inset 0 var(--hair) 0 #ffffff61,
+      inset 0 calc(-1 * var(--hair)) 0 #ffffff47,
+      var(--hair) 0 0 var(--row-edge),
+      calc(-1 * var(--hair)) 0 0 var(--row-edge),
+      0 0 0 var(--hair) #ffffff2e,
+      0 1px 4px var(--pill-shadow);
+    --groove:
+      inset 0 1px 2px #0000004d,
+      inset 0 0 0 var(--hair) #00000040,
+      0 var(--hair) 0 #ffffff1f;
+    --press: #ffffff1f;
+    --touched: #ffffff1a;
+  }
+}
+
+@media (max-resolution: 1.5dppx) {
+  :root {
+    --hair: 1px;
+  }
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -28,43 +86,63 @@ body {
 header {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-6);
   height: 100%;
-  padding: 0 var(--space-12) 0 88px;
+  padding: 0 var(--space-8) 0 88px;
+}
+
+.group,
+#download,
+header > button {
+  border-radius: 16px;
+  background: var(--glass);
+  box-shadow: var(--rim);
+}
+
+.group {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+  padding: var(--space-2);
 }
 
 nav {
-  display: flex;
-  flex: none;
-  gap: var(--space-2);
-  margin-right: 14px;
+  margin-right: var(--space-6);
 }
 
 button {
   flex: none;
   display: grid;
   place-items: center;
-  width: 30px;
+  width: 28px;
   height: 28px;
   border: 0;
-  border-radius: var(--radius-small);
+  border-radius: 14px;
   background: none;
   color: var(--row-ink);
   font: inherit;
-  transition: background 0.15s;
+  transition: background-color 0.15s;
 }
 
 button:hover {
-  background: var(--track);
+  background-color: var(--press);
 }
 
 button[aria-disabled="true"] {
   background: none;
-  color: var(--edge);
+}
+
+button[aria-disabled="true"] svg {
+  opacity: 0.45;
+}
+
+header > button {
+  width: 32px;
+  height: 32px;
 }
 
 :focus-visible {
-  outline: 2px solid var(--row-ink);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
@@ -88,6 +166,7 @@ svg {
   flex: 0 1000 auto;
   min-width: 64px;
   max-width: 320px;
+  margin-right: calc(-1 * var(--space-4));
   padding: 0 var(--space-12);
   overflow: hidden;
   font-weight: var(--weight-strong);
@@ -100,7 +179,7 @@ svg {
   flex: 0 1 auto;
   gap: var(--space-8);
   min-width: 0;
-  padding-right: var(--space-12);
+  padding-right: var(--space-8);
   color: var(--row-sub);
 }
 
@@ -119,6 +198,7 @@ svg {
 
 #grow {
   flex: 1 0 0;
+  margin-left: calc(-1 * var(--space-6));
 }
 
 #download {
@@ -127,14 +207,22 @@ svg {
   align-items: center;
   gap: var(--space-6);
   min-width: 92px;
-  padding: 0 var(--space-8);
+  height: 32px;
+  padding: 0 var(--space-12);
   color: var(--row-sub);
+}
+
+#download:has(#show-download:not([hidden])) {
+  padding-right: var(--space-4);
 }
 
 #download-name {
   display: flex;
   min-width: 0;
+  margin-right: -2px;
+  padding-right: var(--space-8);
   overflow: hidden;
+  mask-image: linear-gradient(to left, transparent, #000 8px);
 }
 
 #download-name > * {
@@ -164,7 +252,9 @@ svg {
 #show-download {
   width: auto;
   height: 24px;
-  padding: 0 var(--space-8);
+  padding: 0 10px;
+  border-radius: 12px;
+  background-color: var(--press);
   font-weight: var(--weight-medium);
 }
 
@@ -180,7 +270,12 @@ svg {
 
 @media (max-width: 759px) {
   header:has(#site:not([hidden])) #download {
-    min-width: 66px;
+    min-width: 62px;
+    padding: 0 var(--space-4);
+  }
+
+  header:has(#site:not([hidden])) #show-download {
+    flex: 1;
   }
 
   header:has(#site:not([hidden])) #download > :is(svg, #download-name) {
@@ -189,11 +284,47 @@ svg {
 }
 
 @media (max-height: 40px) {
-  nav,
+  .group,
   #title,
   #tabs,
   header > button {
     display: none;
+  }
+
+  #download {
+    height: 24px;
+  }
+
+  #show-download {
+    height: 20px;
+  }
+}
+
+.plain {
+  --glass: linear-gradient(#fdfdfd, #f8f8f8 40%, #fcfcfc);
+  --lens: linear-gradient(#ffffff, #f9f9f9 40%, #fdfdfd);
+}
+
+@media (prefers-color-scheme: dark) {
+  .plain {
+    --glass: linear-gradient(#484744, #3e3d3a 30%, #3e3d3a 70%, #484744);
+    --lens: linear-gradient(#565451, #4c4a47 30%, #4c4a47 70%, #54524f);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --rim: inset 0 0 0 1px var(--row-edge);
+    --lens-rim: inset 0 0 0 1px var(--row-ink);
+    --groove: inset 0 0 0 1px var(--row-sub);
+  }
+}
+
+@media (forced-colors: active) {
+  .group,
+  #download,
+  header > button {
+    border: 1px solid;
   }
 }
 
