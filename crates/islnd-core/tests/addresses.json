@@ -1,0 +1,21 @@
+{
+  "readable": [
+    ["example.com", "example.com"],
+    ["xn--mnchen-3ya.de", "münchen.de"],
+    ["xn--e1afmkfd.xn--p1ai", "пример.рф"],
+    ["xn--r8jz45g.xn--zckzah", "例え.テスト"]
+  ],
+  "punycode": [
+    "аррӏе.com",
+    "gооgle.com",
+    "example.рф",
+    "ɡoogle.com",
+    "gıthub.com",
+    "εxample.com",
+    "пример.example",
+    "例えб.テスト",
+    "דוגמה.com",
+    "דוגמה.קום",
+    "مثال.إختبار"
+  ]
+}
