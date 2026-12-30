@@ -64,7 +64,7 @@ export const topics: Topic[] = [
         id: "what-islnd-sees",
         question: "Does islnd see or send what I do?",
         answer:
-          "islnd has no account and no tracking, and it doesn't collect your passwords or what you do on a page. It goes online to ask a site for its name and icon, and to download the lists it blocks ads with from easylist.to, also while its window is closed. The websites you use see your visits, as in a browser, and macOS may check addresses for known fraud.",
+          "islnd has no account and no tracking, and it doesn't collect your passwords or what you do on a page. It goes online to ask a site for its name and icon, and to download the lists it blocks ads with from easylist.to, also while islnd is closed. The websites you use see your visits, as in a browser, and macOS may check addresses for known fraud.",
       },
       {
         id: "passkeys",
