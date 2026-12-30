@@ -1,4 +1,5 @@
 import { Button } from "@islnd/glass";
+import { isCustomColor } from "@islnd/ui";
 import { findSymbol } from "@islnd/ui/symbols";
 import { CaretLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent } from "react";
@@ -127,7 +128,11 @@ export default function IconPicker({ draft, onPick, onBack }: Props) {
             />
           )}
           {(choice.kind === "symbol" || choice.kind === "letter") && (
-            <ColorRow color={choice.color} onChange={(color) => change({ color })} />
+            <ColorRow
+              color={choice.color}
+              custom={choice.custom}
+              onChange={(color) => change({ color, ...(isCustomColor(color) && { custom: color }) })}
+            />
           )}
         </div>
       </div>

@@ -241,6 +241,42 @@ describe("a custom color", () => {
     expect(slider("Saturation").value).toBe("79");
   });
 
+  test("is kept while other swatches and kinds are tried", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#1a2b3c");
+    for (const other of ["White", "Blue"]) {
+      await user.click(color(other));
+      await user.click(color("Custom"));
+      expect(hex().value).toBe("#1a2b3c");
+    }
+    await user.click(color("Pink"));
+    for (const other of ["Symbol", "Picture", "Letter"]) await user.click(kind(other));
+    await user.click(color("Custom"));
+    expect(hex().value).toBe("#1a2b3c");
+  });
+
+  test("that the app has is found again after another swatch, and is no change", async () => {
+    backend.appDetails.mockImplementation(async () => ({
+      app: library.apps[0]!,
+      dataSize: 0,
+      preset: null,
+      iconDesign: { kind: "letter", letter: "G", color: "#7a1fa2", picked: false, set: "default" },
+    }));
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Options for Gmail" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Settings…" }));
+    await waitFor(() => expect(backend.appDetails).toHaveBeenCalled());
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await sheet().findByRole("button", { name: "Back" });
+    await user.click(color("White"));
+    expect(from()).toBe("letter");
+    await user.click(color("Custom"));
+    expect(hex().value).toBe("#7a1fa2");
+    expect(from()).toBe("kept");
+  });
+
   test("is shown as chosen when the settings are opened again", async () => {
     backend.appDetails.mockImplementation(async () => ({
       app: library.apps[0]!,

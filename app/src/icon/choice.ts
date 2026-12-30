@@ -1,9 +1,11 @@
 import {
+  isCustomColor,
   isFinished,
   letterOf,
   presetIcon,
   tileColors,
   type Color,
+  type HexColor,
   type IconSpec,
   type PreparedPicture,
   type Preset,
@@ -23,6 +25,8 @@ export type IconChoice = {
   /** Null takes the first letter of the name. */
   letter: string | null;
   color: Color;
+  /** The last color of the person's own, to go back to after trying one of the ten. */
+  custom: HexColor | null;
   picture: PreparedPicture | null;
   /** Null takes what suits the site's icon. */
   siteFit: PreparedPicture["fit"] | null;
@@ -65,12 +69,17 @@ export function firstChoice({ kept, preset, host }: IconSources): IconChoice {
     symbol: { name: "globe", path: "" },
     letter: null,
     color: colorFor(host),
+    custom: null,
     picture: null,
     siteFit: null,
   };
   const design = kept?.design;
-  if (design?.kind === "symbol") return { ...choice, kind: "symbol", symbol: { name: design.name, path: "" }, color: design.color };
-  if (design?.kind === "letter") return { ...choice, kind: "letter", letter: design.picked ? design.letter : null, color: design.color };
+  if (design?.kind === "symbol" || design?.kind === "letter") {
+    const { color } = design;
+    const own = { ...choice, kind: design.kind, color, custom: isCustomColor(color) ? color : null };
+    if (design.kind === "symbol") return { ...own, symbol: { name: design.name, path: "" } };
+    return { ...own, letter: design.picked ? design.letter : null };
+  }
   if (kept) return { ...choice, kind: kept.kind };
   if (!preset) return choice;
   const symbol = { name: preset.symbol, path: presetIcon(preset).path };

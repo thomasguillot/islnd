@@ -1,11 +1,11 @@
-import { isCustomColor, sampleOf, tileColors, type Color } from "@islnd/ui";
+import { isCustomColor, sampleOf, tileColors, type Color, type HexColor } from "@islnd/ui";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { CustomColor } from "./CustomColor";
 
-type Props = { color: Color; onChange: (color: Color) => void };
+type Props = { color: Color; custom: HexColor | null; onChange: (color: Color) => void };
 
-export function ColorRow({ color, onChange }: Props) {
+export function ColorRow({ color, custom, onChange }: Props) {
   const { t } = useTranslation();
   const group = useId();
   const isCustom = isCustomColor(color);
@@ -39,7 +39,7 @@ export function ColorRow({ color, onChange }: Props) {
             aria-label={t("colors.custom")}
             title={t("colors.custom")}
             checked={isCustom}
-            onChange={() => onChange(sampleOf(color) as Color)}
+            onChange={() => onChange(custom ?? (sampleOf(color) as HexColor))}
           />
         </div>
       </div>
