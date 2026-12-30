@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { apca, fade, toRgb, wcag } from "./contrast.fixture";
+import { apca, fade, toRgb, wcag } from "./contrast";
 
 const css = readFileSync(new URL("../tokens.css", import.meta.url), "utf8");
 const [light = "", dark = ""] = css.split("@media (prefers-color-scheme: dark)");

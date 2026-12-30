@@ -1,5 +1,5 @@
 import { PNG } from "pngjs";
-import { apca, toRgb } from "../../packages/ui/src/contrast.fixture.ts";
+import { apca, toRgb } from "../../packages/ui/src/contrast.ts";
 
 export const pixels = async (page) => PNG.sync.read(await page.screenshot());
 

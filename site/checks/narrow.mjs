@@ -1,5 +1,5 @@
 import { chromium, webkit } from "playwright-core";
-import { toRgb } from "../../packages/ui/src/contrast.fixture.ts";
+import { toRgb } from "../../packages/ui/src/contrast.ts";
 import { lowestContrast, pixels, setMedia, within } from "./pixels.mjs";
 import { serve } from "./serve.mjs";
 

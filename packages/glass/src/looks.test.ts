@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { apca, fade, toRgb } from "../../ui/src/contrast.fixture";
+import { apca, fade, toRgb } from "../../ui/src/contrast";
 import { palettes } from "../../ui/src/icon/palette";
 import { CARD, FROSTED } from "./kit.js";
 import { looks } from "./looks";
