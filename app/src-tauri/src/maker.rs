@@ -477,6 +477,11 @@ impl Maker {
         }
     }
 
+    /// The app that asked for its settings to be shown, if one just did.
+    pub fn take_wanted_settings(&self) -> Option<String> {
+        islnd_core::take_wanted_settings(&self.setup.paths).map(|id| id.as_str().to_owned())
+    }
+
     pub fn details(&self, id: &str) -> Result<Details, Failure> {
         let id = AppId::parse(id)?;
         let record = self.load(&id)?;

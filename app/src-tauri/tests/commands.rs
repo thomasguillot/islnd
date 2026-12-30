@@ -1724,3 +1724,14 @@ fn the_block_lists_are_looked_at_after_an_app_is_made_or_changed() {
     );
     assert_eq!(woken.try_iter().count(), 0);
 }
+
+#[test]
+fn the_settings_an_app_asks_for_are_told_once() {
+    let f = fixture();
+    let id = f.make("Mail");
+    assert_eq!(f.ok("take_wanted_settings", json!({})), Value::Null);
+    let app = islnd_core::AppId::parse(&id).unwrap();
+    islnd_core::ask_for_settings(&app, &f.paths()).unwrap();
+    assert_eq!(f.ok("take_wanted_settings", json!({})), json!(id));
+    assert_eq!(f.ok("take_wanted_settings", json!({})), Value::Null);
+}

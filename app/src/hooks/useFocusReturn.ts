@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 
-type Goal = { element: HTMLElement; index: number } | { app: string };
+type Goal = { element: HTMLElement; index: number } | { app: string; index: number };
+
+const gridItems = () => [...document.querySelectorAll<HTMLElement>(".grid > li")];
 
 /**
  * Gives focus back once nothing covers the grid: to where it was, or to the icon that took its
@@ -20,7 +22,7 @@ export function useFocusReturn(isCovered: boolean) {
   }, [remember]);
 
   const sendTo = useCallback((app: string) => {
-    goal.current = { app };
+    goal.current = { app, index: Math.max(0, gridItems().findIndex((item) => item.dataset.app === app)) };
   }, []);
 
   useLayoutEffect(() => {
@@ -30,11 +32,9 @@ export function useFocusReturn(isCovered: boolean) {
     // WebKit ignores focus() right after a dialog that had focus was removed, until the page is laid out.
     void document.body.offsetWidth;
     if ("element" in wanted && wanted.element.isConnected) return wanted.element.focus();
-    const items = [...document.querySelectorAll<HTMLElement>(".grid > li")];
-    const item =
-      "app" in wanted
-        ? items.find((one) => one.dataset.app === wanted.app)
-        : items[Math.min(wanted.index, items.length - 1)];
+    const items = gridItems();
+    const sentTo = "app" in wanted ? items.find((one) => one.dataset.app === wanted.app) : undefined;
+    const item = sentTo ?? items[Math.min(wanted.index, items.length - 1)];
     item?.querySelector("button")?.focus();
   }, [isCovered]);
 

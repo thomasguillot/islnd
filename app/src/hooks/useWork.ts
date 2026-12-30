@@ -12,7 +12,8 @@ type Options = {
   isRunning?: boolean;
   /** Set where a press may still be meant for what was there before: the step, when it matters. */
   step?: string;
-  change: () => Promise<void>;
+  /** Told whether the app was quit for it, also when that was for an earlier try. */
+  change: (hasQuit: boolean) => Promise<void>;
 };
 
 /** Runs one change to an app at a time, and quits the app first when it is open. */
@@ -20,11 +21,15 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
   const [isBusy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const running = useRef(false);
+  // It was asked to quit for this change, and then did. Opening it by hand starts that over.
+  const [quit, setQuit] = useState<"no" | "asked" | "done">("no");
   const [wasRunning, setWasRunning] = useState(isRunning);
   // It may quit later, once a page of its own has been answered.
   if (wasRunning !== isRunning) {
     setWasRunning(isRunning);
     if (!isRunning && failure?.code === "still_open") setFailure(null);
+    if (isRunning) setQuit("no");
+    else if (quit === "asked") setQuit("done");
   }
   const isSlow = useSlow(isBusy);
   const mustQuit = isOpen || failure?.code === "app_open" || failure?.code === "still_open";
@@ -35,8 +40,12 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
     running.current = true;
     setBusy(true);
     try {
-      if (mustQuit) await quitApp(id);
-      await inTurn(id, change);
+      if (mustQuit) {
+        setQuit("asked");
+        await quitApp(id);
+        setQuit("done");
+      }
+      await inTurn(id, () => change(quit === "done" || mustQuit));
     } catch (error) {
       setFailure(error as Failure);
     } finally {
@@ -50,6 +59,7 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
     isBusy,
     isSlow,
     mustQuit,
+    hasQuit: quit === "done",
     failure: isBusy ? null : failure,
     forgetFailure: () => setFailure(null),
   };

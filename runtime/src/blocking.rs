@@ -18,6 +18,7 @@ use tauri::AppHandle;
 use crate::{
     actions::{self, Action},
     border::guarded,
+    islnd,
     later::later,
     pages, private,
     questions::{self, Question},
@@ -322,7 +323,7 @@ fn check_age() {
 }
 
 fn refresh(due: bool) {
-    if let Some(mut islnd) = launch(due, islnd()) {
+    if let Some(mut islnd) = launch(due, islnd::program()) {
         thread::spawn(move || islnd.wait());
     }
 }
@@ -343,31 +344,6 @@ fn launch(due: bool, islnd: Option<PathBuf>) -> Option<Child> {
         .spawn()
         .inspect_err(|e| log_error("can't start islnd", e))
         .ok()
-}
-
-#[cfg(debug_assertions)]
-fn islnd() -> Option<PathBuf> {
-    std::env::var_os("ISLND_PROGRAM").map(PathBuf::from)
-}
-
-#[cfg(not(debug_assertions))]
-fn islnd() -> Option<PathBuf> {
-    let home = std::env::home_dir()?;
-    installed(&["/Applications".into(), home.join("Applications")])
-}
-
-// macOS would find any app that says it is islnd, wherever it lies.
-#[cfg(any(not(debug_assertions), test))]
-fn installed(folders: &[PathBuf]) -> Option<PathBuf> {
-    use objc2_foundation::{NSBundle, ns_string};
-
-    folders.iter().find_map(|folder| {
-        let app = NSURL::from_directory_path(folder.join("islnd.app"))?;
-        let bundle = NSBundle::bundleWithURL(&app)?;
-        let id = bundle.bundleIdentifier()?;
-        let program = bundle.executablePath()?;
-        (*id == *ns_string!("com.thomasguillot.islnd")).then(|| text(&program).into())
-    })
 }
 
 /// The shield in the top row was pressed.
@@ -485,29 +461,6 @@ mod tests {
         assert!(names.contains(&"HOME") && names.contains(&"PATH"));
         let unknown = names.iter().find(|name| !KEPT.contains(name));
         assert_eq!(unknown, None);
-    }
-
-    #[test]
-    fn only_islnd_in_an_applications_folder_is_started() {
-        let dir = tempfile::tempdir().unwrap();
-        let folders = ["one", "two"].map(|name| dir.path().join(name));
-        let make = |folder: &PathBuf, name: &str, id: &str| {
-            let inside = folder.join(name).join("Contents");
-            fs::create_dir_all(inside.join("MacOS")).unwrap();
-            fs::write(inside.join("MacOS/program"), "").unwrap();
-            let list = format!(
-                "<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string>\
-                 <key>CFBundleExecutable</key><string>program</string></dict></plist>"
-            );
-            fs::write(inside.join("Info.plist"), list).unwrap();
-        };
-        assert_eq!(installed(&folders), None);
-        make(&folders[0], "Other.app", "com.thomasguillot.islnd");
-        make(&folders[0], "islnd.app", "com.example.islnd");
-        assert_eq!(installed(&folders), None);
-        make(&folders[1], "islnd.app", "com.thomasguillot.islnd");
-        let program = installed(&folders).expect("the right one");
-        assert!(program.ends_with("two/islnd.app/Contents/MacOS/program"));
     }
 
     #[test]

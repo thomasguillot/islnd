@@ -63,6 +63,7 @@ pub fn builder<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         commands::app_details,
         commands::choose_picture,
         commands::read_picture,
+        commands::take_wanted_settings,
     ])
 }
 
@@ -143,12 +144,14 @@ pub fn run() {
         .build(context());
     match result {
         // Closing the window and quitting from the menu or the Dock both end here.
-        Ok(app) => app.run(|app, event| {
-            if let RunEvent::Exit = event
-                && let Some(maker) = app.try_state::<Arc<Maker>>()
-            {
-                maker.stop_changes(EXIT_WAIT);
+        Ok(app) => app.run(|app, event| match event {
+            RunEvent::Reopen { .. } => commands::opened_again(app),
+            RunEvent::Exit => {
+                if let Some(maker) = app.try_state::<Arc<Maker>>() {
+                    maker.stop_changes(EXIT_WAIT);
+                }
             }
+            _ => {}
         }),
         Err(e) => {
             log_error("can't start", &e);

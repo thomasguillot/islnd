@@ -666,6 +666,16 @@ await check("what is wrong with the hex field after Save in a small window", "sc
   },
 });
 
+await check("settings that an app asked for", "scene=open", "Name in Settings for Work Gmail, then Work Gmail", async ({ page, press }) => {
+  await page.evaluate(() => window.askForSettings("app-0"));
+  await page.getByRole("dialog").waitFor();
+  await page.waitForTimeout(settle);
+  await page.evaluate(() => {
+    const focused = document.activeElement;
+    window.first = `${focused.labels?.[0]?.innerText} in ${focused.closest("[role=dialog]")?.ariaLabel}`;
+  });
+  await press("Escape");
+}, { read: () => `${window.first}, then ${document.activeElement === document.body ? "nothing" : document.activeElement.innerText.trim()}` });
 for (const [what, viewport] of [["scrolls", { width: 1000, height: 760 }], ["fits", { width: 1000, height: 1400 }]]) {
   await check(`button that got a longer name, in a sheet that ${what}`, "scene=open&solid", "Quit and save, whole and in sight", async ({ page, settings }) => {
     await settings("Work Gmail");

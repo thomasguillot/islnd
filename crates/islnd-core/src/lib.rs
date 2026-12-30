@@ -18,6 +18,7 @@ mod sign_in;
 mod store;
 mod tabs;
 mod unread;
+mod visit;
 
 pub use agent::{safari_user_agent, safari_version};
 pub use bundle::{
@@ -45,6 +46,7 @@ pub use sign_in::{SIGN_IN, SignIn};
 pub use store::Store;
 pub use tabs::{Closed, Tab, TabList};
 pub use unread::{Unread, badge};
+pub use visit::{ask_for_settings, take_wanted_settings};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

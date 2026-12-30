@@ -27,6 +27,8 @@ const finished = {
 let apps: App[] = [];
 const listeners = new Set<(event: { payload: Refreshed }) => void>();
 const helpers = new Set<(event: { payload: null }) => void>();
+const visitors = new Set<(event: { payload: null }) => void>();
+let wantedSettings: string | null = wanted.get("visit");
 const followers = new Set<(event: { payload: boolean }) => void>();
 
 async function pictureOf(icon: Scene["icon"]): Promise<string | null> {
@@ -72,6 +74,10 @@ export async function prepare() {
   Object.assign(window, {
     askForHelp: () => {
       for (const helper of helpers) helper({ payload: null });
+    },
+    askForSettings: (id: string) => {
+      wantedSettings = id;
+      for (const visitor of visitors) visitor({ payload: null });
     },
     changeTransparency: (isReduced: boolean) => {
       for (const follower of followers) follower({ payload: isReduced });
@@ -154,6 +160,11 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
     return null;
   },
   quit_app: () => null,
+  take_wanted_settings: () => {
+    const id = wantedSettings;
+    wantedSettings = null;
+    return id;
+  },
   open_notification_settings: ({ id }) => {
     document.documentElement.dataset.settings = id;
     return null;
@@ -182,10 +193,10 @@ export async function invoke(command: CommandName, args: Args): Promise<unknown>
   return run(args);
 }
 
-type Listeners = { "apps-refreshed": Refreshed; "transparency-reduced": boolean; "help-wanted": null };
+type Listeners = { "apps-refreshed": Refreshed; "transparency-reduced": boolean; "help-wanted": null; "settings-wanted": null };
 
 export async function listen<Name extends keyof Listeners>(name: Name, run: (event: { payload: Listeners[Name] }) => void) {
-  const all = { "apps-refreshed": listeners, "transparency-reduced": followers, "help-wanted": helpers }[name] as Set<typeof run>;
+  const all = { "apps-refreshed": listeners, "transparency-reduced": followers, "help-wanted": helpers, "settings-wanted": visitors }[name] as Set<typeof run>;
   all.add(run);
   return () => void all.delete(run);
 }

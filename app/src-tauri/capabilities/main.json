@@ -19,6 +19,7 @@
     "allow-app-details",
     "allow-choose-picture",
     "allow-read-picture",
+    "allow-take-wanted-settings",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:event:allow-listen",
