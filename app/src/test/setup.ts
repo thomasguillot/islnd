@@ -12,7 +12,7 @@ vi.mock("../bindings", async (original) => {
 vi.mock("@islnd/ui", async (original) => ({
   ...(await original<typeof import("@islnd/ui")>()),
   renderIcon: async () => [{ pixels: 32, png: new TextEncoder().encode("icon") }],
-  preparePicture: async (dataUrl: string) => ({ dataUrl, fit: "fill", tile: "white", canFill: true }),
+  preparePicture: async (dataUrl: string) => ({ dataUrl, ownTile: null, fit: "fill", tile: "white", canFill: true }),
 }));
 
 beforeEach(() => localStorage.setItem("icons-drawn-for", "default"));

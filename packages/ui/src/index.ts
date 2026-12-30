@@ -5,7 +5,7 @@ export { letterIn, letterOf } from "./icon/letters";
 export { sampleOf, tileColors, type Color, type HexColor, type TileColor } from "./icon/palette";
 export { PictureError, type PictureErrorCode } from "./icon/picture-error";
 export type { PictureLook } from "./icon/picture-tile";
-export { preparePicture, type PreparedPicture } from "./icon/prepare";
+export { pictureFor, preparePicture, type PreparedPicture } from "./icon/prepare";
 export { renderIcon, type RenderedIcon } from "./icon/render";
 export { tileSvg, type IconSpec } from "./icon/tile";
 export { isFinished, presetIcon, presetPicture, presets, type Preset } from "./presets";

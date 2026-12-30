@@ -17,7 +17,8 @@ const find = (shape: Shape) => findOwnTile(draw(shape), side);
 
 describe("findOwnTile", () => {
   it("finds the tile of a Mac icon, just inside its edge", () => {
-    const { x, y, width, height } = find(macTile)!;
+    const { x, y, width, height, isWhole } = find(macTile)!;
+    expect(isWhole).toBe(true);
     expect(x).toBeCloseTo(0.107, 2);
     expect(width).toBeCloseTo(0.785, 2);
     expect([y, height]).toEqual([x, width]);
@@ -26,7 +27,28 @@ describe("findOwnTile", () => {
   it("isn't misled by a shadow, or by a tool that lies across the edge", () => {
     const plain = find(macTile);
     expect(find((x, y) => macTile(x, y) || (y > 0.1 ? 120 : 0))).toEqual(plain);
-    expect(find((x, y) => macTile(x, y) || (x > 0.75 && y > 0.75 ? 255 : 0))).toEqual(plain);
+    const withTool = find((x, y) => macTile(x, y) || (x > 0.75 && y > 0.75 ? 255 : 0));
+    expect(withTool).toEqual({ ...plain, isWhole: false });
+  });
+
+  it("notices the tail of a speech bubble", () => {
+    const tail: Shape = (x, y) => (y > 0.85 && y < 0.97 && Math.abs(x - 0.4) < 0.97 - y ? 255 : 0);
+    expect(find((x, y) => macTile(x, y) || tail(x, y))).toMatchObject({ isWhole: false });
+  });
+
+  it("only takes a tile that covers ours up to the corners", () => {
+    const withCorner = (share: number) => find(rounded(0.1, 0.8, 0.8 * share));
+    expect(withCorner(0.05)).toBeDefined();
+    expect(withCorner(0.24)).toBeDefined();
+    expect(withCorner(0.27)).toBeUndefined();
+    expect(withCorner(0.3)).toBeUndefined();
+  });
+
+  it("isn't taken in by a logo of four panes, however thin the gaps", () => {
+    for (const gap of [0.06, 0.02, 0.008]) {
+      const isPane = (at: number) => Math.abs(at - 0.5) > gap / 2 && Math.abs(at - 0.5) < 0.4;
+      expect(find((x, y) => (isPane(x) && isPane(y) ? 255 : 0)), `${gap}`).toBeUndefined();
+    }
   });
 
   it("leaves alone what fills the picture already, and logos", () => {

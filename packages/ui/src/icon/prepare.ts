@@ -1,12 +1,14 @@
 import { drawBitmap, newCanvas, shrink } from "./canvas";
 import { tileWidth } from "./grid";
-import { findOwnTile } from "./own-tile";
+import { findOwnTile, type Box } from "./own-tile";
 import { isSquare, readPicture } from "./picture";
 import { asPictureError } from "./picture-error";
 import type { PictureLook } from "./picture-tile";
 
 export type PreparedPicture = {
   dataUrl: string;
+  /** Only the tile of a picture that already is an icon, without what is around it. */
+  ownTile: string | null;
   /** False when filling the tile would cut the picture off, or hide it against the ground. */
   canFill: boolean;
 } & Required<PictureLook>;
@@ -28,20 +30,20 @@ function sample(source: HTMLCanvasElement, side: number): ImageData {
   return context.getImageData(0, 0, width, height);
 }
 
-// A tile within ours would look wrong, so one the picture brings along takes the place of ours.
-function crop(source: HTMLCanvasElement): HTMLCanvasElement {
-  const { data, width: columns } = sample(source, tileSample);
-  const { x, y, ...part } = findOwnTile(data, columns) ?? { x: 0, y: 0, width: 1, height: 1 };
-  const from = { width: part.width * source.width, height: part.height * source.height };
+function cut(source: HTMLCanvasElement, box: Box): HTMLCanvasElement {
+  const from = { width: box.width * source.width, height: box.height * source.height };
   const to = shrink({ width: Math.round(from.width), height: Math.round(from.height) }, longestSide);
   if (to.width === source.width && to.height === source.height) return source;
   const { canvas, context } = newCanvas(to.width, to.height);
   context.imageSmoothingQuality = "high";
-  context.drawImage(source, x * source.width, y * source.height, from.width, from.height, 0, 0, to.width, to.height);
+  const [x, y] = [box.x * source.width, box.y * source.height];
+  context.drawImage(source, x, y, from.width, from.height, 0, 0, to.width, to.height);
   return canvas;
 }
 
-function chooseLook(canvas: HTMLCanvasElement): Omit<PreparedPicture, "dataUrl"> {
+const toUrl = (canvas: HTMLCanvasElement) => readPicture(canvas.toDataURL("image/png")).dataUrl;
+
+function chooseLook(canvas: HTMLCanvasElement): Omit<PreparedPicture, "dataUrl" | "ownTile"> {
   const { data } = sample(canvas, lookSample);
   const linear = (value: number) => (value / 255) ** 2.2;
   let clear = 0;
@@ -64,7 +66,15 @@ function chooseLook(canvas: HTMLCanvasElement): Omit<PreparedPicture, "dataUrl">
 /** Turns a picture into an upright PNG that `tileSvg` and `renderIcon` accept, and says how to show it. */
 export async function preparePicture(dataUrl: string): Promise<PreparedPicture> {
   return asPictureError(async () => {
-    const canvas = crop((await drawBitmap(readPicture(dataUrl), longestSource)).canvas);
-    return { dataUrl: readPicture(canvas.toDataURL("image/png")).dataUrl, ...chooseLook(canvas) };
+    const { canvas } = await drawBitmap(readPicture(dataUrl), longestSource);
+    const { data, width } = sample(canvas, tileSample);
+    const own = findOwnTile(data, width);
+    const whole = { dataUrl: toUrl(cut(canvas, { x: 0, y: 0, width: 1, height: 1 })), ...chooseLook(canvas) };
+    if (!own) return { ...whole, ownTile: null };
+    return { ...whole, ownTile: toUrl(cut(canvas, own)), canFill: true, fit: own.isWhole ? "fill" : "inset" };
   });
 }
+
+/** The part to show: a tile within ours would look wrong, so one the picture brings along fills it. */
+export const pictureFor = ({ dataUrl, ownTile }: Pick<PreparedPicture, "dataUrl" | "ownTile">, fit: PreparedPicture["fit"]) =>
+  (fit === "fill" && ownTile) || dataUrl;

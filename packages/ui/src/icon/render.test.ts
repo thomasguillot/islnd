@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PictureError } from "./picture-error";
 import { png, toBytes } from "./pictures.fixture";
 import { readPicture } from "./picture";
-import { preparePicture } from "./prepare";
+import { pictureFor, preparePicture } from "./prepare";
 import { renderIcon } from "./render";
 
 type Canvas = { width: number; height: number; draws: { source: string; box: number[] }[] };
@@ -203,15 +203,40 @@ describe("preparePicture", () => {
     expect(await look(png(64, 64))).toEqual({ fit: "fill", tile: "white" });
   });
 
-  it("cuts out the tile of a picture that already is an icon, and fills ours with it", async () => {
-    pixel = (x, y) => [90, 90, 200, Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)) < 0.4 ? 255 : 0];
-    const { dataUrl, ...prepared } = await preparePicture(png(1024, 1024));
-    expect(readPicture(dataUrl)).toMatchObject({ width: 800, height: 800 });
-    const cut = canvases.find(({ width }) => width === 800)!;
-    const [x, y, width, height] = cut.draws[0]!.box as [number, number, number, number];
-    for (const [at, side] of [[x, width], [y, height]] as const) expect(Math.abs(at + side / 2 - 512)).toBeLessThan(3);
-    expect(prepared.canFill).toBe(true);
-    expect(await sizeOf(png(4096, 4096))).toEqual([800, 800]);
+  describe("with a tile of its own", () => {
+    const square = (x: number, y: number) => Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)) < 0.4;
+    const size = (dataUrl: string | null) => readPicture(dataUrl!).width;
+
+    it("keeps the whole picture beside the tile, and fills ours with the tile", async () => {
+      pixel = (x, y) => [90, 90, 200, square(x, y) ? 255 : 0];
+      for (const side of [1024, 4096]) {
+        canvases = [];
+        const picture = await preparePicture(png(side, side));
+        expect(picture).toMatchObject({ fit: "fill", canFill: true });
+        expect([size(picture.dataUrl), size(picture.ownTile)]).toEqual([824, 800]);
+        expect(size(pictureFor(picture, "fill"))).toBe(800);
+        expect(pictureFor(picture, "inset")).toBe(picture.dataUrl);
+        const whole = canvases.find((canvas) => canvas.width === 824)!;
+        expect(whole.draws[0]!.box).toEqual([0, 0, 1024, 1024, 0, 0, 824, 824]);
+        const [x, y, width, height] = canvases.find((canvas) => canvas.width === 800)!.draws[0]!.box;
+        for (const [at, length] of [[x!, width!], [y!, height!]] as const) {
+          expect(Math.abs(at + length / 2 - 512)).toBeLessThan(3);
+        }
+      }
+    });
+
+    it("shows the whole picture first when something lies beyond the tile, and offers to fill", async () => {
+      pixel = (x, y) => [90, 90, 200, square(x, y) || (x > 0.7 && y > 0.7) ? 255 : 0];
+      const picture = await preparePicture(png(1024, 1024));
+      expect(picture).toMatchObject({ fit: "inset", canFill: true });
+      expect(size(picture.ownTile)).toBe(800);
+    });
+
+    it("has nothing to cut from any other picture", async () => {
+      const picture = await preparePicture(png(1024, 1024));
+      expect(picture.ownTile).toBeNull();
+      expect(pictureFor(picture, "fill")).toBe(picture.dataUrl);
+    });
   });
 
   it("insets a logo with a clear background and anything not square", async () => {
