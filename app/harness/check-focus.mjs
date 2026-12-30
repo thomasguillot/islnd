@@ -180,6 +180,25 @@ await check("both sheets left with Escape", "scene=4", "Options for Gmail", asyn
   await tools.page.waitForTimeout(settle);
   await tools.press("Escape");
 });
+for (const name of ["Cancel", "Save"]) {
+  await check(`${name} of the icon sheet pressed twice, then once more`, "scene=4", "Settings for Gmail, then nothing", async (tools) => {
+    await pickIcon(tools);
+    const { page } = tools;
+    const button = page.getByRole("dialog", { name: "Change icon" }).getByRole("button", { name });
+    const { x, y, width, height } = await button.boundingBox();
+    const at = [x + width / 2, y + height / 2];
+    const note = () => page.evaluate(() => {
+      const open = [...document.querySelectorAll("[role=dialog]:not([inert])")].map((sheet) => sheet.getAttribute("aria-label"));
+      window.sheets = [...(window.sheets ?? []), open.join(" and ") || "nothing"];
+    });
+    await page.mouse.dblclick(...at, { delay: 40 });
+    await page.waitForTimeout(settle);
+    await note();
+    await page.mouse.click(...at);
+    await page.waitForTimeout(settle);
+    await note();
+  }, { read: () => window.sheets.join(", then ") });
+}
 await check("focus stays in the icon sheet", "scene=4", "none outside", async (tools) => {
   await pickIcon(tools);
   await tools.page.evaluate(() => {

@@ -6,6 +6,7 @@ import { Field } from "../../controls/Field";
 import { Switch } from "../../controls/Switch";
 import { FailureText } from "../../FailureText";
 import type { AppDraft } from "../../hooks/useAppDraft";
+import { useSteadyPress } from "../../hooks/useSteadyPress";
 import type { Work } from "../../hooks/useWork";
 import { Scroller } from "../Scroller";
 import { AppFacts } from "./AppFacts";
@@ -21,6 +22,8 @@ type Props = {
   blockLists: BlockLists;
   draft: AppDraft;
   work: Work;
+  /** While the icon's own sheet is open, its buttons lie where the ones here do. */
+  isPicking: boolean;
   onChangeIcon: () => void;
   onCancel: () => void;
   onUnchanged: () => void;
@@ -29,11 +32,12 @@ type Props = {
 };
 
 /** The settings of an app, or of the app that is about to be made. */
-export function AppForm({ app, blockLists, draft, work, onChangeIcon, onCancel, onUnchanged, onClear, onDelete }: Props) {
+export function AppForm({ app, blockLists, draft, work, isPicking, onChangeIcon, onCancel, onUnchanged, onClear, onDelete }: Props) {
   const { t, i18n } = useTranslation();
   const { updated } = blockLists;
   const form = useRef<HTMLFormElement>(null);
   const { isBusy, failure } = work;
+  const isMeant = useSteadyPress(String(isPicking));
   const place = failure && placeOf(failure);
   const at = (wanted: ReturnType<typeof placeOf>) => (place === wanted ? failure : null);
   const isRefused = app !== null && app.notificationsRefused && draft.notifications;
@@ -163,7 +167,7 @@ export function AppForm({ app, blockLists, draft, work, onChangeIcon, onCancel, 
         )}
         <Button
           aria-disabled={isBusy}
-          onClick={() => !isBusy && onCancel()}
+          onClick={(event) => !isBusy && isMeant(event) && onCancel()}
         >
           {t("actions.cancel")}
         </Button>
@@ -171,7 +175,11 @@ export function AppForm({ app, blockLists, draft, work, onChangeIcon, onCancel, 
           type="submit"
           kind="main"
           aria-disabled={isBusy}
-          onClick={app && !draft.hasChanges ? onUnchanged : work.press}
+          onClick={(event) => {
+            if (!isMeant(event)) return;
+            if (app && !draft.hasChanges) onUnchanged();
+            else work.press(event);
+          }}
         >
           {t(isBusy ? working : verb)}
         </Button>
