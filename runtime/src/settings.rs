@@ -5,7 +5,9 @@ use std::{path::Path, thread};
 use islnd_core::{AppRecord, Paths, Store, log_error};
 use tauri::AppHandle;
 
-use crate::{blocking, menu, notifier, row::push_row, session, site, watcher::watch, window};
+use crate::{
+    blocking, cookies, menu, notifier, row::push_row, session, site, watcher::watch, window,
+};
 
 pub fn follow(app: AppHandle, paths: &Paths, record: AppRecord) {
     let store = Store::new(paths);
@@ -52,6 +54,7 @@ fn apply(record: &AppRecord) {
     menu::show_new_tab(record.tabs);
     notifier::switch(record.notifications);
     blocking::switch(record);
+    cookies::switch(record);
     push_row();
 }
 

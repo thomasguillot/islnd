@@ -20,9 +20,10 @@ async function redraw(id: string, set: IconSet): Promise<boolean> {
   const design = readDesign(iconDesign, app.name ?? "");
   const spec = drawnFor(iconDesign) === set ? null : await specOf(design);
   if (!spec || !design || app.name === null || app.url === null) return false;
-  const { name, url, toolbar, tabs, notifications, unreadCount } = app;
+  const { name, url, toolbar, tabs, notifications, unreadCount, rejectCookies } = app;
   const icon = await drawnIcon(spec, design, set);
-  await changeApp(id, { token: id, name, url, toolbar, tabs, notifications, unreadCount, blocking: null, ...icon });
+  const switches = { toolbar, tabs, notifications, unreadCount, blocking: null, rejectCookies };
+  await changeApp(id, { token: id, name, url, ...switches, ...icon });
   return true;
 }
 

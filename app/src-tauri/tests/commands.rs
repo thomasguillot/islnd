@@ -319,6 +319,7 @@ fn draft(token: &str, name: &str) -> Value {
         "notifications": false,
         "unreadCount": false,
         "blocking": true,
+        "rejectCookies": true,
         "iconDesign": null,
     })
 }
@@ -706,7 +707,13 @@ fn the_switches_and_address_of_an_open_app_are_saved_at_once() {
     let change = with(draft("t", "Mail"), "icon", json!("keep"));
     let change = with(change, "url", "example.com".into());
     let mut change = with(change, "toolbar", false.into());
-    for key in ["tabs", "notifications", "unreadCount", "blocking"] {
+    for key in [
+        "tabs",
+        "notifications",
+        "unreadCount",
+        "blocking",
+        "rejectCookies",
+    ] {
         change[key] = matches!(key, "notifications" | "unreadCount").into();
     }
 
@@ -720,6 +727,7 @@ fn the_switches_and_address_of_an_open_app_are_saved_at_once() {
     assert_eq!(app["notifications"], true);
     assert_eq!(app["unreadCount"], true);
     assert_eq!(app["blocking"], false);
+    assert_eq!(app["rejectCookies"], false);
     assert_eq!(f.info("Mail"), built);
 }
 
@@ -1507,6 +1515,31 @@ fn an_app_blocks_until_it_is_turned_off_in_the_app() {
     let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
     assert_eq!(changed["blocking"], true);
     assert_eq!(f.asked(&id), 1);
+}
+
+#[test]
+fn turning_the_shield_off_in_the_app_leaves_cookie_banners_alone() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.state(
+        &id,
+        SessionState {
+            blocking_refused: Some(0),
+            ..SessionState::default()
+        },
+    );
+    assert_eq!(f.apps()[0]["blocking"], false);
+    assert_eq!(f.apps()[0]["rejectCookies"], true);
+}
+
+#[test]
+fn an_app_from_before_the_switch_keeps_its_cookie_banners() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let mut record: Value = serde_json::from_slice(&fs::read(f.record(&id)).unwrap()).unwrap();
+    record.as_object_mut().unwrap().remove("reject_cookies");
+    fs::write(f.record(&id), record.to_string()).unwrap();
+    assert_eq!(f.apps()[0]["rejectCookies"], false);
 }
 
 #[test]

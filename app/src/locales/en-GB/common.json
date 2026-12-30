@@ -111,6 +111,8 @@
     "blockingHint": "Updated {{date}} from easylist.to",
     "blockingHintSoon": "The lists are downloaded soon.",
     "blockingHintOld": "Updates have been failing. Last updated {{date}}.",
+    "rejectCookies": "Reject cookie banners",
+    "rejectCookiesHint": "Where islnd recognises them",
     "notifications": "Notifications",
     "notificationsHint": "Only while the app is open",
     "notificationsRefused": "macOS is blocking these.",

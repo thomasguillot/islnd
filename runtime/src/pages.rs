@@ -16,7 +16,7 @@ use objc2_web_kit::{
     WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
 };
 
-use crate::{blocking, border::guarded, isolation, links, notifier, site};
+use crate::{blocking, border::guarded, cookies, isolation, links, notifier, site};
 
 // SAFETY, for the calls to the web engine without a note of their own: its views, frames and
 // actions never leave the main thread, as their types make sure, and every argument is alive and of
@@ -88,6 +88,9 @@ pub fn configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> 
             ns_string!("islndNotifications"),
         );
         controller.addUserScript(&script(mtm));
+        for script in cookies::scripts(mtm) {
+            controller.addUserScript(&script);
+        }
     }
     isolation::close_schemes(&configuration, mtm);
     for list in blocking::lists() {
@@ -127,7 +130,11 @@ fn script(mtm: MainThreadMarker) -> Retained<WKUserScript> {
 
 fn is_ours(script: &WKUserScript) -> bool {
     let start = SCRIPT.split(PERMISSION).next().unwrap_or_default();
-    unsafe { script.source() }.to_string().starts_with(start)
+    starts_with(script, start)
+}
+
+pub fn starts_with(script: &WKUserScript, start: &str) -> bool {
+    unsafe { script.source() }.hasPrefix(&NSString::from_str(start))
 }
 
 /// Those of all open sites, each once.
@@ -145,12 +152,21 @@ pub fn controllers() -> Vec<Retained<WKUserContentController>> {
 /// Has pages that load from now on start with the permission there is now.
 pub fn renew_script(mtm: MainThreadMarker) {
     let ours = script(mtm);
+    change_scripts(|scripts| {
+        for script in scripts.iter_mut().filter(|script| is_ours(script)) {
+            *script = ours.clone();
+        }
+    });
+}
+
+/// Changes what the pages of all open sites start with, from their next load on.
+pub fn change_scripts(change: impl Fn(&mut Vec<Retained<WKUserScript>>)) {
     for controller in controllers() {
         // The array itself can turn empty with the controller.
-        let scripts = unsafe { controller.userScripts() }.to_vec();
+        let mut scripts = unsafe { controller.userScripts() }.to_vec();
+        change(&mut scripts);
         unsafe { controller.removeAllUserScripts() };
         for script in &scripts {
-            let script = if is_ours(script) { &ours } else { script };
             unsafe { controller.addUserScript(script) };
         }
     }

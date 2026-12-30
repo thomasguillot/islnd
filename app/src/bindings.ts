@@ -78,6 +78,7 @@ export interface Draft {
   unreadCount: boolean;
   /** Null unless the person changed it, as the app itself can turn it off. */
   blocking: boolean | null;
+  rejectCookies: boolean;
   /** How a drawn icon was made, to draw it again later. 4 KB at most. */
   iconDesign: Record<string, unknown> | null;
 }
@@ -105,6 +106,7 @@ export interface App {
   unreadCount: boolean;
   /** Off when turned off from the app itself. */
   blocking: boolean;
+  rejectCookies: boolean;
   /** What the app's site was seen or is known to do. */
   detected: { notifications: boolean; unreadCount: boolean };
   /** macOS blocks this app's notifications. */

@@ -16,6 +16,7 @@ export function anApp(name: string | null, { status = "ok", ...rest }: Overrides
     notifications: false,
     unreadCount: false,
     blocking: true,
+    rejectCookies: true,
     detected: { notifications: false, unreadCount: false },
     notificationsRefused: false,
     icon: "data:image/png;base64,AAAA",

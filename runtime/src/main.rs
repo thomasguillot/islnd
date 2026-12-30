@@ -10,6 +10,7 @@ mod comfort;
 #[cfg(any(debug_assertions, test))]
 mod command_names;
 mod commands;
+mod cookies;
 mod delegate;
 mod dialogs;
 mod downloads;
@@ -190,6 +191,7 @@ fn open(app: &mut App, record: AppRecord) -> tauri::Result<()> {
     site::start(app.handle(), &record, &saved);
     notifier::start(app.handle(), record.notifications, saved.mac_refuses);
     window::build(app, &record.name, saved.frame)?;
+    cookies::start(&record);
     blocking::start(app.handle(), &paths(), &record);
     blocking::prepare(|| {
         site::show_first();

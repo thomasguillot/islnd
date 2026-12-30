@@ -165,6 +165,7 @@ fn new_records_have_default_switches() {
     assert!(!record.unread_count);
     assert!(record.blocking);
     assert_eq!(record.blocking_asked, 0);
+    assert!(record.reject_cookies);
     assert!(AppRecord::new("a/b", url, IconSource::Preset("gmail".into())).is_err());
 }
 
@@ -225,7 +226,7 @@ fn has_presets() {
 }
 
 #[test]
-fn a_record_from_before_blocking_blocks() {
+fn a_record_from_before_blocking_blocks_and_leaves_cookie_banners() {
     let record: AppRecord = serde_json::from_str(
         r#"{"schema":1,"id":"abcdefgh","name":"Mail","url":"https://mail.google.com/",
             "icon":{"preset":"gmail"},"toolbar":true,"tabs":true,
@@ -234,6 +235,7 @@ fn a_record_from_before_blocking_blocks() {
     .unwrap();
     assert!(record.blocking);
     assert_eq!(record.blocking_asked, 0);
+    assert!(!record.reject_cookies);
 }
 
 fn mail() -> AppRecord {
@@ -321,6 +323,7 @@ fn a_damaged_switch_falls_back_to_its_default() {
             "unread_count",
             "blocking",
             "blocking_asked",
+            "reject_cookies",
         ]
         .map(|name| {
             let value = if name == "blocking_asked" && damaged == "1" {
@@ -337,6 +340,7 @@ fn a_damaged_switch_falls_back_to_its_default() {
             "{damaged}"
         );
         assert!(!record.notifications && !record.unread_count, "{damaged}");
+        assert!(!record.reject_cookies, "{damaged}");
         assert_eq!(record.blocking_asked, 0, "{damaged}");
     }
     for asked in ["-1", "4294967296"] {
@@ -349,11 +353,11 @@ fn a_damaged_switch_falls_back_to_its_default() {
 fn sound_switches_are_read_as_they_are() {
     let record = stored(
         r#""toolbar":false,"tabs":false,"notifications":true,"unread_count":true,
-            "blocking":false,"blocking_asked":7"#,
+            "blocking":false,"blocking_asked":7,"reject_cookies":true"#,
     )
     .unwrap();
     assert!(!record.toolbar && !record.tabs && !record.blocking);
-    assert!(record.notifications && record.unread_count);
+    assert!(record.notifications && record.unread_count && record.reject_cookies);
     assert_eq!(record.blocking_asked, 7);
 }
 

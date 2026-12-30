@@ -8,7 +8,7 @@ import { useDetails } from "./useDetails";
 import { useSite } from "./useSite";
 
 type Feature = "notifications" | "unreadCount";
-type Switches = { toolbar: boolean; tabs: boolean; blocking: boolean } & Record<Feature, boolean>;
+type Switches = { toolbar: boolean; tabs: boolean; blocking: boolean; rejectCookies: boolean } & Record<Feature, boolean>;
 type Edits = Partial<Switches & { name: string; address: string }>;
 
 const newToken = () =>
@@ -30,11 +30,12 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
     toolbar: app?.toolbar ?? true,
     tabs: app?.tabs ?? true,
     blocking: app?.blocking ?? true,
+    rejectCookies: app?.rejectCookies ?? true,
     notifications: app?.notifications ?? false,
     unreadCount: app?.unreadCount ?? false,
   };
   const wanted = { ...before, ...edits };
-  const { address, toolbar, tabs, blocking } = wanted;
+  const { address, toolbar, tabs, blocking, rejectCookies } = wanted;
   const supports = supportsAt(address);
   const isSameSite = readAddress(address)?.hostname === readAddress(app?.url ?? "")?.hostname;
   /** A feature that is already on can always be turned off. */
@@ -63,7 +64,7 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
   const isPending = app === null && isLate;
 
   const changesLooks = app !== null && (finalName !== app.name || icon.from !== "kept");
-  const switches: Switches = { toolbar, tabs, blocking, notifications, unreadCount };
+  const switches: Switches = { toolbar, tabs, blocking, rejectCookies, notifications, unreadCount };
   const changesRest =
     !isSameAddress(address, before.address) ||
     Object.entries(switches).some(([key, isOn]) => isOn !== before[key as keyof Switches]);
