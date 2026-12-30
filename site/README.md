@@ -1,6 +1,6 @@
 # islnd website
 
-The one-page site at https://islnd.space.fast/, built with Astro as static files.
+The site at https://islnd.space.fast/, a front page and a help page, built with Astro as static files.
 
 ```sh
 pnpm install
@@ -10,17 +10,19 @@ pnpm --filter @islnd/site preview
 pnpm --filter @islnd/site test
 pnpm --filter @islnd/site lint
 pnpm --filter @islnd/site check:glass   # builds, then checks how the glass takes over, its contrast and its stillness
+pnpm --filter @islnd/site check:help    # builds, then checks the help page at six widths, also without JavaScript
 pnpm --filter @islnd/site check:narrow  # builds, then measures the hero at every width from 320 to 400 px
 ```
 
-`check:glass` and `check:narrow` need Playwright's Chromium and WebKit on the machine.
+The checks need Playwright's Chromium and WebKit on the machine.
 
 ## Where things are
 
 | Path | What it holds |
 | --- | --- |
 | `src/site.ts` | Title, description, address, the GitHub links and the indexing switch. |
-| `src/pages/` | The front page, the 404 page and `robots.txt`. |
+| `src/pages/` | The front page, the help, the 404 page and `robots.txt`. |
+| `packages/help` | The questions and answers of the help, which islnd shows too. |
 | `src/components/` | One Astro component per part of the page, with the styles beside them. |
 | `src/lib/coast.ts` | Shapes and sizes of the islands and both shores. The still drawing and the shader both use them. |
 | `src/lib/islands.ts` | Where each island sits. Desktop: left %, top %, size in px. Phone: left %, top px, size in px. |

@@ -1,0 +1,19 @@
+.shallow { height: 540px }
+.shallow :is(.shore, .beach) { bottom: 0 }
+.shallow h1 { margin-top: 40px }
+.shallow .actions { margin-top: 24px }
+
+.topic { display: grid; grid-template-columns: 1fr 2fr; gap: 20px clamp(24px, 6vw, 80px) }
+.topic + .topic { margin-top: clamp(64px, 7vw, 104px) }
+.topic h2 { font-size: clamp(26px, 2.3vw, 32px); line-height: 1.15 }
+.question { padding: 20px 0 24px; border-top: 1px solid var(--sand-line); scroll-margin-top: 16px }
+.question h3 { font-size: 19px; line-height: 26px; font-weight: 560; font-variation-settings: "ROND" 100; text-wrap: balance }
+.question h3 a { text-decoration: underline transparent 1px; text-underline-offset: 4px; transition: text-decoration-color .15s }
+.question h3 a:hover { text-decoration-color: currentColor }
+.question p { margin-top: 6px; max-width: 62ch; color: var(--muted) }
+.question b { font-weight: 560; color: var(--ink) }
+
+@media (max-width: 700px) {
+  .shallow { height: 470px }
+  .topic { grid-template-columns: 1fr }
+}
