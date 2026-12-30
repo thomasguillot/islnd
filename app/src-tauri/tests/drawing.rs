@@ -71,29 +71,29 @@ fn plain() -> Vec<File> {
         (
             "plain",
             svg("width='100' height='100' viewBox='0 0 100 100'", LOGO),
-            Drawn(824, 824),
+            Drawn(1024, 1024),
         ),
         (
             "viewBox only",
             svg("viewBox='0 0 100 50'", LOGO),
-            Drawn(824, 412),
+            Drawn(1024, 512),
         ),
         (
             "size only",
             svg("width='50px' height='100px'", fill),
-            Drawn(412, 824),
+            Drawn(512, 1024),
         ),
         (
             "see-through",
             svg("viewBox='0 0 64 64'", circle),
-            Drawn(824, 824),
+            Drawn(1024, 1024),
         ),
         (
             "gradient, shadow, mask, text",
             square(rich),
-            Drawn(824, 824),
+            Drawn(1024, 1024),
         ),
-        ("20:1", svg("viewBox='0 0 200 10'", fill), Drawn(824, 41)),
+        ("20:1", svg("viewBox='0 0 200 10'", fill), Drawn(1024, 51)),
         ("21:1", svg("viewBox='0 0 210 10'", fill), Refused),
         ("no size", svg("", fill), Refused),
         ("empty", square(""), Refused),
@@ -186,14 +186,14 @@ fn hostile(server: &str) -> Vec<File> {
             )),
             Either,
         ),
-        ("HTML inside", square(&html), Drawn(824, 824)),
+        ("HTML inside", square(&html), Drawn(1024, 1024)),
         (
             "scripts",
             svg(
                 &format!("viewBox='0 0 100 100' onload=\"fetch('{server}/onload')\""),
                 &script,
             ),
-            Drawn(824, 824),
+            Drawn(1024, 1024),
         ),
         (
             "external files",
@@ -201,7 +201,7 @@ fn hostile(server: &str) -> Vec<File> {
                 "<?xml-stylesheet href='{server}/sheet.css' type='text/css'?>{}",
                 square(&external)
             ),
-            Drawn(824, 824),
+            Drawn(1024, 1024),
         ),
         (
             "entity expansion",
@@ -226,7 +226,7 @@ fn hostile(server: &str) -> Vec<File> {
                 "width='1000000' height='1000000' viewBox='0 0 100 100'",
                 LOGO,
             ),
-            Drawn(824, 824),
+            Drawn(1024, 1024),
         ),
         (
             "broken XML",
@@ -326,9 +326,9 @@ fn colors(side: u32, [red, green, blue, _]: [u8; 4]) -> Vec<u8> {
     [run(red, all), run(green, all), run(blue, all)].concat()
 }
 
-fn jpeg_2000(folder: &Path, side: u32, color: [u8; 4]) -> Vec<u8> {
+fn jpeg_2000(folder: &Path, png: &[u8]) -> Vec<u8> {
     let (from, to) = (folder.join("jp2.png"), folder.join("jp2.jp2"));
-    fs::write(&from, png(side, side, color)).unwrap();
+    fs::write(&from, png).unwrap();
     let status = Command::new("/usr/bin/sips")
         .args(["-s", "format", "jp2"])
         .args([&from, Path::new("--out"), &to])
@@ -377,7 +377,11 @@ fn noise(side: u32) -> Vec<u8> {
 
 fn icnses(folder: &Path) -> Vec<File> {
     let small = || (b"ic11", png(32, 32, RED));
-    let drawing = jpeg_2000(folder, 512, GREEN);
+    let drawing = jpeg_2000(folder, &png(512, 512, GREEN));
+    let mut damaged = jpeg_2000(folder, &noise(512));
+    damaged.truncate(damaged.len() / 2);
+    // Where the image data starts.
+    assert!(damaged.windows(2).any(|part| part == b"\xff\x93"));
     let mut vast_drawing = drawing.clone();
     let start = drawing
         .windows(4)
@@ -437,13 +441,21 @@ fn icnses(folder: &Path) -> Vec<File> {
         ),
         (
             "JPEG 2000 cut short.icns",
-            icns(&[(b"ic09", drawing[..drawing.len() * 3 / 4].to_vec())]),
+            icns(&[(b"ic09", damaged)]),
             Either,
         ),
         (
             "absurd JPEG 2000.icns",
             icns(&[(b"ic09", vast_drawing), small()]),
             Drawn(32, 32),
+        ),
+        (
+            "garbage and a good one.icns",
+            icns(&[
+                (b"ic05", [b"ARGB".to_vec(), vec![7; 99]].concat()),
+                (b"ic04", png(16, 16, GREEN)),
+            ]),
+            Drawn(16, 16),
         ),
         ("absurd box.icns", icns(&[(b"ic09", vast_box)]), Either),
         ("absurd PNG.icns", icns(&[(b"ic10", vast_png)]), Refused),
@@ -479,7 +491,7 @@ fn icos() -> Vec<File> {
         (
             "large PNG inside.ico",
             ico(&[png(1648, 824, GREEN)]),
-            Drawn(824, 412),
+            Drawn(1024, 512),
         ),
         ("21 to 1.ico", ico(&[png(210, 10, RED)]), Refused),
         ("cut short.ico", cut, Drawn(16, 16)),
@@ -586,7 +598,7 @@ fn bitmaps(folder: &Path) -> Vec<File> {
     vast[16..24].copy_from_slice(&[0, 0, 0x10, 1, 0, 0, 0x10, 1]);
     vec![
         ("icon", png(180, 180, GREEN), Drawn(180, 180)),
-        ("large icon", png(1024, 1024, GREEN), Drawn(824, 824)),
+        ("large icon", png(1024, 1024, GREEN), Drawn(1024, 1024)),
         ("jpeg", jpeg(None), Drawn(32, 16)),
         ("jpeg on its side", jpeg(Some(6)), Drawn(16, 32)),
         ("jpeg upside down", jpeg(Some(3)), Drawn(32, 16)),
@@ -595,8 +607,8 @@ fn bitmaps(folder: &Path) -> Vec<File> {
         ("webp on its side", turned_webp(6), Drawn(16, 32)),
         ("webp upside down", turned_webp(3), Drawn(32, 16)),
         ("webp", STANDARD.decode(WEBP).unwrap(), Drawn(32, 16)),
-        ("photo", photo, Drawn(824, 618)),
-        ("photo on its side", turned, Drawn(618, 824)),
+        ("photo", photo, Drawn(1024, 768)),
+        ("photo on its side", turned, Drawn(768, 1024)),
         ("photo cut short", cut, Either),
         ("empty jpeg", vec![0xFF, 0xD8, 0xFF, 0xE0], Refused),
         ("4097 px", vast, Refused),
@@ -758,8 +770,8 @@ fn timed(script: &str) -> (Result<Vec<u8>, ErrorCode>, u64) {
 fn a_slow_start_costs_nothing_but_a_slow_drawing_is_ended() {
     let _alone = alone();
     let refused = Err(ErrorCode::PictureUnsupported);
-    let drawn = printed(824);
-    let png = png_header(824);
+    let drawn = printed(1024);
+    let png = png_header(1024);
     assert_eq!(
         timed(&format!("sleep 1.5; printf R; sleep 1; {drawn}")),
         (Ok(png), 2)
@@ -773,7 +785,32 @@ fn a_slow_start_costs_nothing_but_a_slow_drawing_is_ended() {
     // A picture before it is ready can't be one it drew.
     assert_eq!(timed(&drawn), (refused.clone(), 0));
     // Nor can one of another size be the one that was asked for.
-    assert_eq!(timed(&format!("printf R; {}", printed(823))), (refused, 0));
+    assert_eq!(timed(&format!("printf R; {}", printed(1023))), (refused, 0));
+}
+
+#[test]
+fn what_cannot_be_drawn_gives_way_to_the_next_largest_png_in_the_same_time() {
+    let _alone = alone();
+    let images = [
+        (b"ic07", png_header(128)),
+        (b"ic10", png_header(1024)),
+        (b"ic09", png_header(512)),
+    ];
+    let timed = |script: &str| {
+        let folder = tempfile::tempdir().unwrap();
+        let program = stand_in(folder.path(), script);
+        let start = Instant::now();
+        let drawn = draw_picture(&program, &icns(&images), &AtomicBool::new(false));
+        let ids = fs::read_to_string(folder.path().join("id")).unwrap();
+        assert_gone(folder.path());
+        let drawn = drawn.map_err(|failure| failure.code);
+        (drawn, ids.lines().count(), start.elapsed().as_secs())
+    };
+    let refused = Err(ErrorCode::PictureUnsupported);
+    let second = format!("printf R; [ $2 = 512 ] && {}", printed(512));
+    assert_eq!(timed(&second), (Ok(png_header(512)), 2, 0));
+    assert_eq!(timed("exit 1"), (refused.clone(), 2, 0));
+    assert_eq!(timed("printf R; exec sleep 60"), (refused, 2, 4));
 }
 
 #[test]
@@ -927,7 +964,7 @@ fn real_files_are_drawn_or_refused_in_time_and_leave_nothing_behind() {
             if hostile {
                 let (after, time) = draw(square(LOGO).into());
                 slowest_after = slowest_after.max(time);
-                if after.map(|png| seen_in(&png)) != Ok((824, 824, WHITE, CLEAR)) {
+                if after.map(|png| seen_in(&png)) != Ok((1024, 1024, WHITE, CLEAR)) {
                     wrong.push(format!("a plain logo after {name}"));
                 }
             }

@@ -4,7 +4,7 @@ use quick_xml::{
     events::{BytesStart, Event},
 };
 
-use super::{ICNS_LIMIT, ICNS_SIDE, LONGEST_SIDE, PICTURE_LIMIT, icns};
+use super::{ICNS_LIMIT, LONGEST_SIDE, PICTURE_LIMIT, icns};
 
 pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 const ICO: &[u8] = &[0, 0, 1, 0];
@@ -62,31 +62,36 @@ pub fn mime(picture: &[u8]) -> &'static str {
     }
 }
 
-/// An SVG fills the longest side. An ICO or ICNS gives its largest image. That and every other picture is
-/// only ever made smaller.
-pub fn read(picture: &[u8]) -> Option<Source> {
-    let is_icns = picture.starts_with(icns::MARK);
-    let longest = f64::from(if is_icns { ICNS_SIDE } else { LONGEST_SIDE });
-    let shrunk = |(width, height): (u32, u32)| {
-        let scale = (longest / f64::from(width.max(height))).min(1.0);
-        ((width.into(), height.into()), scale)
-    };
-    let (bytes, (width, height), scale) = if let Some((_, sides)) = bitmap(picture) {
-        let (sides, scale) = shrunk(sides?);
-        (picture.to_owned(), sides, scale)
+/// What to draw, and what to try if that fails, which only an ICNS has. An SVG fills the longest
+/// side. An ICO or ICNS gives its largest image. That and every other picture is only ever made
+/// smaller.
+pub fn read(picture: &[u8]) -> Vec<Source> {
+    let images = if let Some((_, sides)) = bitmap(picture) {
+        sides
+            .map(|sides| (picture.to_owned(), sides))
+            .into_iter()
+            .collect()
     } else if picture.starts_with(ICO) {
-        let (image, sides) = largest(picture)?;
-        let (sides, scale) = shrunk(sides);
-        (image, sides, scale)
-    } else if is_icns {
-        let (image, sides) = icns::largest(picture)?;
-        let (sides, scale) = shrunk(sides);
-        (image, sides, scale)
+        largest(picture).into_iter().collect()
+    } else if picture.starts_with(icns::MARK) {
+        icns::largest(picture)
     } else {
-        let (width, height) = svg_size(picture)?;
-        let scale = longest / width.max(height);
-        (picture.to_owned(), (width, height), scale)
+        let drawing = svg_size(picture).and_then(|sides| {
+            let scale = f64::from(LONGEST_SIDE) / sides.0.max(sides.1);
+            scaled(picture.to_owned(), sides, scale)
+        });
+        return drawing.into_iter().collect();
     };
+    images
+        .into_iter()
+        .filter_map(|(image, (width, height))| {
+            let scale = f64::from(LONGEST_SIDE) / f64::from(width.max(height));
+            scaled(image, (width.into(), height.into()), scale.min(1.0))
+        })
+        .collect()
+}
+
+fn scaled(bytes: Vec<u8>, (width, height): (f64, f64), scale: f64) -> Option<Source> {
     let usable = |side: f64| side > 0.0 && side.is_finite();
     let stretched = width.max(height) / width.min(height);
     if !usable(width) || !usable(height) || stretched > MOST_STRETCHED {
@@ -200,7 +205,9 @@ mod tests {
     use super::read;
 
     fn size(picture: &[u8]) -> Option<(u32, u32)> {
-        read(picture).map(|source| (source.width, source.height))
+        read(picture)
+            .first()
+            .map(|source| (source.width, source.height))
     }
 
     fn of(attributes: &str) -> Option<(u32, u32)> {
@@ -209,20 +216,20 @@ mod tests {
 
     #[test]
     fn the_size_keeps_the_proportions() {
-        assert_eq!(of("viewBox='0 0 100 50'"), Some((824, 412)));
-        assert_eq!(of("viewBox=' -5,-5\n10 , 20 '"), Some((412, 824)));
-        assert_eq!(of("width='50px' height='100'"), Some((412, 824)));
-        assert_eq!(of("width='1000000' height='1000000'"), Some((824, 824)));
+        assert_eq!(of("viewBox='0 0 100 50'"), Some((1024, 512)));
+        assert_eq!(of("viewBox=' -5,-5\n10 , 20 '"), Some((512, 1024)));
+        assert_eq!(of("width='50px' height='100'"), Some((512, 1024)));
+        assert_eq!(of("width='1000000' height='1000000'"), Some((1024, 1024)));
         // Without both sides the view box decides, as it does in a browser.
         for sides in ["width='9'", "width='1in' height='1in'", "width='auto'"] {
             let attributes = format!("{sides} viewBox='0 0 100 50'");
-            assert_eq!(of(&attributes), Some((824, 412)), "{sides}");
+            assert_eq!(of(&attributes), Some((1024, 512)), "{sides}");
         }
     }
 
     #[test]
     fn an_svg_without_usable_proportions_is_refused() {
-        assert_eq!(of("viewBox='0 0 200 10'"), Some((824, 41)));
+        assert_eq!(of("viewBox='0 0 200 10'"), Some((1024, 51)));
         for attributes in [
             "",
             "width='9'",

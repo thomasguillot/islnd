@@ -34,7 +34,7 @@ use objc2_web_kit::{
 };
 
 use super::{
-    DRAW, ICNS_LIMIT, ICNS_SIDE, READY, TOTAL_LIMIT, icns,
+    DRAW, ICNS_LIMIT, LONGEST_SIDE, READY, TOTAL_LIMIT, icns,
     sandbox::{Locked, lock_down},
     source,
 };
@@ -64,7 +64,7 @@ pub fn run_if_asked() {
     if let Some([width, height]) = sides.as_deref()
         && [width, height]
             .iter()
-            .all(|side| (1..=ICNS_SIDE).contains(*side))
+            .all(|side| (1..=LONGEST_SIDE).contains(*side))
     {
         lock_down().and_then(|locked| draw(&locked, *width, *height));
     }

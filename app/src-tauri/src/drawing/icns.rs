@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+
 use super::source::{PNG, are_usable, png_sides};
 
 pub const MARK: &[u8] = b"icns";
@@ -7,21 +9,36 @@ const MOST_ENTRIES: usize = 100;
 const JPEG_2000_FILE: &[u8] = b"\0\0\0\x0cjP  ";
 const JPEG_2000: &[u8] = b"\xff\x4f\xff\x51";
 
-/// The largest image in the file with nothing else around it: a PNG as it is, any other kind as
-/// an ICNS of its own. Whatever is cut short or makes no sense counts as not being there.
-pub fn largest(icns: &[u8]) -> Option<(Vec<u8>, (u32, u32))> {
-    let (kind, image, sides) = entries(icns)
+type Image = (Vec<u8>, (u32, u32));
+
+/// The largest image in the file, and the largest PNG besides, for when that one is damaged. Each
+/// comes with nothing else around it: a PNG as it is, any other kind as an ICNS of its own.
+/// Whatever is cut short or makes no sense counts as not being there.
+pub fn largest(icns: &[u8]) -> Vec<Image> {
+    let mut images: Vec<_> = entries(icns)
         .filter_map(|(kind, image)| Some((kind, image, sides(icns, kind, image)?)))
         .filter(|(_, _, sides)| are_usable(*sides))
-        .max_by_key(|(_, image, (width, height))| (width * height, image.len()))?;
+        .collect();
+    let is_png = |image: &[u8]| image.starts_with(PNG);
+    images.sort_by_key(|(_, image, (width, height))| {
+        Reverse((width * height, is_png(image), image.len()))
+    });
+    let mut images = images.into_iter();
+    let first = images.next();
+    let second = images.find(|(_, image, _)| is_png(image));
+    let alone = |(kind, image, sides)| Some((alone(icns, kind, image)?, sides));
+    first.into_iter().chain(second).filter_map(alone).collect()
+}
+
+fn alone(icns: &[u8], kind: &[u8], image: &[u8]) -> Option<Vec<u8>> {
     if image.starts_with(PNG) {
-        return Some((image.to_owned(), sides));
+        return Some(image.to_owned());
     }
     let mut parts = entry(kind, image);
     if let Some((mask, _)) = mask(kind) {
         parts.extend(entry(mask, find(icns, mask)?));
     }
-    Some((entry(MARK, &parts), sides))
+    Some(entry(MARK, &parts))
 }
 
 fn entries(icns: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
@@ -48,6 +65,9 @@ fn find<'a>(icns: &'a [u8], wanted: &[u8]) -> Option<&'a [u8]> {
 
 // Only a PNG or JPEG 2000 says itself how large it is.
 fn sides(icns: &[u8], kind: &[u8], image: &[u8]) -> Option<(u32, u32)> {
+    if image.starts_with(PNG) {
+        return png_sides(image);
+    }
     let side = match kind {
         b"ic04" | b"icp4" => 16,
         b"icsb" => 18,
@@ -64,9 +84,6 @@ fn sides(icns: &[u8], kind: &[u8], image: &[u8]) -> Option<(u32, u32)> {
             return (find(icns, mask)?.len() == pixels).then_some((side, side));
         }
     };
-    if image.starts_with(PNG) {
-        return png_sides(image);
-    }
     let is_whole = if image.starts_with(JPEG_2000_FILE) || image.starts_with(JPEG_2000) {
         jpeg_2000_sides(image)? == (side, side)
     } else {
@@ -121,23 +138,26 @@ mod tests {
     }
 
     fn side(icns: &[u8]) -> Option<u32> {
-        largest(icns).map(|(_, (width, _))| width)
+        largest(icns).first().map(|(_, (width, _))| *width)
     }
 
     #[test]
     fn the_largest_image_is_taken_out_whatever_its_kind_and_place() {
         let (small, large) = (png(32), png(1024));
         let file = icns(&[(b"ic11", &small), (b"ic10", &large), (b"ic07", &png(128))]);
-        assert_eq!(largest(&file), Some((large, (1024, 1024))));
+        assert_eq!(
+            largest(&file),
+            [(large, (1024, 1024)), (png(128), (128, 128))]
+        );
 
         let drawing = jpeg_2000(512, 7);
         let file = icns(&[(b"ic09", &drawing), (b"ic11", &small)]);
         let alone = icns(&[(b"ic09", &drawing)]);
-        assert_eq!(largest(&file), Some((alone, (512, 512))));
+        assert_eq!(largest(&file), [(alone, (512, 512)), (small, (32, 32))]);
 
         let file = icns(&[(b"icsb", b"ARGB..."), (b"ic04", b"ARGB...")]);
         let alone = icns(&[(b"icsb", b"ARGB...")]);
-        assert_eq!(largest(&file), Some((alone, (18, 18))));
+        assert_eq!(largest(&file), [(alone, (18, 18))]);
     }
 
     #[test]
@@ -150,9 +170,21 @@ mod tests {
             (b"ih32", b"colors"),
         ]);
         let alone = icns(&[(b"ih32", b"colors"), (b"h8mk", &mask)]);
-        assert_eq!(largest(&file), Some((alone, (48, 48))));
+        assert_eq!(largest(&file), [(alone, (48, 48))]);
         let file = icns(&[(b"ih32", b"colors"), (b"h8mk", &mask[1..])]);
-        assert_eq!(largest(&file), None);
+        assert_eq!(largest(&file), []);
+    }
+
+    #[test]
+    fn a_png_is_known_by_its_contents_and_goes_before_another_kind_of_its_size() {
+        let drawing = jpeg_2000(512, 0);
+        for kinds in [[b"ic09", b"ic14"], [b"ic14", b"ic09"]] {
+            let file = icns(&[(kinds[0], &drawing), (kinds[1], &png(512))]);
+            assert_eq!(largest(&file), [(png(512), (512, 512))]);
+        }
+        // Without the mask that colors of this kind would need.
+        let file = icns(&[(b"it32", &png(128))]);
+        assert_eq!(largest(&file), [(png(128), (128, 128))]);
     }
 
     #[test]
