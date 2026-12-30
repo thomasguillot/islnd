@@ -6,5 +6,5 @@
     "noUnusedParameters": false,
     "verbatimModuleSyntax": false
   },
-  "include": ["kit"]
+  "include": ["kit", "kit.check.ts"]
 }
