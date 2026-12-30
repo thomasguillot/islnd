@@ -14,6 +14,10 @@ it.each(["accent", "glass-edge", "glass-bad"])("has the app's color for %s", (na
   expect(color(name)).toEqual(toRgb(new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(tokens)![1]!));
 });
 
+it("reads the quiet text in a window", () => {
+  expect(apca(color("window-muted"), toRgb("#ffffff"))).toBeGreaterThanOrEqual(75);
+});
+
 it.each(["ink", "muted", "error"])("reads %s on the sand", (name) => {
   expect(apca(color(name), color("dry-sand"))).toBeGreaterThanOrEqual(75);
 });

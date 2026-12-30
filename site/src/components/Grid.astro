@@ -24,7 +24,7 @@ const picture = (symbol: string, color: TileColor) => iconUri({ kind: "symbol", 
   <AppWindow title="islnd" label="islnd, with the apps you made and a place for a new one">
     <ul>
       <li><Icon src={picture(demo.symbol, demo.color)} data-your-icon /><span data-app-name>{demo.name}</span></li>
-        {apps.map(([name, symbol, color]) => <li><Icon src={picture(symbol, color)} /><span>{name}</span></li>)}
+      {apps.map(([name, symbol, color]) => <li><Icon src={picture(symbol, color)} /><span>{name}</span></li>)}
       <li class="new"><Icon src={newApp} /><svg viewBox="0 0 42 42"><path d="M21 3v36M3 21h36" /></svg><span>New app</span></li>
     </ul>
   </AppWindow>

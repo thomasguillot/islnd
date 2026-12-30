@@ -11,6 +11,7 @@ pnpm --filter @islnd/site test
 pnpm --filter @islnd/site lint
 pnpm --filter @islnd/site check:glass   # builds, then checks how the glass takes over, its contrast and its stillness
 pnpm --filter @islnd/site check:help    # builds, then checks the help page at six widths, also without JavaScript
+pnpm --filter @islnd/site check:names   # builds, then checks that the names in the app windows fit from 320 to 1440 px
 pnpm --filter @islnd/site check:narrow  # builds, then measures the hero at every width from 320 to 400 px
 ```
 

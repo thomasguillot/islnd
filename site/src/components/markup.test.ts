@@ -7,6 +7,7 @@ import { stylesOf } from "../glass/html";
 import { beforeAll, describe, expect, it } from "vitest";
 import Accounts from "./Accounts.astro";
 import Answers from "./Answers.astro";
+import Grid from "./Grid.astro";
 import Hero from "./Hero.astro";
 import Maker from "./Maker.astro";
 
@@ -14,12 +15,14 @@ let hero: string;
 let maker: string;
 let accounts: string;
 let answers: string;
+let grid: string;
 
 beforeAll(async () => {
   const container = await AstroContainer.create();
   hero = await container.renderToString(Hero);
   maker = await container.renderToString(Maker);
   accounts = await container.renderToString(Accounts);
+  grid = await container.renderToString(Grid);
   answers = await container.renderToString(Answers);
 });
 
@@ -65,6 +68,24 @@ describe("the made-up mail", () => {
     expect(maker).toMatch(/<div class="skeleton" hidden(="")? aria-hidden="true"/);
     expect(maker).not.toContain("<h3");
     expect(tags(accounts, /<div class="contents" aria-hidden="true"/g)).toHaveLength(2);
+  });
+});
+
+describe("the two accounts", () => {
+  it("are in the same window, apart from the name", () => {
+    const rows = tags(accounts, /<div class="toolbar".*?(?=<div class="banner")/gs).map((row) => row.replace(/<strong[^>]*>[^<]*<\/strong>/, ""));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toBe(rows[1]);
+  });
+});
+
+describe("islnd's own window", () => {
+  it("is one picture, whose first app is the visitor's", () => {
+    expect(tags(grid, /role="img" aria-label="[^"]+"/g)).toHaveLength(1);
+    expect(tags(grid, /<div class="contents" aria-hidden="true"/g)).toHaveLength(1);
+    expect(tags(grid, /data-your-icon/g)).toHaveLength(1);
+    expect(tags(grid, /data-app-name/g)).toHaveLength(1);
+    expect(grid.indexOf("data-app-name")).toBeLessThan(grid.indexOf("Postcard Home"));
   });
 });
 
