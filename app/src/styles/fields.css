@@ -28,10 +28,6 @@
 }
 
 .address .field {
-  grid-template-rows: auto auto var(--small-leading);
-}
-
-.address .field:has(details) {
   grid-template-rows: auto auto minmax(var(--small-leading), auto);
 }
 
