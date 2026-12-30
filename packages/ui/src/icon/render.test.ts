@@ -46,7 +46,7 @@ class FakeCanvas implements Canvas {
         const data = Array.from({ length: width * height }, (_, at) =>
           pixel((at % width) / width, Math.floor(at / width) / height),
         );
-        return { data: Uint8ClampedArray.from(data.flat()) };
+        return { data: Uint8ClampedArray.from(data.flat()), width, height };
       },
     };
   }
@@ -201,6 +201,17 @@ describe("preparePicture", () => {
     expect(await look(png(64, 64))).toEqual({ fit: "fill", tile: "white" });
     pixel = (x, y) => [90, 90, 200, corner(x, y) < 0.08 ? 0 : 255];
     expect(await look(png(64, 64))).toEqual({ fit: "fill", tile: "white" });
+  });
+
+  it("cuts out the tile of a picture that already is an icon, and fills ours with it", async () => {
+    pixel = (x, y) => [90, 90, 200, Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)) < 0.4 ? 255 : 0];
+    const { dataUrl, ...prepared } = await preparePicture(png(1024, 1024));
+    expect(readPicture(dataUrl)).toMatchObject({ width: 800, height: 800 });
+    const cut = canvases.find(({ width }) => width === 800)!;
+    const [x, y, width, height] = cut.draws[0]!.box as [number, number, number, number];
+    for (const [at, side] of [[x, width], [y, height]] as const) expect(Math.abs(at + side / 2 - 512)).toBeLessThan(3);
+    expect(prepared.canFill).toBe(true);
+    expect(await sizeOf(png(4096, 4096))).toEqual([800, 800]);
   });
 
   it("insets a logo with a clear background and anything not square", async () => {
