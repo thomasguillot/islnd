@@ -198,6 +198,9 @@ export const readPicture = (picture: string) => call<string>("read_picture", { p
 export const onAppsRefreshed = (run: (report: Refreshed) => void): Promise<UnlistenFn> =>
   listen<Refreshed>("apps-refreshed", (event) => run(event.payload));
 
+/** islnd Help was chosen in the menu bar. */
+export const onHelpWanted = (run: () => void): Promise<UnlistenFn> => listen("help-wanted", () => run());
+
 declare global {
   interface Window {
     /** Set by islnd before the page loads. */

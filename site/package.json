@@ -11,11 +11,13 @@
     "typecheck": "astro check",
     "lint": "eslint .",
     "check:glass": "astro build && node checks/glass.mjs",
+    "check:help": "astro build && node checks/help.mjs",
     "check:narrow": "astro build && node checks/narrow.mjs",
     "test": "vitest run"
   },
   "dependencies": {
     "@islnd/glass": "workspace:*",
+    "@islnd/help": "workspace:*",
     "@islnd/ui": "workspace:*",
     "astro": "^7.5.3",
     "react": "19.3.1",

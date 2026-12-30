@@ -241,6 +241,94 @@ await check("icon under the pressed glass", "scene=4", "still there", async (too
   }, picture.toString("base64"));
 }, { read: () => (window.isIconThere ? "still there" : "gone") });
 
+const openHelp = async ({ page, button }) => {
+  await button("Help").click();
+  await page.getByRole("dialog", { name: "Help" }).waitFor();
+  await page.waitForTimeout(settle);
+};
+await check("help opened", "scene=4", "How do I make an app?", openHelp);
+await check("help left with Escape", "scene=4", "Help", async (tools) => {
+  await openHelp(tools);
+  await tools.press("Escape");
+});
+await check("help left with Close", "scene=4", "Help", async (tools) => {
+  await openHelp(tools);
+  await tools.button("Close").click();
+});
+await check("help from the menu bar with nothing focused", "scene=4", "nothing", async ({ page, press }) => {
+  await page.evaluate(() => window.askForHelp());
+  await page.getByRole("dialog", { name: "Help" }).waitFor();
+  await press("Escape");
+});
+await check("help from the menu bar while an app's menu is open", "scene=4", "Options for Gmail", async ({ page, button, press }) => {
+  await button("Options for Gmail").click();
+  await page.evaluate(() => window.askForHelp());
+  await page.getByRole("dialog", { name: "Help" }).waitFor();
+  await page.waitForTimeout(settle);
+  await press("Escape");
+});
+for (const [what, open, sheets] of [
+  ["settings", ({ settings }) => settings("Gmail"), "Settings for Gmail"],
+  ["the icon sheet", (tools) => pickIcon(tools), "Settings for Gmail and Change icon"],
+]) {
+  await check(`help on top of ${what}, left with Escape`, "scene=4", `${sheets}, focus back`, async (tools) => {
+    await open(tools);
+    const { page, press } = tools;
+    await page.evaluate(() => (window.focusedBefore = document.activeElement));
+    await page.evaluate(() => window.askForHelp());
+    await page.locator(".is-help").waitFor();
+    await page.waitForTimeout(settle);
+    await press("Escape");
+  }, {
+    read: () => {
+      const open = [...document.querySelectorAll("[role=dialog]")].map((sheet) => sheet.getAttribute("aria-label") ?? "Help");
+      return `${open.join(" and ")}, focus ${document.activeElement === window.focusedBefore ? "back" : "lost"}`;
+    },
+  });
+}
+await check("answers opened with Return and Space, and copied", "scene=4", "2 open, answer selected", async (tools) => {
+  await openHelp(tools);
+  const { page, press } = tools;
+  await press("Enter");
+  await press("Tab");
+  await press("Space");
+  const { x, y, height } = await page.locator("details[open] p").first().boundingBox();
+  await page.mouse.move(x + 1, y + 6);
+  await page.mouse.down();
+  await page.mouse.move(x + 200, y + height / 2, { steps: 4 });
+  await page.mouse.up();
+}, {
+  read: () => `${document.querySelectorAll("details[open]").length} open, answer ${String(getSelection()).startsWith("Click New app") ? "selected" : "not selected"}`,
+});
+for (const [size, scene] of [["", "scene=4"], [" with large text", "scene=4&text=200"]]) {
+  await check(`help gone through with Tab in a small window${size}`, scene, "all in sight, then Close", async (tools) => {
+    await openHelp(tools);
+    const { page, press } = tools;
+    await page.evaluate(() => (window.unseen = []));
+    const count = await page.locator("summary").count();
+    for (let at = 0; at < count; at += 1) {
+      await press("Tab");
+      await page.waitForTimeout(80);
+      await page.evaluate(() => {
+        const { top, bottom } = document.activeElement.getBoundingClientRect();
+        const view = document.activeElement.closest(".sheet-all")?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
+        if (top < view.top || bottom > view.bottom) window.unseen.push(document.activeElement.innerText);
+      });
+    }
+  }, {
+    viewport: { width: 720, height: 520 },
+    read: () => `${window.unseen.join(", ") || "all in sight"}, then ${document.activeElement.innerText.trim()}`,
+  });
+}
+await check("the title bar beside the help button", "scene=4", "drags the window", async () => undefined, {
+  read: () => {
+    const { left, top, height } = document.querySelector(".help-button").getBoundingClientRect();
+    const beside = document.elementFromPoint(left - 4, top + height / 2);
+    const isApart = !document.querySelector(".help-button").hasAttribute("data-tauri-drag-region");
+    return beside.hasAttribute("data-tauri-drag-region") && isApart ? "drags the window" : "is taken";
+  },
+});
+
 await check("menu left with Tab", "scene=4", "Options for Gmail", async ({ page, button, press }) => {
   await button("Options for Gmail").focus();
   await press("Enter");

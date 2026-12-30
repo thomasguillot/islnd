@@ -41,6 +41,7 @@ in the app's settings and load the page again.
 - `packages/glass` holds the glass buttons, switches, fields, menus and sheets.
 - `packages/cookies` turns DuckDuckGo's Autoconsent into the script that rejects
   cookie banners. After a change there, run `pnpm --dir packages/cookies build`.
+- `packages/help` holds the questions and answers that islnd and the website show.
 - `site/` is the website, with a README of its own.
 
 ## What you need

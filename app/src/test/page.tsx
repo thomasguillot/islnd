@@ -19,6 +19,10 @@ export const library = { apps: [] as SiteApp[], blockLists: {} as BlockLists };
 /** Noon, so that it is the same day in every time zone. */
 export const at = (year: number, month: number, day: number) => Date.UTC(year, month - 1, day, 12) / 1000;
 
+let askForHelp: (() => void) | undefined;
+/** What choosing islnd Help in the menu bar does. */
+export const helpWanted = () => askForHelp?.();
+
 let announce: (() => void) | undefined;
 export const appsRefreshed = () => announce?.();
 
@@ -29,6 +33,10 @@ export function resetBackend(...apps: SiteApp[]) {
   backend.listApps.mockImplementation(async () => ({ iconSet: "default", ...library }));
   backend.onAppsRefreshed.mockImplementation(async (run) => {
     announce = () => run({ updated: 0, waiting: 0, failed: 0 });
+    return () => undefined;
+  });
+  backend.onHelpWanted.mockImplementation(async (run) => {
+    askForHelp = run;
     return () => undefined;
   });
   for (const command of ["openApp", "quitApp"] as const) backend[command].mockResolvedValue(null);

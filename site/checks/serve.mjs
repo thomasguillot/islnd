@@ -13,7 +13,7 @@ export async function serve() {
   const server = createServer(async (request, response) => {
     const path = normalize(new URL(request.url, "http://localhost").pathname);
     try {
-      const file = join(dist, path === "/" ? "index.html" : path);
+      const file = join(dist, path.endsWith("/") ? `${path}index.html` : path);
       const body = await readFile(file);
       response.writeHead(200, { ...headers, "content-type": types[extname(file)] });
       response.end(body);
