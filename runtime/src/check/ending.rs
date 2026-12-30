@@ -179,9 +179,10 @@ impl Driver {
         self.until(|| self.sheet().is_empty());
         sleep(Duration::from_millis(400));
         tab.click(&tab.site, "field");
-        self.key("b", 11, false);
+        self.type_straight("b", 11);
         self.wait(&format!("something is typed in {which} tab"), || {
-            js(&tab.site, "field.value") == "b"
+            // Macs that capitalize words by themselves do so here.
+            js(&tab.site, "field.value.toLowerCase()") == "b"
         });
         self.show_tab(unsaved);
         self.wait("the question is back", || asks(unsaved));
