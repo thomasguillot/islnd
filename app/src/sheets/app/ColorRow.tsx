@@ -1,5 +1,5 @@
 import { isCustomColor, sampleOf, tileColors, type Color, type HexColor } from "@islnd/ui";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { CustomColor } from "./CustomColor";
 
@@ -9,9 +9,10 @@ export function ColorRow({ color, custom, onChange }: Props) {
   const { t } = useTranslation();
   const group = useId();
   const isCustom = isCustomColor(color);
+  const wasAskedFor = useRef(false);
   return (
     <>
-      <div role="radiogroup" aria-labelledby={group}>
+      <div role="radiogroup" className="color-choice" aria-labelledby={group}>
         <p id={group} className="label">
           {t("icon.color")} <span>{t(isCustom ? "colors.custom" : `colors.${color}`)}</span>
         </p>
@@ -39,11 +40,14 @@ export function ColorRow({ color, custom, onChange }: Props) {
             aria-label={t("colors.custom")}
             title={t("colors.custom")}
             checked={isCustom}
-            onChange={() => onChange(custom ?? (sampleOf(color) as HexColor))}
+            onChange={() => {
+              wasAskedFor.current = true;
+              onChange(custom ?? (sampleOf(color) as HexColor));
+            }}
           />
         </div>
       </div>
-      {isCustom && <CustomColor color={color} onChange={onChange} />}
+      {isCustom && <CustomColor color={color} isAskedFor={wasAskedFor.current} onChange={onChange} />}
     </>
   );
 }

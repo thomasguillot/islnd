@@ -3,22 +3,17 @@
     conic-gradient(#e5484d, #e5b000, #30a46c, #05a2c2, #3e63dd, #8e4ec6, #e5484d);
 }
 
-.picker-choices:has(.custom-color) .symbol-panel {
-  min-height: 6rem;
-}
-
 .custom-color {
-  position: relative;
   display: grid;
   grid-template-columns: 1fr 7rem;
+  grid-template-rows: auto auto minmax(var(--text-leading), auto);
   flex: none;
   align-items: center;
   gap: 0.625rem 0.75rem;
 }
 
 .custom-color .failure {
-  position: absolute;
-  inset: calc(100% + 0.25rem) 0 auto;
+  grid-column: 1 / -1;
   margin: 0;
 }
 

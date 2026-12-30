@@ -286,8 +286,79 @@ describe("a custom color", () => {
     const { user } = await start();
     await open(user);
     await user.clear(hex());
-    await user.type(hex(), "#f00{Enter}");
+    await user.type(hex(), "#f00");
+    await user.tab();
     expect(hex().value).toBe("#ff0000");
+  });
+
+  const save = (user: Awaited<ReturnType<typeof start>>["user"]) => user.click(sheet().getByRole("button", { name: "Save" }));
+  const reopen = async (user: Awaited<ReturnType<typeof start>>["user"]) => {
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await picker();
+  };
+
+  test("is dropped with Cancel, and not remembered as the app's own", async () => {
+    const { user } = await start();
+    await user.click(kind("Letter"));
+    await user.click(color("Blue"));
+    await save(user);
+    const before = drawing();
+    await reopen(user);
+    await user.click(color("Custom"));
+    await user.clear(hex());
+    await user.type(hex(), "#1a2b3c");
+    await user.click(sheet().getByRole("button", { name: "Cancel" }));
+    expect(drawing()).toBe(before);
+    await reopen(user);
+    expect(color("Blue")).toHaveProperty("checked", true);
+    await user.click(color("Custom"));
+    expect(hex().value).toBe("#2f6fde");
+  });
+
+  test("is kept with Save, and shown as chosen when the picker is opened again", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#1a2b3c");
+    await save(user);
+    await reopen(user);
+    expect(color("Custom")).toHaveProperty("checked", true);
+    expect(hex().value).toBe("#1a2b3c");
+    await user.click(color("Pink"));
+    await save(user);
+    await reopen(user);
+    await user.click(color("Custom"));
+    expect(hex().value).toBe("#1a2b3c");
+  });
+
+  test.each(["#f00{Enter}", "#ff0000{Enter}"])("%s applies the value and saves", async (typed) => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), typed);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await reopen(user);
+    expect(hex().value).toBe("#ff0000");
+  });
+
+  test("Return on a value that is no color says so and saves nothing", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#12{Enter}");
+    expect(await picker()).toBeTruthy();
+    expect(hex().getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test("Save with no color in the field takes the last good one", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#12");
+    await save(user);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await reopen(user);
+    expect(hex().value).toBe("#2f6fde");
   });
 
   test("moves with the arrow keys, in the area and along the hue", async () => {
@@ -357,7 +428,7 @@ describe("a custom color", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Settings…" }));
     await waitFor(() => expect(backend.appDetails).toHaveBeenCalled());
     await user.click(sheet().getByRole("button", { name: "Change icon" }));
-    await sheet().findByRole("button", { name: "Back" });
+    await picker();
     await user.click(color("White"));
     expect(from()).toBe("letter");
     await user.click(color("Custom"));
@@ -377,7 +448,7 @@ describe("a custom color", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Settings…" }));
     await waitFor(() => expect(backend.appDetails).toHaveBeenCalled());
     await user.click(sheet().getByRole("button", { name: "Change icon" }));
-    await sheet().findByRole("button", { name: "Back" });
+    await picker();
     expect(color("Custom")).toHaveProperty("checked", true);
     expect(hex().value).toBe("#7a1fa2");
   });

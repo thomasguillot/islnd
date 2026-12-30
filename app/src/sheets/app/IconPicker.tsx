@@ -7,6 +7,7 @@ import { choosePicture, type Failure } from "../../bindings";
 import type { AppDraft } from "../../hooks/useAppDraft";
 import { letterFor, pickKind, type IconChoice, type IconKind } from "../../icon/choice";
 import { readFile, readyPicture } from "../../icon/pictures";
+import { Scroller } from "../Scroller";
 import { AppIcon } from "./AppIcon";
 import { ColorRow } from "./ColorRow";
 import { KindRow } from "./KindRow";
@@ -108,7 +109,7 @@ export function IconPicker({ draft, onPick, onCancel, onSave }: Props) {
       onDragOver={onDragOver}
       onDrop={(event) => takeFile(event, event.dataTransfer.files)}
     >
-      <div className="picker-body">
+      <Scroller className="picker-body">
         <AppIcon draft={draft} />
         <div className="picker-choices">
           <KindRow draft={draft} onPick={pick} />
@@ -137,7 +138,7 @@ export function IconPicker({ draft, onPick, onCancel, onSave }: Props) {
             />
           )}
         </div>
-      </div>
+      </Scroller>
       <div className="actions">
         <Button onClick={onCancel}>{t("actions.cancel")}</Button>
         <Button type="submit" kind="main" aria-disabled={isTaking} onClick={() => !isTaking && onSave()}>

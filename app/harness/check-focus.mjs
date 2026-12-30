@@ -295,21 +295,29 @@ await check("sheet and switch with Reduce motion", "scene=4", "each in one place
   },
 });
 
+const toCustom = async (tools, kind) => {
+  const { page, button, settings } = tools;
+  await settings("Calendar");
+  await button("Change icon").click();
+  await page.getByRole("dialog", { name: "Change icon" }).waitFor();
+  await page.waitForTimeout(settle);
+  await page.getByRole("radio", { name: kind, exact: true }).click();
+  await page.getByRole("radio", { name: "Custom", exact: true }).click();
+  await page.getByRole("textbox", { name: "Hex color" }).waitFor();
+  await page.waitForTimeout(settle);
+};
+const sizes = [{ width: 1000, height: 680 }, { width: 720, height: 520 }];
 // What is wrong with the hex field shows as focus leaves it, which is as a press begins elsewhere.
 for (const kind of ["Symbol", "Letter"]) {
-  for (const viewport of [{ width: 1000, height: 680 }, { width: 720, height: 520 }]) {
+  for (const viewport of sizes) {
     const read = () => {
       const red = document.querySelector('[role=dialog] input[aria-label="Red"]');
-      const note = window.noted;
-      return `${red.checked ? "Red chosen" : "press lost"}, ${note.moved ? `moved ${note.moved}` : "nothing moved"}, note ${note.isInside ? "in sight" : "cut off"}`;
+      const { moved, faults } = window.noted;
+      return `${red.checked ? "Red chosen" : "press lost"}, ${moved ? `moved ${moved}` : "nothing moved"}, note ${faults || "in sight and clear"}`;
     };
-    await check(`swatch pressed after a bad hex, ${kind} at ${viewport.width}`, "scene=4", "Red chosen, nothing moved, note in sight", async ({ page, button, settings }) => {
-      await settings("Calendar");
-      await button("Change icon").click();
-      await button("Back").waitFor();
-      await page.waitForTimeout(settle);
-      await page.getByRole("radio", { name: kind, exact: true }).click();
-      await page.getByRole("radio", { name: "Custom", exact: true }).click();
+    await check(`swatch pressed after a bad hex, ${kind} at ${viewport.width}`, "scene=4", "Red chosen, nothing moved, note in sight and clear", async (tools) => {
+      const { page } = tools;
+      await toCustom(tools, kind);
       await page.getByRole("textbox", { name: "Hex color" }).fill("#12");
       await page.waitForTimeout(settle);
       const red = page.getByRole("radio", { name: "Red", exact: true });
@@ -319,13 +327,81 @@ for (const kind of ["Symbol", "Letter"]) {
       await page.getByRole("alert").waitFor();
       const after = await red.boundingBox();
       await page.evaluate((moved) => {
-        const note = document.querySelector("[role=dialog] [role=alert]").getBoundingClientRect();
-        const sheet = document.querySelector("[role=dialog]").getBoundingClientRect();
-        window.noted = { moved, isInside: note.bottom <= Math.min(sheet.bottom, innerHeight) };
+        const sheet = [...document.querySelectorAll("[role=dialog]")].at(-1);
+        const boxOf = (element) => element.getBoundingClientRect();
+        const note = sheet.querySelector("[role=alert]");
+        const own = boxOf(note);
+        const body = boxOf(sheet.querySelector(".picker-body"));
+        const overlaps = [...sheet.querySelectorAll(".actions, input, .color-area, .symbols, .label")].filter((element) => {
+          const other = boxOf(element);
+          if (element.matches(".for-screen-readers")) return false;
+          return own.left < other.right && other.left < own.right && own.top < other.bottom && other.top < own.bottom;
+        });
+        const faults = [
+          own.top < body.top || own.bottom > Math.min(body.bottom, innerHeight) ? "out of sight" : "",
+          ...overlaps.map((element) => `over ${element.getAttribute("aria-label") ?? element.className}`),
+        ];
+        window.noted = { moved, faults: faults.filter(Boolean).join(", ") };
       }, Math.round(after.y - before.y));
       await page.mouse.up();
     }, { viewport, read });
   }
+}
+for (const [size, scene] of [["", "scene=4"], [" with large text", "scene=4&text=130"]]) {
+await check(`symbols, picker and footer in a small window${size}`, scene, "all usable", async (tools) => {
+  const { page } = tools;
+  await toCustom(tools, "Symbol");
+  await page.evaluate(async () => {
+    const sheet = [...document.querySelectorAll("[role=dialog]")].at(-1);
+    const body = sheet.querySelector(".picker-body");
+    const footer = sheet.querySelector(".actions").getBoundingClientRect();
+    const faults = [];
+    if (footer.bottom > innerHeight) faults.push("footer cut off");
+    const choices = sheet.querySelector(".picker-choices").getBoundingClientRect();
+    for (const part of [".glass-choice", ".colors", ".custom-color"]) {
+      const element = sheet.querySelector(part);
+      const past = Math.max(element.getBoundingClientRect().right, element.lastElementChild.getBoundingClientRect().right) - choices.right;
+      if (past > 1) faults.push(`${part} ${Math.round(past)} past the side`);
+    }
+    const { height } = sheet.querySelector(".symbols").getBoundingClientRect();
+    if (height < 80) faults.push(`symbols ${Math.round(height)} high`);
+    for (const part of [".symbols", ".colors", ".color-area", ".hue", ".glass-field:has([aria-label='Hex color'])"]) {
+      const element = sheet.querySelector(part);
+      element.scrollIntoView({ block: "nearest" });
+      const { top, bottom } = element.getBoundingClientRect();
+      const view = body.getBoundingClientRect();
+      if (top < view.top - 1 || bottom > view.bottom + 1 || bottom > footer.top) faults.push(`${part} out of reach`);
+    }
+    if (sheet.querySelector(".actions").getBoundingClientRect().top !== footer.top) faults.push("footer moved");
+    window.usable = faults.join(", ") || "all usable";
+  });
+}, { viewport: sizes[1], read: () => window.usable });
+}
+await check("custom color brought into sight when chosen", "scene=4", "in sight", async (tools) => {
+  await toCustom(tools, "Symbol");
+}, {
+  viewport: sizes[1],
+  read: () => {
+    const sheet = [...document.querySelectorAll("[role=dialog]")].at(-1);
+    const { bottom } = sheet.querySelector(".custom-color").getBoundingClientRect();
+    const view = sheet.querySelector(".picker-body").getBoundingClientRect();
+    return bottom <= view.bottom + 1 ? "in sight" : `${Math.round(bottom - view.bottom)} below`;
+  },
+});
+const reopened = () => document.querySelector('[role=dialog] input[aria-label="Hex color"]')?.value ?? "not shown";
+for (const [what, finish] of [
+  ["three digits and Return save", ({ press }) => press("Enter")],
+  ["three digits and Save", ({ page }) => page.getByRole("dialog", { name: "Change icon" }).getByRole("button", { name: "Save" }).click()],
+]) {
+  await check(what, "scene=4", "#00ff00", async (tools) => {
+    const { page, button } = tools;
+    await toCustom(tools, "Letter");
+    await page.getByRole("textbox", { name: "Hex color" }).fill("#0f0");
+    await finish(tools);
+    await page.getByRole("dialog", { name: "Change icon" }).waitFor({ state: "detached" });
+    await button("Change icon").click();
+    await page.getByRole("textbox", { name: "Hex color" }).waitFor();
+  }, { read: reopened });
 }
 
 await browser.close();

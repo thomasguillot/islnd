@@ -1,10 +1,15 @@
 import { TextField } from "@islnd/glass";
 import type { HexColor } from "@islnd/ui";
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { canBeHex, readHex, toHex, toHsv, type Hsv } from "../../icon/hsv";
 
-type Props = { color: HexColor; onChange: (color: HexColor) => void };
+type Props = {
+  color: HexColor;
+  /** True when it was just asked for, so it is scrolled into sight. */
+  isAskedFor: boolean;
+  onChange: (color: HexColor) => void;
+};
 
 const arrows: Record<string, [key: "saturation" | "brightness", way: number]> = {
   ArrowLeft: ["saturation", -1],
@@ -13,7 +18,7 @@ const arrows: Record<string, [key: "saturation" | "brightness", way: number]> = 
   ArrowUp: ["brightness", 1],
 };
 
-export function CustomColor({ color, onChange }: Props) {
+export function CustomColor({ color, isAskedFor, onChange }: Props) {
   const { t } = useTranslation();
   const note = useId();
   const [held, setHeld] = useState(() => toHsv(color));
@@ -28,6 +33,10 @@ export function CustomColor({ color, onChange }: Props) {
   useLayoutEffect(() => {
     latest.current = hsv;
   });
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isAskedFor) box.current!.scrollIntoView?.({ block: "nearest" });
+  }, []);
 
   function move(more: Partial<Hsv>) {
     const next = { ...latest.current, ...more };
@@ -50,13 +59,15 @@ export function CustomColor({ color, onChange }: Props) {
     if (next) take(next);
   }
 
+  /** Says whether the field holds a color. */
   function finish() {
-    if (typed === null) return;
+    if (typed === null) return true;
     const next = readHex(typed, true);
     setLeft(true);
-    if (!next) return;
+    if (!next) return false;
     take(next);
     setTyped(null);
+    return true;
   }
 
   function onArrow(event: KeyboardEvent) {
@@ -105,7 +116,7 @@ export function CustomColor({ color, onChange }: Props) {
   } as CSSProperties;
 
   return (
-    <div className="custom-color" role="group" aria-label={t("customColor.title")} style={places}>
+    <div ref={box} className="custom-color" role="group" aria-label={t("customColor.title")} style={places}>
       <div
         className="color-area"
         onPointerDown={(event) => {
@@ -146,9 +157,8 @@ export function CustomColor({ color, onChange }: Props) {
         onChange={type}
         onBlur={finish}
         onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          finish();
+          // Return goes on to Save, as in the other fields, unless there is no color to save.
+          if (event.key === "Enter" && !finish()) event.preventDefault();
         }}
       />
       {isInvalid && (

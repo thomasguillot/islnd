@@ -13,12 +13,14 @@ type Props = { draft: AppDraft; onPick: (kind: IconKind) => void };
 export function KindRow({ draft, onPick }: Props) {
   const { t } = useTranslation();
   return (
-    <Choice
-      label={t("icon.kinds")}
-      options={iconKinds.map((kind) => ({ value: kind, label: t(`icon.${kind}`), icon: <KindTile kind={kind} draft={draft} /> }))}
-      value={draft.choice.kind}
-      onChange={onPick}
-    />
+    <div className="kinds">
+      <Choice
+        label={t("icon.kinds")}
+        options={iconKinds.map((kind) => ({ value: kind, label: t(`icon.${kind}`), icon: <KindTile kind={kind} draft={draft} /> }))}
+        value={draft.choice.kind}
+        onChange={onPick}
+      />
+    </div>
   );
 }
 
