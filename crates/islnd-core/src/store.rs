@@ -6,7 +6,7 @@ use std::{
 
 use tempfile::NamedTempFile;
 
-use crate::{AppId, AppRecord, Error, IconSource, Paths, parse_address};
+use crate::{AppId, AppRecord, Error, IconSource, Paths, parse_address, record::SCHEMA};
 
 pub struct Store {
     dir: PathBuf,
@@ -37,6 +37,9 @@ impl Store {
     pub fn load(&self, id: &AppId) -> Result<AppRecord, Error> {
         let json = fs::read(self.file(id))?;
         let value: serde_json::Value = serde_json::from_slice(&json).map_err(format_error)?;
+        if value["schema"].as_f64() > Some(f64::from(SCHEMA)) {
+            return Err(Error::NewerVersion);
+        }
         // Deserializing a Url normalizes it, which would hide what the file really says.
         if let Some(address) = value["url"].as_str() {
             parse_address(address)?;

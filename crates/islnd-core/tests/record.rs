@@ -195,6 +195,19 @@ fn new_records_reject_unknown_presets() {
     assert!(AppRecord::new("Mail", url, IconSource::File("/tmp/a.png".into())).is_ok());
 }
 
+// The TypeScript tests hold the page's presets against the same list.
+#[test]
+fn what_popular_sites_do_is_known() {
+    let sites: Vec<(Url, bool, bool)> = serde_json::from_str(include_str!("known.json")).unwrap();
+    for (url, notifications, unread_count) in sites {
+        let expected = Detected {
+            notifications,
+            unread_count,
+        };
+        assert_eq!(known(&url), expected, "{url}");
+    }
+}
+
 #[test]
 fn has_presets() {
     let list: Vec<_> = presets().iter().map(|p| (p.slug, p.url)).collect();

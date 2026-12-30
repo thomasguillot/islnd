@@ -209,6 +209,12 @@ fn refresh_prints_a_line_per_app_and_carries_on_after_a_failure() {
         "Alpha: already up to date\nBeta: already up to date\nGamma: already up to date\n"
     );
 
+    fs::write(s.root.join("template/runtime-hash"), "b2\n").unwrap();
+    assert_eq!(
+        s.run(&["refresh"]).out,
+        "Alpha: updated\nBeta: updated\nGamma: updated\n"
+    );
+
     fs::write(s.root.join("template/version"), "2.0.0\n").unwrap();
     fs::remove_dir_all(s.app("Beta")).unwrap();
     let ran = s.run(&["refresh"]);

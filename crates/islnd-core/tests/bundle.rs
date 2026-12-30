@@ -38,6 +38,7 @@ fn setup() -> Setup {
         runtime,
         presets,
         version: "1.2.3".into(),
+        hash: Some("a1".into()),
         macos: 26,
     };
     Setup {

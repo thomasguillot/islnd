@@ -23,7 +23,7 @@ thread_local! {
 /// Reads what was saved last time and notes that the app was opened now.
 pub fn start(paths: Paths, id: AppId, home: &Url) -> SessionState {
     let mut saved = SessionState::load(&paths, &id);
-    saved.move_to(home);
+    saved.open_at(home);
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     saved.last_opened = now.ok().map(|now| now.as_secs());
     let keeper = Keeper {
@@ -165,6 +165,26 @@ mod tests {
                 .notifications
         );
         assert!(!start(paths(), id, &home("new")).detected.notifications);
+    }
+
+    #[test]
+    fn a_new_address_is_in_front_and_saved_as_soon_as_the_app_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = || Paths {
+            data: dir.path().into(),
+            apps: dir.path().join("Applications"),
+        };
+        let id = AppId::random();
+        let home = |host| Url::parse(&format!("https://{host}.test/")).unwrap();
+        start(paths(), id.clone(), &home("old"));
+        keep(|state| state.tabs = self::state("https://old.test/page", "Page").tabs);
+        keep(|state| state.move_to(&home("new")));
+        assert_eq!(SessionState::load(&paths(), &id).tabs.len(), 1);
+
+        let saved = start(paths(), id.clone(), &home("new"));
+        assert_eq!(saved.tabs[saved.active].url, home("new"));
+        assert_eq!(saved.tabs.len(), 2);
+        assert_eq!(SessionState::load(&paths(), &id), saved);
     }
 
     #[test]

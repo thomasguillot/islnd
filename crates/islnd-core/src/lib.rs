@@ -20,7 +20,7 @@ mod unread;
 pub use agent::{safari_user_agent, safari_version};
 pub use bundle::{
     Installed, Template, find_installed, install, installed, installed_all, installed_version,
-    macos_major,
+    is_current, macos_major,
 };
 pub use downloads::free_name;
 pub use filters::{Current, Filters, wants_filters};
@@ -108,6 +108,8 @@ pub enum Error {
     },
     #[error(transparent)]
     Io(#[from] io::Error),
+    #[error("This app was made with a newer islnd. Update islnd.")]
+    NewerVersion,
     #[error("The app's data couldn't be read: {0}")]
     Format(String),
     #[error("{name} failed: {output}")]

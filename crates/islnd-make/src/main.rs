@@ -220,6 +220,7 @@ fn template() -> Result<Template, String> {
         runtime: dir.join("islnd-runtime"),
         presets: dir.join("presets"),
         version,
+        hash: Template::hash_in(&dir),
         macos: macos_major(),
     })
 }

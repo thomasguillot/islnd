@@ -577,6 +577,7 @@ fn an_app_from_a_newer_islnd_keeps_its_name_and_still_opens() {
     f.make("Work");
     let record = fs::read_to_string(f.record(&id)).unwrap();
     let record = record.replace("\"schema\": 1", "\"schema\": 2");
+    let record = record.replace("\"url\":", "\"address\":");
     fs::write(f.record(&id), &record).unwrap();
 
     let app = &f.apps()[0];
@@ -1250,6 +1251,28 @@ fn an_update_reaches_closed_apps_and_waits_for_open_ones() {
     assert!(waiting.contains(&(true, true.into())));
     assert!(!waiting.contains(&(false, true.into())));
     assert!(f.record(&gone).is_file());
+}
+
+#[test]
+fn another_program_of_the_same_version_reaches_every_app() {
+    let f = fixture();
+    let open = f.make("Mail");
+    f.make("Work");
+    f.open_now(&open);
+    let hash = f.dir.path().join("template/runtime-hash");
+    fs::write(hash, "b2\n").unwrap();
+    let report = f.maker.refresh_all();
+    assert_eq!((report.updated, report.waiting, report.failed), (1, 1, 0));
+
+    let change = with(draft("t3", "Mail"), "icon", json!("keep"));
+    let change = with(change, "tabs", json!(false));
+    let changed = f.ok("change_app", json!({ "id": open, "draft": change }));
+    assert_eq!(changed["waitingForUpdate"], true);
+
+    f.mac.open.lock().unwrap().clear();
+    let report = f.maker.app_quit(&bundle_id(&open)).unwrap();
+    assert_eq!((report.updated, report.waiting), (1, 0));
+    assert_eq!(f.maker.refresh_all(), Default::default());
 }
 
 #[test]

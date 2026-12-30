@@ -14,7 +14,7 @@ use std::{
 use islnd_core::{
     AppId, AppRecord, Error, Filters, IconSource, Installed, Paths, Running, SessionState,
     SiteData, Store, Template, Trash, blocks, change, clear_data, create, delete, installed,
-    installed_all, installed_version, known, lock_app, parse_address, parse_name, presets, repair,
+    installed_all, is_current, known, lock_app, parse_address, parse_name, presets, repair,
     set_blocking, unrecorded,
 };
 use islnd_site::SiteInfo;
@@ -27,7 +27,7 @@ use crate::{
     dto::{
         App, BlockLists, Deleted, Details, Detected, Draft, DraftIcon, Library, Set, Site, Status,
     },
-    error::{ErrorCode, Failure, is_newer},
+    error::{ErrorCode, Failure},
     icons::{self, Icons},
     locked,
     look_ups::{self, LookUps},
@@ -123,7 +123,7 @@ impl Maker {
         for (id, record) in Store::new(paths).load_all()? {
             match record {
                 Ok(record) => records.push(record),
-                Err(e) if is_newer(&e) => match self.stand_in(&id) {
+                Err(Error::NewerVersion) => match self.stand_in(&id) {
                     Ok(record) => {
                         newer.insert(id);
                         records.push(record);
@@ -254,7 +254,7 @@ impl Maker {
             .map_err(|error| match error {
                 Error::Io(e) if e.kind() == ErrorKind::NotFound => ErrorCode::AppNotFound.into(),
                 Error::Io(e) => e.into(),
-                e if is_newer(&e) => e.into(),
+                Error::NewerVersion => error.into(),
                 e => Failure::new(ErrorCode::AppDamaged, e),
             })
     }
@@ -284,6 +284,7 @@ impl Maker {
             runtime,
             presets: dir.join("presets"),
             version: version.trim().to_owned(),
+            hash: Template::hash_in(dir),
             macos: self.setup.macos,
         })
     }
@@ -354,7 +355,7 @@ impl Maker {
             }
         });
         let (app, saved) = changed.map_err(|e| self.change_failure(&id, e))?;
-        if installed_version(&app).as_ref() == Some(&template.version) {
+        if is_current(&app, &saved, &template) {
             locked(&self.waiting).remove(&id);
         }
         Ok(self.current(&saved))
