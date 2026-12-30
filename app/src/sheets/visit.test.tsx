@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { anApp } from "../test/apps";
-import { backend, helpWanted, library, renderPage, resetBackend, settingsWanted } from "../test/page";
+import { appsRefreshed, backend, helpWanted, library, renderPage, resetBackend, settingsWanted } from "../test/page";
 
 beforeEach(() => resetBackend(anApp("Gmail", { open: true }), anApp("Work Docs")));
 
@@ -81,6 +81,60 @@ test("it still opens again when saving only worked the second time", async () =>
   await settled();
   await user.click(within(settingsOf("Gmail")!).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(backend.openApp).toHaveBeenCalledExactlyOnceWith("gmail"));
+});
+
+test("it opens again when it only quit after a question of its own", async () => {
+  const user = await start();
+  backend.quitApp.mockRejectedValueOnce({ code: "still_open", detail: null });
+  await ask("gmail");
+  await rename(user, "Gmail", "Mail");
+  await user.click(screen.getByRole("button", { name: "Quit and save" }));
+  await screen.findByRole("alert");
+  library.apps = [anApp("Gmail"), anApp("Work Docs")];
+  await act(async () => appsRefreshed());
+  await settled();
+  await user.click(within(settingsOf("Gmail")!).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(backend.openApp).toHaveBeenCalledExactlyOnceWith("gmail"));
+});
+
+test("it opens again when what couldn't be saved is discarded", async () => {
+  const user = await start();
+  backend.changeApp.mockRejectedValueOnce({ code: "unexpected", detail: null });
+  await ask("gmail");
+  await rename(user, "Gmail", "Mail");
+  await user.click(screen.getByRole("button", { name: "Quit and save" }));
+  await screen.findByRole("alert");
+  await settled();
+  await user.click(within(settingsOf("Gmail")!).getByRole("button", { name: "Cancel" }));
+  await user.click(await screen.findByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(backend.openApp).toHaveBeenCalledExactlyOnceWith("gmail"));
+});
+
+test("leaving the settings of an app that never quit opens nothing", async () => {
+  const user = await start();
+  await ask("gmail");
+  await settled();
+  await user.click(within(settingsOf("Gmail")!).getByRole("button", { name: "Cancel" }));
+  expect(settingsOf("Gmail")).toBeNull();
+  expect(backend.openApp).not.toHaveBeenCalled();
+});
+
+test("a new app that was begun and an open icon sheet stay", async () => {
+  const user = await start();
+  await user.click(screen.getByRole("button", { name: "New app" }));
+  await ask("gmail");
+  expect(settingsOf("Gmail")).toBeTruthy();
+  await settled();
+  await user.click(within(settingsOf("Gmail")!).getByRole("button", { name: "Change icon" }));
+  await screen.findByRole("dialog", { name: "Change icon" });
+  await ask("work-docs");
+  expect(settingsOf("Work Docs")).toBeNull();
+  await user.keyboard("{Escape}{Escape}");
+  await user.click(screen.getByRole("button", { name: "New app" }));
+  await user.keyboard("exa");
+  await ask("gmail");
+  expect(settingsOf("Gmail")).toBeNull();
+  expect(screen.getByRole("dialog", { name: "New app" })).toBeTruthy();
 });
 
 test("a switch is saved without opening the app again", async () => {

@@ -38,15 +38,16 @@ lists from easylist.to.
 
 There is no download yet, so [build it](#build) first. Then move `islnd.app` to the Applications
 folder, either `/Applications` or the one in your home folder. The apps it makes look for it only
-there, to refresh the block lists while islnd is closed. Anywhere else, the lists are only refreshed
-while islnd is open.
+there, to open their settings and to refresh the block lists while islnd is closed. Anywhere else,
+the lists are only refreshed while islnd is open.
 
 ### Using it
 
 1. Open islnd and click **New app**, or **Other website** if it's your first.
 2. Type the website's address, then click **Make app**.
 3. Open the app from islnd or your Applications folder, and sign in.
-4. To change an app, click the three dots beside its name and choose **Settings…**.
+4. To change an app, choose **Settings…** in its own menu, or behind the three dots beside its name
+   in islnd.
 
 The **?** in islnd's title bar opens the help.
 

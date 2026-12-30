@@ -75,10 +75,10 @@ export function App() {
     const app = library.apps.find(({ id }) => id === visit);
     const isFree = !cover || cover.kind === "menu" || ((cover.kind === "new" || cover.kind === "settings") && !holds.current);
     if (!app || !isFree) return;
-    rememberFocused();
+    sendTo(app.id);
     setHelpOpen(false);
     setCover({ kind: hasSettings(app) ? "settings" : "problem", id: app.id, isVisit: true });
-  }, [visit, library, cover, rememberFocused]);
+  }, [visit, library, cover, sendTo]);
 
   function pressHelp({ currentTarget }: MouseEvent<HTMLElement>) {
     remember(currentTarget);
@@ -220,7 +220,7 @@ export function App() {
           holds={holds}
           onDone={finishSettings}
           onDeleted={finishDelete}
-          onClose={close}
+          onClose={(hasQuit) => finishSettings(covered.id, hasQuit)}
         />
       )}
       {cover?.kind === "problem" && covered && problem && (

@@ -71,6 +71,10 @@ fn explain(title: &str, message: &str, mtm: MainThreadMarker) {
     alert.setMessageText(&NSString::from_str(title));
     alert.setInformativeText(&NSString::from_str(message));
     alert.addButtonWithTitle(ns_string!("OK"));
+    // Otherwise a forgotten message keeps the Mac from shutting down.
+    alert
+        .window()
+        .setPreventsApplicationTerminationWhenModal(false);
     window::activate(mtm);
     alert.runModal();
 }

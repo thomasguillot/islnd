@@ -21,12 +21,15 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
   const [isBusy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const running = useRef(false);
-  const hasQuit = useRef(false);
+  const [hasQuit, setHasQuit] = useState(false);
   const [wasRunning, setWasRunning] = useState(isRunning);
   // It may quit later, once a page of its own has been answered.
   if (wasRunning !== isRunning) {
     setWasRunning(isRunning);
-    if (!isRunning && failure?.code === "still_open") setFailure(null);
+    if (!isRunning && failure?.code === "still_open") {
+      setFailure(null);
+      setHasQuit(true);
+    }
   }
   const isSlow = useSlow(isBusy);
   const mustQuit = isOpen || failure?.code === "app_open" || failure?.code === "still_open";
@@ -39,9 +42,9 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
     try {
       if (mustQuit) {
         await quitApp(id);
-        hasQuit.current = true;
+        setHasQuit(true);
       }
-      await inTurn(id, () => change(hasQuit.current));
+      await inTurn(id, () => change(hasQuit || mustQuit));
     } catch (error) {
       setFailure(error as Failure);
     } finally {
@@ -55,6 +58,7 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
     isBusy,
     isSlow,
     mustQuit,
+    hasQuit,
     failure: isBusy ? null : failure,
     forgetFailure: () => setFailure(null),
   };

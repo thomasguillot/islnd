@@ -20,10 +20,12 @@ pub fn ask_for_settings(id: &AppId, paths: &Paths) -> io::Result<()> {
 
 /// The app whose settings are asked for. The note only counts once.
 pub fn take_wanted_settings(paths: &Paths) -> Option<AppId> {
-    let note = note(paths);
-    let written = fs::symlink_metadata(&note).and_then(|meta| meta.modified());
-    let id = fs::read_to_string(&note);
-    let _ = fs::remove_file(&note);
+    // Moved away first, so that one written meanwhile is left for the next time.
+    let taken = paths.data.join("settings-taken");
+    fs::rename(note(paths), &taken).ok()?;
+    let written = fs::symlink_metadata(&taken).and_then(|meta| meta.modified());
+    let id = fs::read_to_string(&taken);
+    let _ = fs::remove_file(&taken);
     // A clock that was set back makes a note look as if it came from the future.
     let age = SystemTime::now().duration_since(written.ok()?).ok()?;
     (age <= GOOD_FOR).then_some(())?;

@@ -27,7 +27,7 @@ type Props = {
   holds?: RefObject<boolean>;
   onDone: (id: string, hasQuit: boolean) => void;
   onDeleted: (app: App, leftovers: string[]) => void;
-  onClose: () => void;
+  onClose: (hasQuit: boolean) => void;
 };
 
 export function AppSheet({ app, preset, iconSet, blockLists, refresh, holds, onDone, onDeleted, onClose }: Props) {
@@ -72,10 +72,12 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, holds, onD
     return () => void (holds.current = false);
   }, [holds, isHeld]);
 
+  const close = () => onClose(work.hasQuit);
+
   function leave() {
     if (answer.isWaiting) answer.callOff();
     else if (wouldLose) setQuestion("discard");
-    else onClose();
+    else close();
   }
 
   function pickIcon(choice: IconChoice) {
@@ -101,7 +103,7 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, holds, onD
         isPicking={isPicking}
         onChangeIcon={() => setPicking(true)}
         onCancel={leave}
-        onUnchanged={onClose}
+        onUnchanged={close}
         onClear={() => setQuestion("clear")}
         onDelete={() => setQuestion("delete")}
       />
@@ -110,7 +112,7 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, holds, onD
           <IconSheet draft={draft} onSave={pickIcon} onClose={() => setPicking(false)} />
         </Suspense>
       )}
-      {question === "discard" && <DiscardSheet onDiscard={onClose} onClose={() => setQuestion(null)} />}
+      {question === "discard" && <DiscardSheet onDiscard={close} onClose={() => setQuestion(null)} />}
       {question === "clear" && app && (
         <ClearSheet
           app={app}
