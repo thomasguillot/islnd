@@ -16,9 +16,13 @@ pub enum Goal {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Asked(Instant);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stage {
     Open,
-    Asking(Goal, Instant),
+    /// Since when, and when the wait for its answer last started.
+    Asking(Goal, Asked, Instant),
     /// Leave was chosen, or there was nothing to ask.
     Closing(Goal),
     Stayed(Instant),
@@ -34,7 +38,15 @@ pub enum Next {
 impl Stage {
     pub fn goal(self) -> Option<Goal> {
         match self {
-            Self::Asking(goal, _) => Some(goal),
+            Self::Asking(goal, ..) => Some(goal),
+            _ => None,
+        }
+    }
+
+    /// Tells one time of asking from the next, as a page may answer the first one late.
+    pub fn asked(self) -> Option<Asked> {
+        match self {
+            Self::Asking(_, asked, _) => Some(asked),
             _ => None,
         }
     }
@@ -43,34 +55,34 @@ impl Stage {
     /// app is to quit now, its answer counts for that.
     pub fn ask(&mut self, wanted: Goal, now: Instant) -> bool {
         match self {
-            Self::Asking(goal, _) | Self::Closing(goal) => {
+            Self::Asking(goal, ..) | Self::Closing(goal) => {
                 if wanted == Goal::Quit {
                     *goal = wanted;
                 }
                 false
             }
             Self::Open | Self::Stayed(_) => {
-                *self = Self::Asking(wanted, now);
+                *self = Self::Asking(wanted, Asked(now), now);
                 true
             }
         }
     }
 
-    /// Gives a page that is being asked its full time again. Says whether it is.
-    pub fn wait(&mut self, now: Instant) -> bool {
-        if let Self::Asking(_, at) = self {
+    /// Gives a page that is being asked its full time again.
+    pub fn wait(&mut self, now: Instant) -> Option<Asked> {
+        if let Self::Asking(.., at) = self {
             *at = now;
         }
-        matches!(self, Self::Asking(..))
+        self.asked()
     }
 
     /// Whether a page never answered.
     pub fn hangs(self, now: Instant) -> bool {
-        matches!(self, Self::Asking(_, at) if now.duration_since(at) >= HANGS_AFTER)
+        matches!(self, Self::Asking(.., at) if now.duration_since(at) >= HANGS_AFTER)
     }
 
     pub fn answer(&mut self, leave: bool, now: Instant) {
-        if let Self::Asking(goal, _) = *self {
+        if let Self::Asking(goal, ..) = *self {
             *self = if leave {
                 Self::Closing(goal)
             } else {
@@ -82,7 +94,7 @@ impl Stage {
     /// The page is through with being asked. Unless its question is up, it had none.
     pub fn settled(&mut self, has_question: bool, now: Instant) -> Next {
         match *self {
-            Self::Asking(goal, _) if !has_question => {
+            Self::Asking(goal, ..) if !has_question => {
                 *self = Self::Stayed(now);
                 Next::Go(goal)
             }
@@ -117,7 +129,7 @@ impl Stage {
 
     /// The app doesn't quit after all.
     pub fn quit_cancelled(&mut self, now: Instant) {
-        if let Self::Asking(Goal::Quit, _) | Self::Closing(Goal::Quit) = *self {
+        if let Self::Asking(Goal::Quit, ..) | Self::Closing(Goal::Quit) = *self {
             *self = Self::Stayed(now);
         }
     }
@@ -136,10 +148,10 @@ mod tests {
     #[test]
     fn only_the_page_itself_says_that_it_has_no_question() {
         let now = Instant::now();
-        let mut stage = Stage::Asking(Goal::Close, now);
+        let mut stage = Stage::Asking(Goal::Close, Asked(now), now);
         assert_eq!(stage.closed(now), Next::Nothing);
         assert_eq!(stage.settled(true, now), Next::Nothing);
-        assert_eq!(stage, Stage::Asking(Goal::Close, now));
+        assert_eq!(stage, Stage::Asking(Goal::Close, Asked(now), now));
         assert_eq!(stage.settled(false, now), Next::Go(Goal::Close));
         assert_eq!(stage.settled(false, now), Next::Nothing);
     }
@@ -147,7 +159,7 @@ mod tests {
     #[test]
     fn a_page_that_stays_ignores_the_web_engine_for_a_while() {
         let now = Instant::now();
-        let mut stage = Stage::Asking(Goal::Close, now);
+        let mut stage = Stage::Asking(Goal::Close, Asked(now), now);
         stage.answer(false, now);
         let soon = now + Duration::from_millis(250);
         assert_eq!(stage.closed(soon), Next::Nothing);
@@ -158,7 +170,7 @@ mod tests {
     #[test]
     fn a_page_goes_once_when_leave_was_chosen() {
         let now = Instant::now();
-        let mut stage = Stage::Asking(Goal::Quit, now);
+        let mut stage = Stage::Asking(Goal::Quit, Asked(now), now);
         stage.answer(true, now);
         assert_eq!(stage.waited(now), Next::Go(Goal::Quit));
         assert_eq!(stage.closed(now), Next::Nothing);
@@ -169,7 +181,7 @@ mod tests {
     fn a_cancelled_quit_leaves_other_closings_alone() {
         let now = Instant::now();
         for goal in [Goal::Close, Goal::Quit] {
-            let mut stage = Stage::Asking(goal, now);
+            let mut stage = Stage::Asking(goal, Asked(now), now);
             stage.quit_cancelled(now);
             assert_eq!(stage == Stage::Stayed(now), goal == Goal::Quit);
         }
@@ -178,12 +190,12 @@ mod tests {
     #[test]
     fn a_page_that_never_answers_hangs() {
         let now = Instant::now();
-        let mut stage = Stage::Asking(Goal::Close, now);
+        let mut stage = Stage::Asking(Goal::Close, Asked(now), now);
         assert!(!stage.hangs(now) && stage.hangs(now + HANGS_AFTER));
         assert!(!Stage::Open.hangs(now + STAYS_FOR));
-        assert!(stage.wait(now + HANGS_AFTER));
+        assert_eq!(stage.wait(now + HANGS_AFTER), Some(Asked(now)));
         assert!(!stage.hangs(now + HANGS_AFTER) && stage.hangs(now + 2 * HANGS_AFTER));
-        assert!(!Stage::Stayed(now).wait(now));
+        assert_eq!(Stage::Stayed(now).wait(now), None);
     }
 
     #[test]
@@ -198,6 +210,17 @@ mod tests {
         assert!(!stage.ask(Goal::Close, now));
         stage = Stage::Stayed(now);
         assert!(stage.ask(Goal::Close, now));
+    }
+
+    #[test]
+    fn asking_again_after_stay_is_another_time() {
+        let now = Instant::now();
+        let mut stage = Stage::Open;
+        stage.ask(Goal::Close, now);
+        let first = stage.asked();
+        stage.answer(false, now);
+        stage.ask(Goal::Quit, now + Duration::from_millis(1));
+        assert!(stage.asked().is_some() && stage.asked() != first);
     }
 
     #[test]

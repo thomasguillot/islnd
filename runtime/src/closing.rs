@@ -56,11 +56,16 @@ pub fn ask(id: u32, goal: Goal) -> bool {
 /// Waits for a page that is being asked, and has the person decide if it takes too long.
 pub fn wait_for(id: u32) {
     let asked = change_site(id, |site| site.stage.wait(Instant::now()));
-    let Some(view) = view(id).filter(|_| asked == Some(true)) else {
+    let (Some(Some(asked)), Some(view)) = (asked, view(id)) else {
         return;
     };
     // The page runs this after its own check, and only gets to it once it is through.
-    let done = RcBlock::new(move |_: *mut AnyObject, _: *mut NSError| settled(id));
+    let done = RcBlock::new(move |_: *mut AnyObject, _: *mut NSError| {
+        // One that stayed and is asked again hasn't looked at the new question yet.
+        if read_site(id, |site| site.stage.asked()) == Some(Some(asked)) {
+            settled(id);
+        }
+    });
     unsafe { view.evaluateJavaScript_completionHandler(ns_string!("0"), Some(&done)) };
     later(HANGS_AFTER.as_secs_f64(), move || {
         let hangs = read_site(id, |site| site.stage.hangs(Instant::now())) == Some(true);
