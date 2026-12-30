@@ -129,6 +129,22 @@ fn a_new_address_opens_in_front_of_the_old_tabs_once() {
 }
 
 #[test]
+fn a_state_without_a_home_goes_by_the_host_it_saw_last() {
+    let new = url("https://new.test/");
+    for (seen, expected) in [
+        (Some("old.test"), vec![new.clone(), page(1)]),
+        (Some("new.test"), vec![page(1)]),
+        (None, vec![page(1)]),
+    ] {
+        let mut state = state(vec![page(1)], 0);
+        state.detected_for = seen.map(str::to_owned);
+        state.open_at(&new);
+        assert_eq!(addresses(&state.tabs), expected, "{seen:?}");
+        assert_eq!(state.active, 0);
+    }
+}
+
+#[test]
 fn a_new_address_that_is_open_already_comes_to_the_front() {
     let mut state = state(vec![page(1), page(2)], 0);
     state.open_at(&page(1));

@@ -198,7 +198,12 @@ impl SessionState {
 
     /// For the start of the app: a new address opens in front of the tabs from before.
     pub fn open_at(&mut self, home: &Url) {
-        if self.home.as_ref().is_some_and(|before| before != home) {
+        let is_new = match &self.home {
+            Some(before) => before != home,
+            // Saved before the address was, but the host already.
+            None => self.detected_for.is_some() && self.detected_for.as_deref() != home.host_str(),
+        };
+        if is_new {
             let open = self.tabs.iter().position(|tab| tab.url == *home);
             self.active = open.unwrap_or_else(|| {
                 self.tabs.insert(0, SavedTab::untitled(home));
