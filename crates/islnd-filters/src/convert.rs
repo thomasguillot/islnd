@@ -51,6 +51,7 @@ const PANIC_WORK: usize = 5000;
 /// How the crate starts the pattern for a host.
 const HOST_START: &str = r"^[^:]+:(//)?([^/]+\.)?";
 const SEPARATOR: &str = "[^a-zA-Z0-9_.%-]";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
     pub id: String,
@@ -168,7 +169,7 @@ fn bytes(rules: &[String]) -> usize {
 #[derive(Clone)]
 struct Rule {
     rule: CbRule,
-    /// WebKit knows this type and the crate doesn't.
+    /// WebKit's type "other", which the crate doesn't know. Its type "ping" lets beacons through.
     ping: bool,
 }
 
@@ -186,7 +187,7 @@ impl Rule {
         }
         let mut rule = serde_json::to_value(&self.rule)?;
         if let Some(types) = rule["trigger"]["resource-type"].as_array_mut() {
-            types.extend(self.ping.then(|| "ping".into()));
+            types.extend(self.ping.then(|| "other".into()));
             // The crate gives them in another order each time.
             types.sort_by(|one, other| one.as_str().cmp(&other.as_str()));
         }

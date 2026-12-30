@@ -272,6 +272,65 @@ fn a_part_that_no_longer_opens_is_made_again_within_the_week() {
     assert!(data.lists().iter().all(|id| data.opens(id)));
 }
 
+fn hashed(current: &Current) -> Vec<&String> {
+    current.hashes.keys().collect()
+}
+
+// Such a file can still open, and stop every page from loading.
+fn a_file_with_a_byte_changed_is_made_again() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let current = data.filters.current().unwrap();
+    assert_eq!(hashed(&current), current.lists.iter().collect::<Vec<_>>());
+    let file = data.filters.compiled().join(&data.files("compiled")[0]);
+    let other = data.compiled()[1].clone();
+    let mut now = NOW;
+    let places: [fn(usize) -> usize; 2] = [|length| length / 2, |length| length - 10];
+    for (round, place) in places.into_iter().enumerate() {
+        let mut bytes = fs::read(&file).unwrap();
+        let at = place(bytes.len());
+        bytes[at] ^= 1;
+        fs::write(&file, &bytes).unwrap();
+        let lately = data.filters.tried().unwrap() + 60;
+        assert_eq!(data.refresh(&server, lately), Outcome::Current);
+        now += 2 * 60 * 60;
+        assert_eq!(data.refresh(&server, now), Outcome::Updated);
+        assert_eq!(server.asked(), 4 + 2 * round);
+        assert_ne!(fs::read(&file).unwrap(), bytes);
+        assert!(data.lists().iter().all(|id| data.opens(id)));
+        // An app may be using the other one.
+        assert_eq!(data.compiled()[1], other);
+        now += 2 * 60 * 60;
+        assert_eq!(data.refresh(&server, now), Outcome::Current);
+        assert_eq!(server.asked(), 4 + 2 * round);
+    }
+}
+
+// As current.json was before. Nothing says whether such files are whole.
+fn lists_saved_without_hashes_are_made_again_once() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let before = data.compiled();
+    let old = Current {
+        hashes: Default::default(),
+        ..data.filters.current().unwrap()
+    };
+    data.filters.save(&old).unwrap();
+    let later = NOW + 2 * 60 * 60;
+    assert_eq!(data.refresh(&server, later), Outcome::Updated);
+    assert_eq!(server.asked(), 4);
+    assert!(
+        data.compiled()
+            .iter()
+            .zip(&before)
+            .all(|(new, old)| new != old)
+    );
+    let current = data.filters.current().unwrap();
+    assert_eq!(hashed(&current), current.lists.iter().collect::<Vec<_>>());
+    assert_eq!(data.refresh(&server, later + 2 * 60 * 60), Outcome::Current);
+    assert_eq!(server.asked(), 4);
+}
+
 fn new_versions_replace_the_old_ones() {
     let (server, data) = (Server::with_lists(), Data::new());
     data.refresh(&server, NOW);
@@ -581,6 +640,26 @@ fn the_program_makes_a_damaged_part_again() {
     assert!(data.lists().iter().all(|id| data.opens(id)));
 }
 
+// As when WebKit never answers: the program ends itself, and its turn with it.
+fn the_program_ends_when_its_time_is_up() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    an_app(&data);
+    server.served.lock().unwrap().delay = Duration::from_secs(8);
+    let started = Instant::now();
+    let status = Command::new(env!("CARGO_BIN_EXE_islnd"))
+        .arg("--update-filters")
+        .env("ISLND_DATA", data.dir.path())
+        .env("ISLND_FILTERS", &server.base)
+        .env("ISLND_FILTERS_SECONDS", "1")
+        .env_remove("ISLND_APPS")
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+    assert!(started.elapsed() < Duration::from_secs(6));
+    assert!(data.filters.lock().unwrap().is_some());
+    assert_eq!(data.filters.current(), None);
+}
+
 fn the_program_leaves_at_once_when_no_app_blocks() {
     let (server, data) = (Server::with_lists(), Data::new());
     assert_eq!(program(&data, &server, |_| {}).code(), Some(0));
@@ -622,9 +701,36 @@ fn the_program_says_when_it_failed() {
     assert_eq!(data.filters.current(), None);
 }
 
+fn the_program_says_in_one_line_why_it_refused_a_list() {
+    let slow: String = (0..9_000).map(|n| format!("/a{n}*b*c.js\n")).collect();
+    let odd = "||a.test/$domain=xn--\u{e9}$script,domain=a.test\n".repeat(20_000);
+    let large = "||ads.test^\n".repeat(1_000_000);
+    for (rules, why) in [
+        (slow, "take WebKit too long"),
+        (odd, "take WebKit too long"),
+        (large, "too large"),
+    ] {
+        let (server, data) = (Server::with_lists(), Data::new());
+        an_app(&data);
+        server.publish("easylist", NEWER, &rules);
+        let output = Command::new(env!("CARGO_BIN_EXE_islnd"))
+            .arg("--update-filters")
+            .env("ISLND_DATA", data.dir.path())
+            .env("ISLND_FILTERS", &server.base)
+            .env_remove("ISLND_APPS")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(said.contains(why), "{said:?}");
+        assert_eq!(said.lines().count(), 1, "{said:?}");
+        assert_eq!(data.filters.current(), None);
+    }
+}
+
 // WebKit answers on the main thread, which the usual test runner doesn't give a test.
 fn main() {
-    let tests: [(&str, fn()); 23] = [
+    let tests: [(&str, fn()); 27] = [
         (
             "a first run compiles every part",
             a_first_run_compiles_every_part,
@@ -640,6 +746,14 @@ fn main() {
         (
             "a part that no longer opens is made again",
             a_part_that_no_longer_opens_is_made_again_within_the_week,
+        ),
+        (
+            "a file with a byte changed is made again",
+            a_file_with_a_byte_changed_is_made_again,
+        ),
+        (
+            "lists saved without hashes are made again once",
+            lists_saved_without_hashes_are_made_again_once,
         ),
         (
             "new versions replace the old ones",
@@ -693,6 +807,10 @@ fn main() {
             the_program_makes_a_damaged_part_again,
         ),
         (
+            "the program ends when its time is up",
+            the_program_ends_when_its_time_is_up,
+        ),
+        (
             "the program leaves at once when no app blocks",
             the_program_leaves_at_once_when_no_app_blocks,
         ),
@@ -707,6 +825,10 @@ fn main() {
         (
             "the program says when it failed",
             the_program_says_when_it_failed,
+        ),
+        (
+            "the program says in one line why it refused a list",
+            the_program_says_in_one_line_why_it_refused_a_list,
         ),
     ];
     let wanted = env::args().nth(1).filter(|arg| !arg.starts_with('-'));

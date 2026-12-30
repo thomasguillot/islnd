@@ -45,7 +45,7 @@ fn main() {
     let mtm = MainThreadMarker::new().unwrap();
     NSApplication::sharedApplication(mtm)
         .setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
-    let tests: [(&str, fn()); 10] = [
+    let tests: [(&str, fn()); 12] = [
         ("a compiled list opens again", a_compiled_list_opens_again),
         (
             "a missing or cut file gives none",
@@ -73,6 +73,14 @@ fn main() {
         (
             "as many rules for sites as allowed compile",
             as_many_rules_for_sites_as_allowed_compile,
+        ),
+        (
+            "the deepest selector allowed compiles",
+            the_deepest_selector_allowed_compiles,
+        ),
+        (
+            "a ping rule stops beacons and link pings only",
+            a_ping_rule_stops_beacons_and_link_pings_only,
         ),
     ];
     for (name, test) in tests {
@@ -243,6 +251,44 @@ fn as_many_rules_for_sites_as_allowed_compile() {
     let folder = tempfile::tempdir().unwrap();
     let list: String = (0..60_000).map(|n| format!("a{n}.test##.a\n")).collect();
     assert_eq!(compiled(folder.path(), "sites", &rules(&list)), Ok(()));
+}
+
+fn the_deepest_selector_allowed_compiles() {
+    let folder = tempfile::tempdir().unwrap();
+    for kind in [":not(", ":is("] {
+        let levels = 998 / (kind.len() + 1);
+        let list = format!("##{}.a{}", kind.repeat(levels), ")".repeat(levels));
+        let json = rules(&format!("##.b\n{list}"));
+        assert!(json.contains(kind));
+        assert_eq!(compiled(folder.path(), "deep", &json), Ok(()));
+    }
+}
+
+fn a_ping_rule_stops_beacons_and_link_pings_only() {
+    let server = Server::new();
+    let asked = |list| {
+        let page = Page::open(&server, "127.0.0.1", list);
+        server.take_asked();
+        let there = format!("http://localhost:{}", server.port);
+        page.ask(&format!(
+            "navigator.sendBeacon('{there}/beacon');
+            const link = document.createElement('a');
+            link.href = '#here';
+            link.ping = '{there}/ping';
+            document.body.append(link);
+            link.click();
+            fetch('{there}/fetch', {{ mode: 'no-cors' }});
+            new Image().src = '{there}/image';
+            ''"
+        ));
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(1) {
+            turn();
+        }
+        server.take_asked()
+    };
+    assert_eq!(asked("||a.test^"), ["/beacon", "/fetch", "/image", "/ping"]);
+    assert_eq!(asked("||localhost^$ping"), ["/fetch", "/image"]);
 }
 
 fn rules(list: &str) -> String {

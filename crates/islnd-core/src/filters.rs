@@ -1,10 +1,11 @@
 use std::{
+    collections::BTreeMap,
     fs::{self, File, TryLockError},
     io,
     path::PathBuf,
 };
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{Error, Paths, SessionState, Store, blocks, store::write_atomically};
 
@@ -24,6 +25,16 @@ pub struct Current {
     pub schema: u32,
     pub checked: u64,
     pub lists: Vec<String>,
+    /// By list name, of the compiled file. Only islnd's refresh looks at them.
+    #[serde(default, deserialize_with = "readable")]
+    pub hashes: BTreeMap<String, String>,
+}
+
+fn readable<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, String>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 impl Filters {

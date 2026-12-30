@@ -92,6 +92,7 @@ fn name_lists(names: &[&str]) {
         schema: 1,
         checked,
         lists,
+        hashes: Default::default(),
     };
     filters().save(&current).unwrap();
 }

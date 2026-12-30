@@ -56,7 +56,12 @@ mod tests {
         let second = claim(&data);
         assert!(matches!(second, Claim::Theirs(Some(id)) if id == process::id() as i32));
 
-        drop(first);
+        // A program another test is starting holds a copy of the file for a moment, and
+        // with it the lock, unless it is given up first.
+        let Claim::Ours(lock) = first else {
+            unreachable!("claimed above");
+        };
+        lock.unlock().unwrap();
         assert!(matches!(claim(&data), Claim::Ours(_)));
     }
 
