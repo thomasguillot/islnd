@@ -14,7 +14,8 @@ use crate::pages;
 // thread, as their types make sure, and every argument is alive and of the kind the method takes.
 
 // Made by packages/cookies/scripts/build.mjs.
-const RULES: &str = include_str!("../cookies/page-rules.js");
+const PAGE_RULES: &str = include_str!("../cookies/page-rules.js");
+const FRAME_RULES: &str = include_str!("../cookies/frame-rules.js");
 const SCRIPT: &str = include_str!("../cookies/reject.js");
 const PLACES: &str = "\"__SIGN_IN__\"";
 
@@ -45,7 +46,7 @@ pub fn switch(record: &AppRecord) {
     let mtm = MainThreadMarker::new().expect("settings are applied on the main thread");
     let ours = scripts(mtm);
     pages::change_scripts(|scripts| {
-        scripts.retain(|script| !pages::starts_with(script, notice(SCRIPT)));
+        scripts.retain(|script| !pages::starts_with(script, notice(FRAME_RULES)));
         scripts.extend_from_slice(&ours);
     });
 }
@@ -57,7 +58,7 @@ fn notice(script: &str) -> &str {
 
 fn make(mtm: MainThreadMarker) -> Scripts {
     // Only pages get the many rules, as a site can hold dozens of frames.
-    [(RULES, true), (&with_places(), false)].map(|(source, only_pages)| unsafe {
+    [(PAGE_RULES, true), (&for_all(), false)].map(|(source, only_pages)| unsafe {
         WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
             WKUserScript::alloc(mtm),
             &NSString::from_str(source),
@@ -68,12 +69,13 @@ fn make(mtm: MainThreadMarker) -> Scripts {
     })
 }
 
-fn with_places() -> String {
+fn for_all() -> String {
     let places: Vec<_> = SIGN_IN
         .iter()
         .map(|place| format!("\"{}\"", place.name()))
         .collect();
-    SCRIPT.replacen(PLACES, &places.join(","), 1)
+    let script = SCRIPT.replacen(PLACES, &places.join(","), 1);
+    format!("{FRAME_RULES}{script}")
 }
 
 #[cfg(test)]
@@ -83,7 +85,7 @@ mod tests {
     #[test]
     fn the_script_knows_where_people_sign_in() {
         assert_eq!(SCRIPT.matches(PLACES).count(), 1);
-        let script = with_places();
+        let script = for_all();
         assert!(script.contains(r#"signInPlaces = ["accounts.google.com","#));
         assert!(script.contains(r#""github.com/login""#));
         for place in SIGN_IN {
@@ -94,8 +96,8 @@ mod tests {
 
     #[test]
     fn both_parts_are_told_apart_from_other_scripts_and_kept_small_by_the_web_engine() {
-        assert_eq!(notice(RULES), notice(SCRIPT));
-        assert!(notice(SCRIPT).contains("Autoconsent"));
-        assert!(RULES.is_ascii() && SCRIPT.is_ascii());
+        assert_eq!(notice(PAGE_RULES), notice(FRAME_RULES));
+        assert!(notice(FRAME_RULES).contains("Autoconsent"));
+        assert!(PAGE_RULES.is_ascii() && for_all().is_ascii());
     }
 }

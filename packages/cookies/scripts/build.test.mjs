@@ -1,35 +1,29 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { chooseAll, make } from "./build.mjs";
-import { uses } from "./choose.mjs";
+import { make } from "./build.mjs";
 
 const { files, counts } = await make();
-const { rules } = chooseAll();
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("what the apps get is what this builds", () => {
   for (const [name, text] of Object.entries(files)) {
-    const built = readFileSync(new URL(`../../../runtime/cookies/${name}`, import.meta.url), "utf8");
-    expect(built === text, `run "pnpm --dir packages/cookies build" for ${name}`).toBe(true);
+    expect(read(`../../../runtime/cookies/${name}`) === text, `run "pnpm --dir packages/cookies build" for ${name}`).toBe(true);
   }
 });
 
-test("no rule hides, changes the look of a page or needs its code", () => {
-  const names = ["eval", "hide", "stylesheet", "setStyle", "addStyle", "removeClass"];
-  for (const { name, detectCmp, detectPopup, optOut, optIn } of rules) {
-    for (const steps of [detectCmp, detectPopup, optOut]) expect(uses(steps, names), name).toBe(false);
-    expect(optIn, name).toEqual([]);
+test("the files with the library's selectors say so", () => {
+  for (const text of [files["page-rules.js"], files["frame-rules.js"], read("./more-rules.mjs")]) {
+    expect(text.slice(0, 500)).toMatch(/Autoconsent 19\.6\.0[^]*Mozilla Public License 2\.0/);
+    expect(text.slice(0, 500)).toContain("https://www.npmjs.com/package/@duckduckgo/autoconsent/v/19.6.0");
   }
 });
 
-test("the script holds no code for the page, no guessing and no way to talk to the app", () => {
-  for (const [name, text] of Object.entries(files)) {
-    expect(text, name).not.toMatch(/\beval\(|new Function|postMessage|messageHandlers|XMLHttpRequest|fetch\(|importScripts/);
-    expect(text, name).not.toMatch(/setUserDisagreeToAll|Didomi\.|window\.Cookiebot/);
-    expect(text, name).not.toMatch(/[^\x00-\x7f]/);
-  }
+test("the script has no code of the library, runs no other and talks to nobody", () => {
+  const script = files["reject.js"];
+  expect(script).not.toMatch(/\beval\(|new Function|postMessage|messageHandlers|XMLHttpRequest|fetch\(|autoconsent|detectCmp/i);
+  for (const text of Object.values(files)) expect(text).not.toMatch(/[^\x00-\x7f]/);
 });
 
 test("the numbers in the README are right", () => {
-  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  for (const count of Object.values(counts)) expect(readme).toMatch(new RegExp(`\\b${count.toLocaleString("en-US")}\\b`));
+  for (const count of Object.values(counts)) expect(read("../README.md")).toMatch(new RegExp(`\\b${count.toLocaleString("en-US")}\\b`));
 });

@@ -17,15 +17,17 @@ islnd is open.
 ## Cookie banners
 
 With "Reject cookie banners" on, a made app looks at each page for a cookie banner and
-clicks in it to reject. It is on for new apps, and off for those made before there was
-such a switch. This happens on your Mac: nothing is sent anywhere, and nothing about
-the sites is kept, except for a note in the site's own storage that a banner was just
-answered.
+clicks the button in it that rejects, once. It is on for new apps, and off for those made
+before there was such a switch. This happens on your Mac: nothing is sent anywhere, and
+nothing about the sites is kept, except for a note in the site's own storage that a banner
+was just answered.
 
-It never accepts for you. A banner stays if islnd doesn't know it, or if it can't be
-rejected. So does any on the sign-in pages islnd knows, such as Google's. The clicks go by
-fixed rules, which only change with islnd. If a page misbehaves, turn the switch off
-in the app's settings and load the page again.
+It only clicks a button that says it rejects, in one of 13 languages, and that lies in a
+banner about cookies. It never accepts, never opens a banner's settings, and leaves a
+banner alone when saying no means paying. So a banner stays if islnd doesn't know it, if it
+has no such button, or if it is on one of the sign-in pages islnd knows, such as Google's.
+A page can tell that a script clicked. What islnd knows only changes with islnd. If a page
+misbehaves, turn the switch off in the app's settings and load the page again.
 
 ## How it fits together
 
@@ -39,8 +41,9 @@ in the app's settings and load the page again.
   WebKit's rules, which `crates/islnd-rules` compiles and opens.
 - `packages/ui` holds the colors, type and icon artwork.
 - `packages/glass` holds the glass buttons, switches, fields, menus and sheets.
-- `packages/cookies` turns DuckDuckGo's Autoconsent into the script that rejects
-  cookie banners. After a change there, run `pnpm --dir packages/cookies build`.
+- `packages/cookies` holds the script that rejects cookie banners, and picks what it
+  knows about them from DuckDuckGo's Autoconsent. After a change there, run
+  `pnpm --dir packages/cookies build`.
 - `packages/help` holds the questions and answers that islnd and the website show.
 - `site/` is the website, with a README of its own.
 
@@ -130,8 +133,8 @@ MIT, see [LICENSE](LICENSE). The app uses [Phosphor icons](https://phosphoricons
 (MIT) and [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
 (SIL Open Font License), and the glass components of
 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass) (MIT). The apps it
-makes hold rules and code of
-[Autoconsent](https://github.com/duckduckgo/autoconsent) (MPL-2.0), changed as
+makes hold selectors of
+[Autoconsent](https://github.com/duckduckgo/autoconsent) (MPL-2.0), picked as
 [described here](packages/cookies/README.md). It downloads
 [EasyList and EasyPrivacy](https://easylist.to) (GPL-3.0 or CC BY-SA 3.0). Help >
 Licenses in islnd lists everything else it includes, with the notices.

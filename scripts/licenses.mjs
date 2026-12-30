@@ -239,7 +239,7 @@ export function document(root) {
     .filter(({ license }) => license.includes("MPL-2.0"))
     .map(({ kind, name, version }) =>
       kind === "npm"
-        ? `  https://www.npmjs.com/package/${name}/v/${version}, and what islnd changed in it at\n    https://github.com/thomasguillot/islnd/tree/main/packages/cookies`
+        ? `  https://www.npmjs.com/package/${name}/v/${version}, and what islnd picks from it at\n    https://github.com/thomasguillot/islnd/tree/main/packages/cookies`
         : `  https://crates.io/crates/${name}/${version}`,
     )
     .join("\n");

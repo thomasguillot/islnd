@@ -1,5 +1,5 @@
-/** Null for what isn't an address. `URL.parse` is newer than the oldest macOS islnd runs on. */
 export function toUrl(address: string, base?: string): URL | null {
+  // `URL.parse` is newer than the oldest macOS islnd runs on.
   try {
     return new URL(address, base);
   } catch {
