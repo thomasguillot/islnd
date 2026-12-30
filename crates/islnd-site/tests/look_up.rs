@@ -563,3 +563,43 @@ fn a_claim_of_a_huge_icon_is_not_believed() {
     });
     assert_eq!(icon.unwrap().pixels, Some(64));
 }
+
+#[test]
+fn a_site_that_gives_no_http_answer_is_unreached() {
+    let nobody = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap()
+    };
+    let silent = Server::new(|_| Reply::Silent);
+    let plain = Server::new(|_| html("<title>Plain</title>"));
+    let over_tls = format!("https://{}/", plain.address);
+    for url in [
+        format!("http://{nobody}/").parse().unwrap(),
+        silent.url("/"),
+        over_tls.parse().unwrap(),
+    ] {
+        let info = look_up(&url, AGENT, &AtomicBool::new(false), keep);
+        assert!(info.unreached, "{url}");
+    }
+}
+
+#[test]
+fn any_http_answer_reaches_the_site() {
+    for status in [404, 500] {
+        let server = Server::new(move |_| Reply::Status(status));
+        assert!(!find(&server).unreached, "{status}");
+    }
+    let bare = Server::new(|path| match path {
+        "/" => html(""),
+        _ => Reply::Status(404),
+    });
+    assert!(!find(&bare).unreached);
+    let nowhere = Server::new(|_| Reply::To("http://127.0.0.1:1/".to_owned()));
+    assert!(!find(&nowhere).unreached);
+}
+
+#[test]
+fn a_slow_site_that_began_to_answer_is_reached() {
+    let server = Server::new(|_| Reply::Stall(b"<!doctype html>".to_vec()));
+    assert!(!find(&server).unreached);
+}

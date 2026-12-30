@@ -11,9 +11,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use islnd_app::{
-    COMMANDS, ErrorCode, Failure, Found, Maker, Setup, System, builder, context, wakes,
-};
+use islnd_app::{COMMANDS, ErrorCode, Failure, Maker, Setup, System, builder, context, wakes};
 use islnd_core::{
     AppId, Current, Detected, Error, Filters, Paths, Running, SessionState, SiteData, Trash, known,
     lock_app,
@@ -94,7 +92,7 @@ impl System for Fake {
     }
 
     // A host that starts with "slow" answers only once it is told to stop.
-    fn look_up(&self, url: &Url, stop: &AtomicBool) -> Found {
+    fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
         self.0.look_ups.fetch_add(1, Ordering::SeqCst);
         if url.host_str().is_some_and(|host| host.starts_with("slow")) {
             let until = Instant::now() + Duration::from_secs(10);
@@ -103,7 +101,7 @@ impl System for Fake {
             }
             self.0.stopped.fetch_add(1, Ordering::SeqCst);
         }
-        let site = SiteInfo {
+        SiteInfo {
             name: Some("Example".into()),
             icon: Some(SiteIcon {
                 bytes: vec![0],
@@ -114,10 +112,7 @@ impl System for Fake {
                 },
                 pixels: None,
             }),
-        };
-        Found {
-            site,
-            answered: url.host_str() != Some("away.example.com"),
+            unreached: url.host_str() == Some("away.example.com"),
         }
     }
 

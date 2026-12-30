@@ -3,13 +3,12 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use islnd_site::ImageKind;
+use islnd_site::{ImageKind, SiteInfo};
 use url::Url;
 
 use crate::{
     dto::{Site, SiteImage},
     locked, picture,
-    reach::Found,
 };
 
 /// Only one look up counts at a time: starting another cancels it.
@@ -29,11 +28,11 @@ impl LookUps {
     }
 }
 
-pub fn site(url: &Url, Found { site, answered }: Found) -> Site {
+pub fn site(url: &Url, found: SiteInfo) -> Site {
     Site {
         url: url.to_string(),
-        name: site.name,
-        icon: site.icon.and_then(|icon| {
+        name: found.name,
+        icon: found.icon.and_then(|icon| {
             let (kind, mime) = match icon.kind {
                 ImageKind::Png => ("png", "image/png"),
                 ImageKind::Jpeg => ("jpeg", "image/jpeg"),
@@ -46,6 +45,6 @@ pub fn site(url: &Url, Found { site, answered }: Found) -> Site {
                 kind,
             })
         }),
-        answered,
+        answered: !found.unreached,
     }
 }

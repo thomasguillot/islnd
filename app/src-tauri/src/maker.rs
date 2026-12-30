@@ -17,6 +17,7 @@ use islnd_core::{
     installed_all, installed_version, known, lock_app, parse_address, parse_name, presets, repair,
     set_blocking, unrecorded,
 };
+use islnd_site::SiteInfo;
 use serde_json::Value;
 use tempfile::NamedTempFile;
 use url::Url;
@@ -31,7 +32,6 @@ use crate::{
     locked,
     look_ups::{self, LookUps},
     picture,
-    reach::Found,
 };
 
 const TOKEN_LIMIT: usize = 128;
@@ -50,7 +50,7 @@ pub trait System: Running + Trash + Send + Sync {
     fn ask_to_quit(&self, bundle_id: &str);
     /// Says whether System Settings could be asked to show the address.
     fn open_settings(&self, address: &str) -> bool;
-    fn look_up(&self, url: &Url, stop: &AtomicBool) -> Found;
+    fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo;
     /// None when the person picked nothing.
     fn choose_picture(&self) -> Option<PathBuf>;
     /// Gives a PNG of an SVG or ICO.
