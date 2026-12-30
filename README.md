@@ -14,6 +14,8 @@ It runs on macOS 13 or later, on Apple silicon.
 - `crates/islnd-core` holds the logic both share, `crates/islnd-site` reads a
   website's name and icon, and `crates/islnd-make` is a command line tool that
   makes apps.
+- `crates/islnd-filters` downloads EasyList and EasyPrivacy and turns them into
+  WebKit's rules, which `crates/islnd-rules` compiles and opens.
 - `packages/ui` holds the colors, type and icon artwork.
 
 ## What you need
@@ -38,6 +40,13 @@ install anything.
 `scripts/build-app.sh --for-tests` makes `target/debug/islnd.app` with its own
 bundle ID. It takes its folders from `ISLND_DATA`, `ISLND_APPS` and
 `ISLND_TEMPLATE`, and must never ship. The same variables work with `islnd-make`.
+
+A debug build with `ISLND_DATA` set doesn't download the block lists. To try
+that, serve `easylist.txt` and `easyprivacy.txt` on this Mac and set
+`ISLND_FILTERS` to their address, which has to start with `http://127.0.0.1`.
+
+While islnd is closed, the apps it made start it to refresh the lists. A debug
+build of the runtime only does so with the program in `ISLND_PROGRAM`.
 
 To try the app's screens in a browser with made-up apps:
 
@@ -68,5 +77,6 @@ pnpm --dir app exec playwright-core install webkit
 
 MIT, see [LICENSE](LICENSE). The app uses [Phosphor icons](https://phosphoricons.com)
 (MIT) and [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
-(SIL Open Font License). Help > Licenses in islnd lists everything else it
+(SIL Open Font License), and downloads [EasyList and EasyPrivacy](https://easylist.to)
+(GPL-3.0 or CC BY-SA 3.0). Help > Licenses in islnd lists everything else it
 includes, with the notices.

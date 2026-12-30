@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter, Runtime, State, async_runtime::spawn_blocking};
 use crate::{
     dto::{App, Deleted, Details, Draft, Library, Refreshed, Site},
     error::{ErrorCode, Failure},
+    filters,
     maker::Maker,
 };
 
@@ -64,13 +65,30 @@ pub async fn cancel_look_up(maker: Shared<'_>) -> Result<(), Failure> {
 }
 
 #[tauri::command]
-pub async fn make_app(maker: Shared<'_>, draft: Draft) -> Result<App, Failure> {
-    run(maker, move |maker| maker.make(&draft)).await
+pub async fn make_app<R: Runtime>(
+    app: AppHandle<R>,
+    maker: Shared<'_>,
+    draft: Draft,
+) -> Result<App, Failure> {
+    let made = run(maker, move |maker| maker.make(&draft)).await;
+    if made.is_ok() {
+        filters::check_soon(&app);
+    }
+    made
 }
 
 #[tauri::command]
-pub async fn change_app(maker: Shared<'_>, id: String, draft: Draft) -> Result<App, Failure> {
-    run(maker, move |maker| maker.change(&id, &draft)).await
+pub async fn change_app<R: Runtime>(
+    app: AppHandle<R>,
+    maker: Shared<'_>,
+    id: String,
+    draft: Draft,
+) -> Result<App, Failure> {
+    let changed = run(maker, move |maker| maker.change(&id, &draft)).await;
+    if changed.is_ok() {
+        filters::check_soon(&app);
+    }
+    changed
 }
 
 #[tauri::command]

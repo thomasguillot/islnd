@@ -5,7 +5,7 @@ use objc2_foundation::{
     NSError, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
     NSURLErrorFailingURLPeerTrustErrorKey, NSURLErrorServerCertificateHasBadDate,
     NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
-    NSURLErrorServerCertificateUntrusted, NSURLRequest,
+    NSURLErrorServerCertificateUntrusted, NSURLRequest, ns_string,
 };
 use objc2_web_kit::WKWebView;
 
@@ -35,6 +35,15 @@ fn is_certificate_problem(error: &NSError) -> bool {
             NSURLErrorServerCertificateUntrusted,
         ]
         .contains(&error.code())
+}
+
+pub fn is_cancelled(error: &NSError) -> bool {
+    *error.domain() == *unsafe { NSURLErrorDomain } && error.code() == NSURLErrorCancelled
+}
+
+/// A block list keeps the page itself from loading. The numbers are only named in old headers.
+pub fn is_blocked(error: &NSError) -> bool {
+    *error.domain() == *ns_string!("WebKitErrorDomain") && error.code() == 104
 }
 
 /// Says why a page failed to load, unless it was only given up for another one.

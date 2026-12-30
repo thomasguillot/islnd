@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, time::SystemTime};
 
-use islnd_core::{AppId, Paths, SessionState};
+use islnd_core::{AppId, AppRecord, Paths, SessionState};
 
 use crate::{later::later, site, window, zoom};
 
@@ -64,6 +64,15 @@ pub fn was_told_refused() -> bool {
         keeper
             .as_ref()
             .is_some_and(|keeper| keeper.saved.told_refused)
+    })
+}
+
+/// Whether ads are to be blocked, by the setting and what was chosen in the app since.
+pub fn blocks(record: &AppRecord) -> bool {
+    KEEPER.with_borrow(|keeper| {
+        keeper
+            .as_ref()
+            .is_some_and(|keeper| islnd_core::blocks(record, &keeper.saved))
     })
 }
 

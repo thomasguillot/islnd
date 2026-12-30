@@ -16,7 +16,7 @@ use objc2_web_kit::{
     WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
 };
 
-use crate::{border::guarded, isolation, links, notifier, site};
+use crate::{blocking, border::guarded, isolation, links, notifier, site};
 
 const SCRIPT: &str = include_str!("notifications.js");
 const PERMISSION: &str = "__PERMISSION__";
@@ -85,6 +85,9 @@ pub fn configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> 
         controller.addUserScript(&script(mtm));
     }
     isolation::close_schemes(&configuration, mtm);
+    for list in blocking::lists() {
+        unsafe { controller.addContentRuleList(&list) };
+    }
     if works_in_background() {
         keep_awake(&configuration);
     }

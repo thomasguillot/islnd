@@ -11,7 +11,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use islnd_app::{COMMANDS, ErrorCode, Failure, Maker, Setup, System, builder, context};
+use islnd_app::{COMMANDS, ErrorCode, Failure, Maker, Setup, System, builder, context, wakes};
 use islnd_core::{AppId, Error, Paths, Running, SiteData, Trash, lock_app};
 use islnd_site::{ImageKind, SiteIcon, SiteInfo};
 use serde_json::{Value, json};
@@ -1340,4 +1340,23 @@ fn a_chosen_ico_is_drawn_too() {
     *f.mac.picture.lock().unwrap() = Some(path);
     let url = f.ok("choose_picture", json!({}));
     assert_eq!(data_url_bytes(&url), png(824));
+}
+
+#[test]
+fn the_block_lists_are_looked_at_after_an_app_is_made_or_changed() {
+    let f = fixture();
+    let woken = wakes(&f.app);
+    let id = f.make("Mail");
+    assert_eq!(woken.try_iter().count(), 1);
+    let change = json!({ "id": id, "draft": draft("Mail", "Post") });
+    f.ok("change_app", change);
+    assert_eq!(woken.try_iter().count(), 1);
+    assert_eq!(
+        f.code(
+            "change_app",
+            json!({ "id": "abcdefgh", "draft": draft("x", "x") })
+        ),
+        "app_not_found"
+    );
+    assert_eq!(woken.try_iter().count(), 0);
 }

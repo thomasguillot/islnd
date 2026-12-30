@@ -457,10 +457,27 @@ fn an_app_that_holds_its_open_lock_counts_as_running() {
     assert!(matches!(s.clear(&record.id), Err(Error::Running)));
     assert!(app.is_dir());
     assert_eq!(s.left(&record.id).len(), 7);
-    drop(held);
+    // A program another test is starting holds a copy of the file for a moment, and with it
+    // the lock, unless it is given up first.
+    held.unlock().unwrap();
     assert!(matches!(s.delete(&record.id), Err(Error::Running)));
-    drop(again);
+    again.unlock().unwrap();
     s.delete(&record.id).unwrap();
+}
+
+#[test]
+fn a_lock_that_is_let_go_a_moment_later_does_not_count() {
+    let s = setup();
+    let (record, app) = s.app("Mail");
+    let held = hold_open(&record.id, &s.paths, Duration::ZERO).unwrap();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(Duration::from_millis(120));
+            held.unlock().unwrap();
+        });
+        s.delete(&record.id).unwrap();
+    });
+    assert!(!app.exists());
 }
 
 #[test]

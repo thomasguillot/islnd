@@ -636,7 +636,7 @@ impl Driver {
         self.until(|| self.tab_ids().len() == 1);
     }
 
-    fn state(&self) -> (islnd_core::AppRecord, islnd_core::SessionState) {
+    pub fn state(&self) -> (islnd_core::AppRecord, islnd_core::SessionState) {
         let (_, record) = stored();
         let state = islnd_core::SessionState::load(&crate::paths(), &record.id);
         (record, state)

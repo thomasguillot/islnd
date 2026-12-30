@@ -1,0 +1,8 @@
+||ads.test^$script
+||tracker.test^$third-party
+@@||ads.test^*/needed.js
+##.banner
+fine.test#@#.banner
+##+js(x)
+/ad[0-9]{3}/
+||id.test^$third-party

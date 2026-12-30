@@ -50,13 +50,20 @@ pub fn is_same_frame(one: &WKFrameInfo, other: &WKFrameInfo) -> Option<bool> {
 /// Ends the program behind a page, as a crash would.
 pub fn end_process(webview: &WKWebView) {
     if has(sel!(_webProcessIdentifier)) {
-        let process: libc::pid_t = unsafe { msg_send![webview, _webProcessIdentifier] };
-        // 0 and below stand for whole groups of programs.
-        if process > 0 {
-            // SAFETY: this only sends a signal.
-            unsafe { libc::kill(process, libc::SIGKILL) };
-        }
+        end(unsafe { msg_send![webview, _webProcessIdentifier] });
     }
+}
+
+/// Ends the program of a page that is still on its way. Says whether it has one of its own.
+pub fn end_arriving(webview: &WKWebView) -> bool {
+    let can = has(sel!(_provisionalWebProcessIdentifier));
+    can && end(unsafe { msg_send![webview, _provisionalWebProcessIdentifier] })
+}
+
+fn end(process: libc::pid_t) -> bool {
+    // 0 and below stand for whole groups of programs.
+    // SAFETY: this only sends a signal.
+    process > 0 && unsafe { libc::kill(process, libc::SIGKILL) } == 0
 }
 
 /// Names what this version of macOS lacks. Call it once there is a page.
@@ -65,6 +72,10 @@ pub fn missing() -> Vec<&'static str> {
         ("_tryClose", has(sel!(_tryClose))),
         ("_committedURL", has(sel!(_committedURL))),
         ("_webProcessIdentifier", has(sel!(_webProcessIdentifier))),
+        (
+            "_provisionalWebProcessIdentifier",
+            has(sel!(_provisionalWebProcessIdentifier)),
+        ),
         (
             "_isSameFrame",
             WKFrameInfo::class()

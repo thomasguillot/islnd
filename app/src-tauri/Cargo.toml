@@ -18,7 +18,10 @@ tauri-build = { version = "2.8.1", default-features = false }
 [dependencies]
 base64 = "0.22"
 block2 = "0.6.2"
+dispatch2 = "0.3.1"
 islnd-core = { path = "../../crates/islnd-core" }
+islnd-filters = { path = "../../crates/islnd-filters" }
+islnd-rules = { path = "../../crates/islnd-rules" }
 islnd-site = { path = "../../crates/islnd-site" }
 libc = "0.2.192"
 objc2 = "0.6.5"
@@ -31,6 +34,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tauri = { version = "=2.13.1", default-features = false, features = ["compression", "custom-protocol", "wry"] }
 tempfile = "3.27.0"
+thiserror = "2.0.27"
 url = "2.5.9"
 
 [dev-dependencies]
@@ -38,3 +42,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSPa
 islnd-site = { path = "../../crates/islnd-site" }
 png = "0.18.1"
 tauri = { version = "=2.13.1", default-features = false, features = ["test"] }
+
+[[test]]
+name = "filters"
+harness = false

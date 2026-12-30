@@ -89,6 +89,9 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
         "/junk.js" => include_str!("../../tests/fixtures/junk.js"),
         "/notify" => include_str!("../../tests/fixtures/notify.html"),
         "/notify-frame" => include_str!("../../tests/fixtures/notify-frame.html"),
+        "/ads" => include_str!("../../tests/fixtures/ads.html"),
+        "/ad.js" => "loaded.push('ad')",
+        "/needed.js" => "loaded.push('needed')",
         "/file" => return file(stream, query),
         "/slow" => {
             sleep(Duration::from_secs(3));

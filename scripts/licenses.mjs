@@ -11,6 +11,7 @@ const CODE = /\.(rs|[cm]?[jt]sx?|json|toml|c|h|py|sh|ya?ml|html|css|svg|png)$/i;
 const NOTICES = {
   "https://github.com/madsmtm/objc2": "objc2.txt",
   "https://github.com/dropbox/rust-alloc-no-stdlib": "rust-alloc-no-stdlib.txt",
+  "https://gitlab.redox-os.org/redox-os/seahash": "seahash.txt",
 };
 // Crates of the standard library that only its tests, its build or other systems use.
 const ELSEWHERE = /^(cc$|find-msvc-tools|shlex|dlmalloc|fortanix|hermit|moto|r-efi|rand|unwinding|vex|wasip|wit-bindgen|windows|rustc-std-workspace)/;
@@ -88,7 +89,18 @@ const ownFiles = ({ dir }) => licenseFiles(dir).sort().map(read);
 
 const offered = ({ license }) => license.split(/\s+OR\s+|\s*\/\s*/);
 
-/** `shared` holds texts that are the same for every package, such as the Mozilla license. */
+const SAME_FOR_ALL = {
+  "MPL-2.0": /^Mozilla Public License,? [Vv]ersion 2\.0/,
+  "Apache-2.0": /^Apache License\s+Version 2\.0, January 2004[^]*END OF TERMS AND CONDITIONS/,
+};
+
+/** The texts that are the same for every package, for those that come without one. */
+export function sharedTexts(packages) {
+  const texts = packages.flatMap(ownFiles);
+  const found = Object.entries(SAME_FOR_ALL).map(([id, start]) => [id, texts.find((text) => start.test(text))]);
+  return new Map(found.filter(([, text]) => text));
+}
+
 export function textsFor(found, shared) {
   const own = ownFiles(found);
   if (own.length > 0) return own;
@@ -189,6 +201,9 @@ islnd and the apps it makes include:
   the Rust standard library (MIT or Apache-2.0)
   ${count("Rust")} Rust crates and ${count("npm")} npm packages, under their own licenses
 
+It downloads EasyList and EasyPrivacy, by the EasyList authors,
+https://easylist.to (GPL-3.0 or CC BY-SA 3.0).
+
 Help > Licenses opens all their notices.
 `;
 }
@@ -197,8 +212,7 @@ export function document(root) {
   const packages = gather(root);
   const std = rustLibrary(toolchain(root));
   const everything = [...packages, ...std.crates];
-  const mozilla = everything.flatMap(ownFiles).find((text) => /^Mozilla Public License,? [Vv]ersion 2\.0/.test(text));
-  const shared = new Map(mozilla ? [["MPL-2.0", mozilla]] : []);
+  const shared = sharedTexts(everything);
   const users = new Map();
   for (const found of everything) {
     for (const text of textsFor(found, shared)) {
@@ -222,6 +236,10 @@ islnd and the apps it makes include:
   Phosphor Icons ${phosphor} (MIT)
   Google Sans Flex (OFL-1.1)
   the Rust standard library (MIT or Apache-2.0)
+
+  EasyList and EasyPrivacy, by the EasyList authors, https://easylist.to (GPL-3.0 or CC BY-SA 3.0).
+  islnd downloads them from there once a week and converts them for WebKit. It sends nothing about
+  you or the sites you visit.
 
 npm packages:
 

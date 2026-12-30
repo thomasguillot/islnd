@@ -1,6 +1,7 @@
 //! Debug builds only. With ISLND_CHECK set to a log file, the app serves the pages in
 //! tests/fixtures on its own address, uses itself through real events, and quits.
 
+mod blocking;
 mod clipboard;
 mod dialogs;
 mod downloads;
@@ -27,6 +28,7 @@ use tauri::{
     window::WindowBuilder,
 };
 
+use crate::{later::later, site};
 use driver::Driver;
 pub use notifications::StandIn;
 
@@ -124,6 +126,7 @@ pub fn prepare(record: AppRecord) -> AppRecord {
         unread_count: false,
         ..record
     };
+    let record = blocking::prepare(record);
     Store::new(&crate::paths()).save(&record).unwrap();
     record
 }
@@ -132,7 +135,14 @@ pub fn start(app: &App) {
     if !on() {
         return;
     }
-    let driver = Driver::new(app.handle());
+    start_with_a_page(app.handle().clone());
+}
+
+fn start_with_a_page(app: AppHandle) {
+    if site::active().is_none() {
+        return later(0.02, move || start_with_a_page(app));
+    }
+    let driver = Driver::new(&app);
     thread::spawn(move || {
         let run = std::panic::AssertUnwindSafe(|| {
             let wanted = env::var("ISLND_CHECK_ONLY").unwrap_or("page".into());
@@ -162,6 +172,14 @@ pub fn start(app: &App) {
                     "hostile" => driver.hostile(),
                     "refused" => driver.still_refused(),
                     "unread" => driver.unread(),
+                    "blocking" => driver.blocking(),
+                    "still_off" => driver.still_off(),
+                    "cut" => driver.cut(),
+                    "damaged_middle" | "damaged_end" => driver.damaged(),
+                    "later_middle" => driver.damaged_later("later-middle"),
+                    "later_end" => driver.damaged_later("later-end"),
+                    "later_blocked" => driver.damaged_later("later-blocked"),
+                    "signing_in_blocking" => driver.signing_in_blocking(),
                     _ => panic!("no check called {part}"),
                 }
             }
