@@ -1,10 +1,5 @@
 .picker {
-  height: min(36rem, calc(100vh - 34px));
-}
-
-.back {
-  align-self: start;
-  margin: 1.25rem 0 0 1.5rem;
+  height: min(37.5rem, calc(100vh - 64px));
 }
 
 .picker-body {
@@ -13,7 +8,7 @@
   grid-template-columns: var(--tile) 1fr;
   gap: 1.5rem 2rem;
   min-height: 0;
-  padding: 0.75rem 2rem 2rem;
+  padding: 2rem 2rem 0.75rem;
 }
 
 .picker-choices {
@@ -150,13 +145,14 @@
 }
 
 @container (max-width: 30rem) {
-  .picker {
-    height: auto;
-    overflow: auto;
-  }
-
   .picker-body {
     grid-template-columns: 1fr;
+    overflow: hidden auto;
+    scroll-padding-block: 1.5rem;
+  }
+
+  .picker-choices {
+    min-height: max-content;
   }
 
   .glass-choice .tile {

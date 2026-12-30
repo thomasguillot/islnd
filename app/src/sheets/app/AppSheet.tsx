@@ -14,7 +14,7 @@ import { Scroller } from "../Scroller";
 import { AddressStep } from "./AddressStep";
 import { AppForm } from "./AppForm";
 
-const IconPicker = lazy(() => import("./IconPicker"));
+const IconSheet = lazy(() => import("./IconSheet"));
 
 type Props = {
   /** The app to change, or null to make one. */
@@ -30,8 +30,8 @@ type Props = {
 
 export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, onDeleted, onClose }: Props) {
   const { t } = useTranslation();
-  const [page, setPage] = useState<"address" | "form" | "icon">(app || preset ? "form" : "address");
-  const [wasPicking, setWasPicking] = useState(false);
+  const [page, setPage] = useState<"address" | "form">(app || preset ? "form" : "address");
+  const [isPicking, setPicking] = useState(false);
   const [question, setQuestion] = useState<"discard" | "clear" | "delete" | null>(null);
   const draft = useAppDraft(app, preset, iconSet);
 
@@ -68,17 +68,12 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, on
     draft.pickIcon(choice);
   }
 
-  function closePicker() {
-    setWasPicking(true);
-    setPage("form");
-  }
-
   return (
     <Pane
       className={page === "address" ? "sheet is-address" : "sheet is-app"}
       aria-label={app ? t("sheet.settings", { name: app.name }) : t("sheet.newApp")}
       canClose={!work.isBusy}
-      onClose={page === "icon" ? closePicker : leave}
+      onClose={leave}
     >
       {page === "address" && (
         <Scroller className="sheet-all">
@@ -96,17 +91,16 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, on
           blockLists={blockLists}
           draft={draft}
           work={work}
-          focusOnIcon={wasPicking}
-          onChangeIcon={() => setPage("icon")}
+          onChangeIcon={() => setPicking(true)}
           onCancel={leave}
           onUnchanged={onClose}
           onClear={() => setQuestion("clear")}
           onDelete={() => setQuestion("delete")}
         />
       )}
-      {page === "icon" && (
+      {isPicking && (
         <Suspense>
-          <IconPicker draft={draft} onPick={pickIcon} onBack={closePicker} />
+          <IconSheet draft={draft} onSave={pickIcon} onClose={() => setPicking(false)} />
         </Suspense>
       )}
       {question === "discard" && <DiscardSheet onDiscard={onClose} onClose={() => setQuestion(null)} />}

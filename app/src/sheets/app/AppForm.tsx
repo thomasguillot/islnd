@@ -21,8 +21,6 @@ type Props = {
   blockLists: BlockLists;
   draft: AppDraft;
   work: Work;
-  /** After picking an icon, focus goes back to where that started. */
-  focusOnIcon: boolean;
   onChangeIcon: () => void;
   onCancel: () => void;
   onUnchanged: () => void;
@@ -31,7 +29,7 @@ type Props = {
 };
 
 /** The settings of an app, or of the app that is about to be made. */
-export function AppForm({ app, blockLists, draft, work, focusOnIcon, onChangeIcon, onCancel, onUnchanged, onClear, onDelete }: Props) {
+export function AppForm({ app, blockLists, draft, work, onChangeIcon, onCancel, onUnchanged, onClear, onDelete }: Props) {
   const { t, i18n } = useTranslation();
   const { updated } = blockLists;
   const form = useRef<HTMLFormElement>(null);
@@ -66,12 +64,7 @@ export function AppForm({ app, blockLists, draft, work, focusOnIcon, onChangeIco
       <Scroller className="sheet-body">
         <div className="icon-side">
           <AppIcon draft={draft} />
-          <Button
-            isSmall
-            data-autofocus={focusOnIcon || undefined}
-            aria-disabled={isBusy}
-            onClick={() => !isBusy && onChangeIcon()}
-          >
+          <Button isSmall aria-disabled={isBusy} onClick={() => !isBusy && onChangeIcon()}>
             {t("sheet.changeIcon")}
           </Button>
           {at("icon") && <FailureText failure={failure!} />}
@@ -84,7 +77,7 @@ export function AppForm({ app, blockLists, draft, work, focusOnIcon, onChangeIco
             placeholder={draft.host}
             maxLength={longestName}
             readOnly={isBusy}
-            data-autofocus={!focusOnIcon || undefined}
+            data-autofocus
             onChange={(name) => edit({ name })}
           />
           <Field
