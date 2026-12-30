@@ -56,7 +56,7 @@ describe("the sheet on the sheet", () => {
     await picker();
     expect(name.isConnected).toBe(true);
     expect(name.value).toBe("Pomelo");
-    expect(isInert(name)).toBe(true);
+    await waitFor(() => expect(isInert(name)).toBe(true));
     await user.keyboard("{Escape}");
     expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Name" })).toBe(name);
     expect(isInert(name)).toBe(false);
