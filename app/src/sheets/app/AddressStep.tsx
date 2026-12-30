@@ -1,3 +1,4 @@
+import { Button } from "@islnd/glass";
 import { presetPicture } from "@islnd/ui";
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -76,12 +77,12 @@ export function AddressStep({ address, onChange, onStart, onCancel }: Props) {
         ))}
       </ul>
       <div className="actions">
-        <button type="button" className="button" tabIndex={0} onClick={onCancel}>
+        <Button onClick={onCancel}>
           {t("actions.cancel")}
-        </button>
-        <button type="submit" className="button is-main" tabIndex={0}>
+        </Button>
+        <Button type="submit" kind="main">
           {t("sheet.continue")}
-        </button>
+        </Button>
       </div>
     </form>
   );

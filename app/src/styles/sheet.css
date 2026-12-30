@@ -1,37 +1,31 @@
 .sheet {
   --tile: 4rem;
 
+  display: flex;
   width: min(28rem, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
-  margin: auto;
-  padding: 1.75rem 2rem;
-  overflow: auto;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-sheet);
-  color: var(--ink);
-  box-shadow: 0 12px 48px -12px rgb(0 0 0 / 0.19);
-}
-
-.sheet,
-.sheet-body,
-.picker {
-  background:
-    linear-gradient(var(--bg), var(--bg)) bottom / 100% 1px no-repeat local,
-    linear-gradient(var(--edge), var(--edge)) bottom / 100% 1px no-repeat scroll,
-    var(--bg);
-  scroll-padding-block: 1.5rem;
+  padding: 0;
+  gap: 0;
 }
 
 .sheet:focus {
   outline: 0;
 }
 
-.sheet::backdrop {
-  background: none;
+.sheet-all {
+  flex: 1;
+  min-width: 0;
+  padding: 1.75rem 2rem;
 }
 
-.sheet .sheet::backdrop {
-  background: none;
+.sheet-all,
+.sheet-body {
+  overflow: hidden auto;
+  scroll-padding-block: 1.5rem;
+}
+
+[data-more] {
+  mask-image: linear-gradient(to top, transparent, black 1.5rem);
 }
 
 .sheet-head {
@@ -64,22 +58,20 @@
   margin-top: 1.5rem;
 }
 
-.sheet .actions .is-plain {
-  margin: 0 auto 0 -0.5rem;
+.sheet .actions .is-apart {
+  margin-right: auto;
 }
 
 .sheet.is-address {
+  display: block;
   margin-top: max(16px, 18vh);
+  padding: 1.75rem 2rem;
 }
 
 .sheet.is-app {
   --tile: 7.5rem;
 
-  display: flex;
   width: min(40rem, calc(100vw - 32px));
-  padding: 0;
-  overflow: hidden;
-  container-type: inline-size;
 }
 
 .sheet.is-app > form,
@@ -106,7 +98,6 @@
   gap: 1.5rem 2rem;
   min-height: 0;
   padding: 2rem 2rem 0.75rem;
-  overflow: hidden auto;
 }
 
 .icon-side {
@@ -155,8 +146,8 @@
 
 .note {
   padding: 0.625rem 0.75rem;
-  border-radius: var(--radius-control);
-  background: var(--soft);
+  border-radius: var(--radius-window);
+  background: var(--glass-hover);
 }
 
 .suggestions {
@@ -170,11 +161,11 @@
   align-items: center;
   gap: 0.75rem;
   padding: 0.375rem 0.75rem;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-window);
 }
 
 .suggestions li:hover {
-  background: var(--soft);
+  background: var(--glass-hover);
 }
 
 .suggestions li[aria-selected="true"] {
@@ -214,4 +205,8 @@
   .icon-side .button {
     width: auto;
   }
+}
+
+.window:has(.sheet.is-app) .title-bar span {
+  visibility: hidden;
 }

@@ -4,7 +4,7 @@ import { errorCodes, type Draft, type Site } from "../bindings";
 import en from "../locales/en/common.json";
 import { anApp } from "../test/apps";
 import { hang } from "../test/hang";
-import { backend, library, renderPage, resetBackend } from "../test/page";
+import { backend, isOn, library, renderPage, resetBackend } from "../test/page";
 import { passTime } from "../test/time";
 import { aPicture } from "../test/pictures";
 
@@ -87,7 +87,7 @@ describe("the address", () => {
 
   test.each(["", "two words", "nothing"])("%j isn't an address, and stays to be corrected", async (text) => {
     const { address } = await start();
-    fireEvent.change(address, { target: { value: text } });
+    fireEvent.input(address, { target: { value: text } });
     fireEvent.click(button("Continue"));
     expect(sheet().getByRole("alert").textContent).toContain("isn't a web address");
     expect(address.value).toBe(text);
@@ -228,7 +228,7 @@ describe("making the app", () => {
     await user.keyboard("{Escape}");
     await user.click(button("Cancel"));
     expect(backend.makeApp).toHaveBeenCalledOnce();
-    expect(make.textContent).toBe("Making…");
+    expect(button("Making…")).toBe(make);
     expect(field("Name").value).not.toContain("more");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
@@ -355,7 +355,7 @@ describe("leaving", () => {
 
 describe("notifications and the unread count of a new app", () => {
   const toggle = (name: string) => sheet().getByRole<HTMLInputElement>("switch", { name });
-  const state = (name: string) => [toggle(name).disabled, toggle(name).checked];
+  const state = (name: string) => [toggle(name).disabled, isOn(toggle(name))];
   const make = async (user: Awaited<ReturnType<typeof start>>["user"]) => {
     passTime(600);
     await user.click(button("Make app"));

@@ -1,3 +1,4 @@
+import { Button } from "@islnd/glass";
 import type { PreparedPicture } from "@islnd/ui";
 import { useTranslation } from "react-i18next";
 import type { AppDraft } from "../../hooks/useAppDraft";
@@ -14,15 +15,12 @@ export function SitePanel({ draft, onFit }: Props) {
   return (
     <div className="panel">
       <p role="status">{t(`site.${state}`, { host })}</p>
-      <button
-        type="button"
-        className="button"
-        tabIndex={0}
+      <Button
         aria-disabled={isLooking}
         onClick={() => !isLooking && void draft.site.look(draft.address)}
       >
         {t("site.again")}
-      </button>
+      </Button>
       {site && <FillSwitch picture={site} fit={choice.siteFit ?? site.fit} onFit={onFit} />}
     </div>
   );

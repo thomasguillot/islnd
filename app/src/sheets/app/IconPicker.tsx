@@ -1,3 +1,4 @@
+import { Button } from "@islnd/glass";
 import { findSymbol } from "@islnd/ui/symbols";
 import { CaretLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent } from "react";
@@ -100,10 +101,10 @@ export default function IconPicker({ draft, onPick, onBack }: Props) {
       onDragOver={onDragOver}
       onDrop={(event) => takeFile(event, event.dataTransfer.files)}
     >
-      <button type="button" className="button is-plain back" tabIndex={0} onClick={onBack}>
+      <Button isSmall className="back" onClick={onBack}>
         <CaretLeft aria-hidden />
         {t("icon.back")}
-      </button>
+      </Button>
       <div className="picker-body">
         <AppIcon draft={draft} />
         <div className="picker-choices">

@@ -1,3 +1,4 @@
+import { Switch as GlassSwitch } from "@islnd/glass";
 import { useId, type ReactNode } from "react";
 
 type Props = {
@@ -19,17 +20,13 @@ export function Switch({ label, hint, isOn, isDisabled, isBusy, onChange, action
       <div className="switch-line">
         <label htmlFor={id}>{label}</label>
         {hint && <p id={`${id}-hint`}>{hint}</p>}
-        <input
+        <GlassSwitch
           id={id}
-          type="checkbox"
-          role="switch"
-          className="switch"
-          tabIndex={0}
-          checked={isOn}
-          disabled={isDisabled}
-          aria-disabled={isBusy || undefined}
-          aria-describedby={hint && `${id}-hint`}
-          onChange={(event) => !isBusy && onChange?.(event.target.checked)}
+          isOn={isOn}
+          isDisabled={isDisabled}
+          isBusy={isBusy}
+          describedBy={hint && `${id}-hint`}
+          onChange={onChange}
         />
       </div>
       {action}

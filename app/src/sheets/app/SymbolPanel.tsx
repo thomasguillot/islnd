@@ -1,3 +1,4 @@
+import { TextField } from "@islnd/glass";
 import { searchSymbols, type Symbol } from "@islnd/ui/symbols";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,16 +13,15 @@ export function SymbolPanel({ chosen, onChoose }: Props) {
   const found = useMemo(() => searchSymbols(query), [query]);
   return (
     <div className="symbol-panel">
-      <input
+      <TextField
         type="search"
-        className="text-field"
         aria-label={t("icon.search")}
         placeholder={t("icon.search")}
         autoComplete="off"
         autoCorrect="off"
         spellCheck={false}
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={setQuery}
         onKeyDown={(event) => {
           if (event.key !== "ArrowDown" || found.length === 0) return;
           event.preventDefault();

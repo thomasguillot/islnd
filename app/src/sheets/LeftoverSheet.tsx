@@ -1,3 +1,4 @@
+import { Button } from "@islnd/glass";
 import { useTranslation } from "react-i18next";
 import { Sheet } from "./Sheet";
 
@@ -11,9 +12,9 @@ export function LeftoverSheet({ name, paths, onClose }: Props) {
     <Sheet title={t("leftovers.title", { name })} onClose={onClose}>
       <p className="is-selectable">{t("leftovers.text", { count: paths.length, paths: list })}</p>
       <div className="actions">
-        <button type="button" className="button" tabIndex={0} data-autofocus onClick={onClose}>
+        <Button data-autofocus onClick={onClose}>
           {t("actions.close")}
-        </button>
+        </Button>
       </div>
     </Sheet>
   );

@@ -1,8 +1,4 @@
 @media (prefers-reduced-motion: no-preference) {
-  .button {
-    transition: background-color 0.15s, opacity 0.15s;
-  }
-
   .dots,
   .dots svg {
     transition: background-color 0.15s, fill 0.15s;
@@ -10,22 +6,6 @@
 
   .drawing {
     transition: filter 0.15s, opacity 0.15s;
-  }
-
-  .menu {
-    animation: appear 0.1s ease-out;
-  }
-
-  .sheet {
-    animation: rise 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-
-  .switch {
-    transition: background-color 0.15s;
-  }
-
-  .switch::before {
-    transition: transform 0.15s ease-out;
   }
 
   .open-failure {
@@ -36,12 +16,5 @@
 @keyframes appear {
   from {
     opacity: 0;
-  }
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
   }
 }

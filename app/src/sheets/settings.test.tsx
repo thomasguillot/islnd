@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, test } from "vitest";
 import type { App, Details } from "../bindings";
 import { anApp } from "../test/apps";
-import { backend, library, renderPage, resetBackend } from "../test/page";
+import { backend, isOn, library, renderPage, resetBackend } from "../test/page";
 
 beforeEach(() => resetBackend(anApp("Gmail", { url: "https://mail.google.com/" }), anApp("Work Docs")));
 
@@ -32,8 +32,7 @@ test("shows the app as it is", async () => {
   expect(document.activeElement).toBe(field("Name"));
   expect(field("Name").value).toBe("Gmail");
   expect(field("Address").value).toBe("mail.google.com");
-  const isOn = (name: string) => sheet().getByRole<HTMLInputElement>("switch", { name }).checked;
-  expect([isOn("Toolbar"), isOn("Tabs")]).toEqual([true, false]);
+  expect([isOn(toggle("Toolbar")), isOn(toggle("Tabs"))]).toEqual([true, false]);
   expect(sheet().getByText(/2026/)).toBeTruthy();
   expect(sheet().getByText("12.4 MB")).toBeTruthy();
   expect(backend.lookUpSite).not.toHaveBeenCalled();
@@ -104,7 +103,7 @@ describe("an open app", () => {
     await user.type(field("Name"), "!");
     const save = button("Save");
     await user.dblClick(save);
-    await waitFor(() => expect(save.textContent).toBe("Quit and save"));
+    await waitFor(() => expect(button("Quit and save")).toBe(save));
     fireEvent.click(save, { detail: 1 });
     expect(backend.quitApp).not.toHaveBeenCalled();
     await later();
@@ -164,10 +163,10 @@ describe("Delete app", () => {
   });
 });
 
-const toggle = (name: string) => sheet().getByRole<HTMLInputElement>("switch", { name });
+const toggle = (name: string) => sheet().getByRole<HTMLButtonElement>("switch", { name });
 const described = (name: string) =>
   document.getElementById(toggle(name).getAttribute("aria-describedby")!)!.textContent;
-const state = (name: string) => [toggle(name).disabled, toggle(name).checked];
+const state = (name: string) => [toggle(name).disabled, isOn(toggle(name))];
 const save = async (user: Awaited<ReturnType<typeof start>>["user"]) => {
   await user.click(button("Save"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -182,7 +181,7 @@ describe("blocking, notifications and the unread count", () => {
     await start();
     const names = sheet()
       .getAllByRole("switch")
-      .map((one) => (one as HTMLInputElement).labels![0]!.textContent);
+      .map((one) => (one as HTMLButtonElement).labels[0]!.textContent);
     expect(names).toEqual(["Toolbar", "Tabs", "Block ads and trackers", "Notifications", "Unread count"]);
     expect(described("Block ads and trackers")).toBe("Updated every week from easylist.to");
     expect(described("Notifications")).toBe("Only while the app is open");
@@ -212,7 +211,7 @@ describe("blocking, notifications and the unread count", () => {
     await user.click(toggle("Block ads and trackers"));
     changed({ blocking: false });
     await readAgain();
-    await waitFor(() => expect(toggle("Block ads and trackers").checked).toBe(false));
+    await waitFor(() => expect(isOn(toggle("Block ads and trackers"))).toBe(false));
     await user.click(toggle("Tabs"));
     expect((await save(user)).blocking).toBeNull();
   });
@@ -257,10 +256,10 @@ describe("blocking, notifications and the unread count", () => {
 
   test("keep the switch beside its words, apart from what stands below them", async () => {
     await start({ notifications: true, notificationsRefused: true });
-    const line = toggle("Notifications").parentElement!;
+    const line = toggle("Notifications").closest(".switch-line")!;
     expect(line.querySelector("label")).toBeTruthy();
     expect(line.querySelector("p")).toBeTruthy();
-    expect(line.querySelector("button")).toBeNull();
+    expect(line.querySelector("button:not([role=switch])")).toBeNull();
     expect(line.parentElement!.querySelector("button")).toBeTruthy();
   });
 
@@ -333,7 +332,7 @@ describe("blocking, notifications and the unread count", () => {
       await act(async () => void window.dispatchEvent(new Event("focus")));
       await waitFor(() => expect(settingsButton()).toBeNull());
       expect(described("Notifications")).toBe("Only while the app is open");
-      expect(toggle("Block ads and trackers").checked).toBe(false);
+      expect(isOn(toggle("Block ads and trackers"))).toBe(false);
       expect(field("Name").value).toBe("Gmail two");
     });
   });

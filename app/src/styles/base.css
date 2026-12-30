@@ -1,9 +1,36 @@
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  button,
+  input {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: inherit;
+    cursor: default;
+  }
+
+  ul {
+    list-style: none;
+  }
+
+  h1,
+  h2 {
+    font-size: var(--title);
+    line-height: var(--title-leading);
+    font-weight: var(--weight-title);
+    font-variation-settings: var(--rounded);
+    letter-spacing: var(--title-tracking);
+    text-wrap: balance;
+  }
 }
 
 html {
@@ -19,30 +46,6 @@ body {
   -webkit-user-select: none;
   user-select: none;
   cursor: default;
-}
-
-button {
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-align: inherit;
-  cursor: default;
-}
-
-ul {
-  list-style: none;
-}
-
-h1,
-h2 {
-  font-size: var(--title);
-  line-height: var(--title-leading);
-  font-weight: var(--weight-title);
-  font-variation-settings: var(--rounded);
-  letter-spacing: var(--title-tracking);
-  text-wrap: balance;
 }
 
 :focus-visible {

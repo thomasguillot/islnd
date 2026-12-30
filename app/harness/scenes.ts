@@ -39,6 +39,7 @@ export const scenes: Record<string, Scene[]> = {
   "4": [gmail, docs, calendar, p2],
   "8": eight,
   "30": Array.from({ length: 30 }, (_, at) => ({ ...eight[at % 8]!, name: `${eight[at % 8]!.name} ${at + 1}` })),
+  "50": Array.from({ length: 50 }, (_, at) => ({ ...eight[at % 8]!, name: `${eight[at % 8]!.name} ${at + 1}` })),
   names: [
     { ...gmail, name: "Work Gmail" },
     { ...docs, name: "Shared documents for the whole design team" },

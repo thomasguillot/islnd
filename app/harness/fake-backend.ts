@@ -9,7 +9,7 @@ import { scenes, type Scene } from "./scenes";
 /**
  * Chosen in the address: scene, set (classic), slow (milliseconds for every change),
  * late (milliseconds until a site answers), site (none, logo, white or wide: what its icon is),
- * fail (command:code, separated by commas; each fails once, or always with a trailing !).
+ * solid (as with "Reduce transparency"), fail (command:code, separated by commas; each fails once, or always with a trailing !).
  */
 const wanted = new URLSearchParams(location.search);
 const set = (wanted.get("set") ?? "default") as IconSet;
@@ -63,6 +63,7 @@ const show = async (scene: string) => {
 };
 
 export async function prepare() {
+  window.isTransparencyReduced = wanted.has("solid");
   await show(wanted.get("scene") ?? "4");
   Object.assign(window, {
     changeScene: async (scene: string) => {
@@ -163,7 +164,8 @@ export async function invoke(command: CommandName, args: Args): Promise<unknown>
   return run(args);
 }
 
-export async function listen(_: string, run: (event: { payload: Refreshed }) => void) {
+export async function listen(name: string, run: (event: { payload: Refreshed }) => void) {
+  if (name !== "apps-refreshed") return () => undefined;
   listeners.add(run);
   return () => listeners.delete(run);
 }

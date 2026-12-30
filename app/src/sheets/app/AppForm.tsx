@@ -1,3 +1,4 @@
+import { Button } from "@islnd/glass";
 import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { App } from "../../bindings";
@@ -6,6 +7,7 @@ import { Switch } from "../../controls/Switch";
 import { FailureText } from "../../FailureText";
 import type { AppDraft } from "../../hooks/useAppDraft";
 import type { Work } from "../../hooks/useWork";
+import { Scroller } from "../Scroller";
 import { AppFacts } from "./AppFacts";
 import { AppIcon } from "./AppIcon";
 import { placeOf } from "./failures";
@@ -58,19 +60,17 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
 
   return (
     <form ref={form} noValidate aria-busy={isBusy} onSubmit={(event) => event.preventDefault()}>
-      <div className="sheet-body">
+      <Scroller className="sheet-body">
         <div className="icon-side">
           <AppIcon draft={draft} />
-          <button
-            type="button"
-            className="button is-small"
-            tabIndex={0}
+          <Button
+            isSmall
             data-autofocus={focusOnIcon || undefined}
             aria-disabled={isBusy}
             onClick={() => !isBusy && onChangeIcon()}
           >
             {t("sheet.changeIcon")}
-          </button>
+          </Button>
           {at("icon") && <FailureText failure={failure!} />}
         </div>
         <div className="fields">
@@ -140,7 +140,7 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
           </div>
           {app && <AppFacts app={app} about={draft.about} isBusy={isBusy} onClear={onClear} />}
         </div>
-      </div>
+      </Scroller>
       {app && (
         <p className="for-screen-readers" role="status">
           {isRefused && t("switches.notificationsRefused")}
@@ -149,34 +149,29 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
       {at("form") && <FailureText failure={failure!} />}
       <div className="actions">
         {app && (
-          <button
-            type="button"
-            className="button is-delete is-plain"
-            tabIndex={0}
+          <Button
+            kind="delete"
+            className="is-apart"
             aria-disabled={isBusy}
             onClick={() => !isBusy && onDelete()}
           >
             {t("sheet.delete")}
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="button"
-          tabIndex={0}
+        <Button
           aria-disabled={isBusy}
           onClick={() => !isBusy && onCancel()}
         >
           {t("actions.cancel")}
-        </button>
-        <button
+        </Button>
+        <Button
           type="submit"
-          className="button is-main"
-          tabIndex={0}
+          kind="main"
           aria-disabled={isBusy}
           onClick={app && !draft.hasChanges ? onUnchanged : work.press}
         >
           {t(isBusy ? working : verb)}
-        </button>
+        </Button>
       </div>
     </form>
   );

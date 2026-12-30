@@ -29,14 +29,15 @@ window.ResizeObserver ??= class {
 };
 Element.prototype.scrollIntoView ??= () => undefined;
 
-if (!HTMLDialogElement.prototype.showModal) {
-  const before = new WeakMap<HTMLDialogElement, Element | null>();
-  HTMLDialogElement.prototype.showModal = function showModal() {
-    before.set(this, document.activeElement);
-    this.setAttribute("open", "");
-  };
-  HTMLDialogElement.prototype.close = function close() {
-    this.removeAttribute("open");
-    (before.get(this) as HTMLElement | null)?.focus();
-  };
-}
+Element.prototype.getAnimations ??= () => [];
+// Nothing has a size here either.
+Element.prototype.checkVisibility = () => true;
+// Without a picture to draw on, the glass is left to the stylesheet.
+HTMLCanvasElement.prototype.getContext = () => null;
+// jsdom hides every popover and has no way to show one.
+HTMLElement.prototype.showPopover ??= function showPopover() {
+  this.removeAttribute("popover");
+};
+// Nothing can move here, as nothing is drawn.
+window.matchMedia = (media) =>
+  Object.assign(new EventTarget(), { media, matches: media.includes("reduced-motion: reduce"), onchange: null, addListener() {}, removeListener() {} });

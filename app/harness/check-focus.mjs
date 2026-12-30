@@ -159,6 +159,54 @@ await check("icon picked", "scene=4", "Change icon", async ({ button, settings, 
   await press("Escape");
 });
 
+// The menu grows from where the pointer is, but never out of the window.
+for (const [corner, x, y] of [["bottom right", 996, 676], ["top left", 4, 60]]) {
+  const read = () => {
+    const { left, top, right, bottom } = document.querySelector("[role=menu]").getBoundingClientRect();
+    return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight ? "inside" : `${left} ${top} ${right} ${bottom}`;
+  };
+  await check(`menu at the ${corner}`, "scene=30", "inside", async ({ page }) => {
+    const target = page.locator("[data-app]").nth(corner === "top left" ? 0 : 7);
+    await target.dispatchEvent("contextmenu", { clientX: x, clientY: y, bubbles: true });
+    await page.getByRole("menuitem", { name: "Delete…" }).waitFor();
+  }, { read });
+}
+await check("Shift+Tab from the first field of a sheet", "scene=4", "Save", async ({ settings, press }) => {
+  await settings("Gmail");
+  await press("Shift+Tab");
+  await press("Shift+Tab");
+});
+// Every frame from the press on is compared with the last one.
+const noteFrames = () => {
+  const seen = new Set();
+  window.frames = seen;
+  const note = () => {
+    for (const element of document.querySelectorAll("[role=dialog], [role=menu], [role=dialog] button")) {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const { opacity, scale, translate } = getComputedStyle(element);
+      seen.add(`${element.getAttribute("aria-label") ?? element.labels?.[0]?.innerText ?? element.innerText} ${[left, top, width, height].map(Math.round)} ${opacity} ${scale} ${translate}`);
+    }
+    requestAnimationFrame(note);
+  };
+  note();
+};
+await check("sheet and switch with Reduce motion", "scene=4", "each in one place", async ({ page, settings }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(noteFrames);
+  await settings("Gmail");
+  await page.getByRole("switch", { name: "Tabs" }).click();
+}, {
+  read: () => {
+    const places = {};
+    for (const frame of window.frames) {
+      const name = frame.replace(/ \S+ \S+ \S+ \S+$/, "");
+      places[name] = (places[name] ?? 0) + 1;
+    }
+    const moved = Object.entries(places).filter(([, count]) => count > 1).map(([name]) => name);
+    return moved.length ? `moved: ${moved.join(", ")}` : "each in one place";
+  },
+});
+
 await browser.close();
 await server.close();
 process.exit(failed ? 1 : 0);

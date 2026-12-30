@@ -27,8 +27,8 @@ export function LetterPanel({ letter, onChange }: Props) {
         label={t("icon.letter")}
         value={composing ?? letter}
         onFocus={(event) => event.target.select()}
-        onChange={(text, { nativeEvent }) => {
-          if ((nativeEvent as InputEvent).isComposing) setComposing(text);
+        onChange={(text, event) => {
+          if ((event as InputEvent | undefined)?.isComposing) setComposing(text);
           else type(text);
         }}
         onCompositionEnd={(event) => {

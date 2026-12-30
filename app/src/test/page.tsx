@@ -11,6 +11,8 @@ import { aPicture } from "./pictures";
 
 export const backend = vi.mocked(bindings);
 
+export const isOn = (control: HTMLElement) => control.getAttribute("aria-checked") === "true";
+
 /** Whatever `apps` holds when the page asks is what it gets. */
 export const library = { apps: [] as SiteApp[] };
 

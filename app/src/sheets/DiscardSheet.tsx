@@ -1,3 +1,4 @@
+import { Button } from "@islnd/glass";
 import { useTranslation } from "react-i18next";
 import { Sheet } from "./Sheet";
 
@@ -6,12 +7,12 @@ export function DiscardSheet({ onDiscard, onClose }: { onDiscard: () => void; on
   return (
     <Sheet title={t("discard.title")} onClose={onClose}>
       <div className="actions">
-        <button type="button" className="button" tabIndex={0} onClick={onDiscard}>
+        <Button onClick={onDiscard}>
           {t("discard.confirm")}
-        </button>
-        <button type="button" className="button is-main" tabIndex={0} data-autofocus onClick={onClose}>
+        </Button>
+        <Button kind="main" data-autofocus onClick={onClose}>
           {t("discard.keep")}
-        </button>
+        </Button>
       </div>
     </Sheet>
   );

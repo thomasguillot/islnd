@@ -1,3 +1,4 @@
+import { Button } from "@islnd/glass";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openNotificationSettings, type Failure } from "../../bindings";
@@ -9,7 +10,7 @@ export function OpenSettings({ id, isBusy }: { id: string; isBusy: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const action = box.current!;
-    const control = action.closest(".switch-row")!.querySelector("input")!;
+    const control = action.closest(".switch-row")!.querySelector<HTMLElement>("[role=switch]")!;
     return () => {
       if (action.contains(document.activeElement)) control.focus();
     };
@@ -21,16 +22,14 @@ export function OpenSettings({ id, isBusy }: { id: string; isBusy: boolean }) {
   }
   return (
     <div ref={box} className="switch-action">
-      <button
-        type="button"
-        className="button is-small"
-        tabIndex={0}
+      <Button
+        isSmall
         aria-label={t("switches.openSettingsName")}
         aria-disabled={isBusy}
         onClick={open}
       >
         {t("switches.openSettings")}
-      </button>
+      </Button>
       {failure && <FailureText failure={failure} />}
     </div>
   );
