@@ -229,6 +229,8 @@ export function AppForm({
         )}
         <Button
           aria-disabled={isBusy && !isWaiting}
+          // Or the address loses focus, which counts as done typing and asks its site.
+          onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => (isWaiting || (!isBusy && isMeant(event))) && onCancel()}
         >
           {t("actions.cancel")}
