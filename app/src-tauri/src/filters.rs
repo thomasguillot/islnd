@@ -1,6 +1,7 @@
 use std::{
+    collections::BTreeMap,
     fs::{self, File},
-    io,
+    io::{self, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio, exit},
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
@@ -14,6 +15,7 @@ use islnd_filters::{Limits, Part, SIGN_IN, Source, check, convert, fetch, source
 use islnd_rules::{compile, look_up};
 use objc2::MainThreadMarker;
 use objc2_foundation::NSRunLoop;
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, Runtime};
 use thiserror::Error;
 #[cfg(debug_assertions)]
@@ -65,55 +67,68 @@ impl Refresh {
         }
         let before = self.filters.current().map(|current| current.lists);
         let now = self.now;
-        let refresh = MainThreadBound::new(self, mtm);
-        thread::spawn(move || {
-            let parts = download(&sources, &limits, &before.unwrap_or_default(), now);
-            DispatchQueue::main().exec_async(move || {
-                let mtm = MainThreadMarker::new().expect("this is the main queue");
-                let refresh = refresh.into_inner(mtm);
-                match parts {
-                    Ok(parts) => refresh.install(parts),
-                    Err(e) => refresh.end(Outcome::Failed(e.into())),
-                }
-            });
-        });
-    }
-
-    // A part's name changes with its content. So one that opens is left alone, as an app may be
-    // using it.
-    fn install(self, parts: Vec<Part>) {
-        let ids: Vec<String> = parts.iter().map(|part| part.id.clone()).collect();
-        not_open(
-            self.filters.compiled(),
-            ids.clone().into_iter(),
-            Vec::new(),
-            move |missing| {
-                let listed = self.filters.current().is_some_and(|c| c.lists == ids);
-                if missing.is_empty() {
-                    let outcome = if listed {
-                        Outcome::Current
-                    } else {
-                        Outcome::Updated
-                    };
-                    return self.save(ids, outcome);
-                }
-                let mut parts = parts;
-                parts.retain(|part| missing.contains(&part.id));
-                self.compile(parts.into_iter(), ids, missing);
+        apart(
+            mtm,
+            move || download(&sources, &limits, &before.unwrap_or_default(), now),
+            move |parts| match parts {
+                Ok(parts) => self.install(parts, mtm),
+                Err(e) => self.end(Outcome::Failed(e.into())),
             },
         );
     }
 
-    fn compile(self, mut parts: std::vec::IntoIter<Part>, ids: Vec<String>, staged: Vec<String>) {
+    // A part's name changes with its content. So one that is as it was recorded and opens is
+    // left alone, as an app may be using it.
+    fn install(self, parts: Vec<Part>, mtm: MainThreadMarker) {
+        let ids: Vec<String> = parts.iter().map(|part| part.id.clone()).collect();
+        let compiled = self.filters.compiled();
+        let recorded = self.filters.current().map(|current| current.hashes);
+        let (folder, names) = (compiled.clone(), ids.clone());
+        apart(
+            mtm,
+            move || unchanged(&folder, &recorded.unwrap_or_default(), &names),
+            move |unchanged| {
+                not_open(
+                    compiled,
+                    unchanged.clone().into_iter(),
+                    Vec::new(),
+                    move |damaged| {
+                        let good = |id: &String| unchanged.contains(id) && !damaged.contains(id);
+                        let mut parts = parts;
+                        parts.retain(|part| !good(&part.id));
+                        if parts.is_empty() {
+                            let listed = self.filters.current().is_some_and(|c| c.lists == ids);
+                            let outcome = if listed {
+                                Outcome::Current
+                            } else {
+                                Outcome::Updated
+                            };
+                            return self.save(ids, outcome, mtm);
+                        }
+                        let missing = parts.iter().map(|part| part.id.clone()).collect();
+                        self.compile(parts.into_iter(), ids, missing, mtm);
+                    },
+                );
+            },
+        );
+    }
+
+    fn compile(
+        self,
+        mut parts: std::vec::IntoIter<Part>,
+        ids: Vec<String>,
+        staged: Vec<String>,
+        mtm: MainThreadMarker,
+    ) {
         let Some(part) = parts.next() else {
-            return self.check_and_place(ids, staged);
+            return self.check_and_place(ids, staged, mtm);
         };
         compile(
             &self.staging(),
             &part.id,
             &part.json,
             move |compiled| match compiled {
-                Ok(()) => self.compile(parts, ids, staged),
+                Ok(()) => self.compile(parts, ids, staged, mtm),
                 Err(e) => self.end(Outcome::Failed(Problem::NotCompiled(e))),
             },
         );
@@ -121,7 +136,7 @@ impl Refresh {
 
     // On a full disk WebKit can report success for a file that is cut short, so each one has
     // to open before the old lists go.
-    fn check_and_place(self, ids: Vec<String>, staged: Vec<String>) {
+    fn check_and_place(self, ids: Vec<String>, staged: Vec<String>, mtm: MainThreadMarker) {
         not_open(
             self.staging(),
             staged.into_iter(),
@@ -132,7 +147,7 @@ impl Refresh {
                     return self.end(Outcome::Failed(Problem::NotCompiled(why)));
                 }
                 match self.put_in_place() {
-                    Ok(()) => self.save(ids, Outcome::Updated),
+                    Ok(()) => self.save(ids, Outcome::Updated, mtm),
                     Err(e) => self.end(not_saved(e)),
                 }
             },
@@ -151,16 +166,28 @@ impl Refresh {
         Ok(())
     }
 
-    fn save(self, ids: Vec<String>, outcome: Outcome) {
-        let current = Current {
-            schema: 1,
-            checked: self.now,
-            lists: ids,
-        };
-        if let Err(e) = self.filters.save(&current) {
-            return self.end(not_saved(e));
-        }
-        self.end(outcome);
+    // Taken last, as opening a list makes WebKit write it again after a macOS update.
+    fn save(self, ids: Vec<String>, outcome: Outcome, mtm: MainThreadMarker) {
+        let (compiled, names) = (self.filters.compiled(), ids.clone());
+        apart(
+            mtm,
+            move || hashes(&compiled, &names),
+            move |hashes| {
+                if hashes.len() < ids.len() {
+                    return self.end(not_saved("a compiled part can't be read"));
+                }
+                let current = Current {
+                    schema: 1,
+                    checked: self.now,
+                    lists: ids,
+                    hashes,
+                };
+                if let Err(e) = self.filters.save(&current) {
+                    return self.end(not_saved(e));
+                }
+                self.end(outcome);
+            },
+        );
     }
 
     // After a run that failed as much as after one that worked, as each set takes tens of MB.
@@ -218,25 +245,97 @@ pub fn update_within(
     };
     let (sources, limits) = (sources.to_vec(), *limits);
     // Asked with the lock held, as someone else may have refreshed while this one got here.
+    if filters.tried_lately(now) {
+        return refresh.end(Outcome::Current);
+    }
     if filters.is_due(now) {
         return refresh.start(sources, limits, mtm);
     }
-    // Not due, but an app may have found a part that no longer opens.
-    let Some(current) = filters.current().filter(|_| !filters.tried_lately(now)) else {
+    // Not due, but a file may no longer be what was saved. It can still open, and stop every
+    // page from loading.
+    let Some(current) = filters.current() else {
         return refresh.end(Outcome::Current);
     };
-    not_open(
-        filters.compiled(),
-        current.lists.into_iter(),
-        Vec::new(),
-        move |damaged| {
-            if damaged.is_empty() {
-                refresh.end(Outcome::Current);
-            } else {
-                refresh.start(sources, limits, mtm);
+    let compiled = filters.compiled();
+    let (folder, ids) = (compiled.clone(), current.lists.clone());
+    apart(
+        mtm,
+        move || unchanged(&folder, &current.hashes, &ids).len() == ids.len(),
+        move |whole| {
+            if !whole {
+                return refresh.start(sources, limits, mtm);
             }
+            let ids = refresh.filters.current().map(|current| current.lists);
+            not_open(
+                compiled,
+                ids.unwrap_or_default().into_iter(),
+                Vec::new(),
+                move |damaged| {
+                    if damaged.is_empty() {
+                        refresh.end(Outcome::Current);
+                    } else {
+                        refresh.start(sources, limits, mtm);
+                    }
+                },
+            );
         },
     );
+}
+
+// For what would keep the main thread, which WebKit needs.
+fn apart<T: Send + 'static>(
+    mtm: MainThreadMarker,
+    work: impl FnOnce() -> T + Send + 'static,
+    then: impl FnOnce(T) + 'static,
+) {
+    let then = MainThreadBound::new(then, mtm);
+    thread::spawn(move || {
+        let done = work();
+        DispatchQueue::main().exec_async(move || {
+            let mtm = MainThreadMarker::new().expect("this is the main queue");
+            then.into_inner(mtm)(done);
+        });
+    });
+}
+
+// The hash of each named list's file. WebKit's file names end in the list's name.
+fn hashes(compiled: &Path, ids: &[String]) -> BTreeMap<String, String> {
+    let files = fs::read_dir(compiled).into_iter().flatten().flatten();
+    files
+        .filter_map(|file| {
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            let id = ids.iter().find(|id| name.ends_with(id.as_str()))?;
+            Some((id.clone(), hash(&file.path()).ok()?))
+        })
+        .collect()
+}
+
+fn hash(file: &Path) -> io::Result<String> {
+    let mut file = File::open(file)?;
+    let mut hasher = Sha256::new();
+    let mut piece = vec![0; 1 << 16];
+    loop {
+        match file.read(&mut piece)? {
+            0 => break,
+            read => hasher.update(&piece[..read]),
+        }
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+fn unchanged(compiled: &Path, recorded: &BTreeMap<String, String>, ids: &[String]) -> Vec<String> {
+    let found = hashes(compiled, ids);
+    let same = |id: &&String| {
+        recorded
+            .get(*id)
+            .is_some_and(|hash| found.get(*id) == Some(hash))
+    };
+    ids.iter().filter(same).cloned().collect()
 }
 
 fn download(

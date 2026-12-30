@@ -272,6 +272,65 @@ fn a_part_that_no_longer_opens_is_made_again_within_the_week() {
     assert!(data.lists().iter().all(|id| data.opens(id)));
 }
 
+fn hashed(current: &Current) -> Vec<&String> {
+    current.hashes.keys().collect()
+}
+
+// Such a file can still open, and stop every page from loading.
+fn a_file_with_a_byte_changed_is_made_again() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let current = data.filters.current().unwrap();
+    assert_eq!(hashed(&current), current.lists.iter().collect::<Vec<_>>());
+    let file = data.filters.compiled().join(&data.files("compiled")[0]);
+    let other = data.compiled()[1].clone();
+    let mut now = NOW;
+    let places: [fn(usize) -> usize; 2] = [|length| length / 2, |length| length - 10];
+    for (round, place) in places.into_iter().enumerate() {
+        let mut bytes = fs::read(&file).unwrap();
+        let at = place(bytes.len());
+        bytes[at] ^= 1;
+        fs::write(&file, &bytes).unwrap();
+        let lately = data.filters.tried().unwrap() + 60;
+        assert_eq!(data.refresh(&server, lately), Outcome::Current);
+        now += 2 * 60 * 60;
+        assert_eq!(data.refresh(&server, now), Outcome::Updated);
+        assert_eq!(server.asked(), 4 + 2 * round);
+        assert_ne!(fs::read(&file).unwrap(), bytes);
+        assert!(data.lists().iter().all(|id| data.opens(id)));
+        // An app may be using the other one.
+        assert_eq!(data.compiled()[1], other);
+        now += 2 * 60 * 60;
+        assert_eq!(data.refresh(&server, now), Outcome::Current);
+        assert_eq!(server.asked(), 4 + 2 * round);
+    }
+}
+
+// As current.json was before. Nothing says whether such files are whole.
+fn lists_saved_without_hashes_are_made_again_once() {
+    let (server, data) = (Server::with_lists(), Data::new());
+    data.refresh(&server, NOW);
+    let before = data.compiled();
+    let old = Current {
+        hashes: Default::default(),
+        ..data.filters.current().unwrap()
+    };
+    data.filters.save(&old).unwrap();
+    let later = NOW + 2 * 60 * 60;
+    assert_eq!(data.refresh(&server, later), Outcome::Updated);
+    assert_eq!(server.asked(), 4);
+    assert!(
+        data.compiled()
+            .iter()
+            .zip(&before)
+            .all(|(new, old)| new != old)
+    );
+    let current = data.filters.current().unwrap();
+    assert_eq!(hashed(&current), current.lists.iter().collect::<Vec<_>>());
+    assert_eq!(data.refresh(&server, later + 2 * 60 * 60), Outcome::Current);
+    assert_eq!(server.asked(), 4);
+}
+
 fn new_versions_replace_the_old_ones() {
     let (server, data) = (Server::with_lists(), Data::new());
     data.refresh(&server, NOW);
@@ -644,7 +703,7 @@ fn the_program_says_when_it_failed() {
 
 // WebKit answers on the main thread, which the usual test runner doesn't give a test.
 fn main() {
-    let tests: [(&str, fn()); 24] = [
+    let tests: [(&str, fn()); 26] = [
         (
             "a first run compiles every part",
             a_first_run_compiles_every_part,
@@ -660,6 +719,14 @@ fn main() {
         (
             "a part that no longer opens is made again",
             a_part_that_no_longer_opens_is_made_again_within_the_week,
+        ),
+        (
+            "a file with a byte changed is made again",
+            a_file_with_a_byte_changed_is_made_again,
+        ),
+        (
+            "lists saved without hashes are made again once",
+            lists_saved_without_hashes_are_made_again_once,
         ),
         (
             "new versions replace the old ones",

@@ -25,6 +25,7 @@ fn checked(checked: u64) -> Current {
         schema: 1,
         checked,
         lists: vec!["easylist-0".into(), "easyprivacy-12".into()],
+        hashes: [("easylist-0".into(), "ab12".into())].into(),
     }
 }
 
@@ -77,6 +78,26 @@ fn a_damaged_or_newer_file_is_no_lists() {
     ] {
         write(&filters, json);
         assert_eq!(filters.current(), None, "{json}");
+    }
+}
+
+// The apps read the same file, and need no more than the names.
+#[test]
+fn lists_without_readable_hashes_are_still_read() {
+    let (_dir, _paths, filters) = setup();
+    for hashes in [
+        "",
+        r#","hashes":null"#,
+        r#","hashes":5"#,
+        r#","hashes":{"a":5}"#,
+    ] {
+        write(
+            &filters,
+            &format!(r#"{{"schema":1,"checked":5,"lists":["a"]{hashes}}}"#),
+        );
+        let current = filters.current().expect(hashes);
+        assert_eq!(current.lists, ["a"]);
+        assert!(current.hashes.is_empty(), "{hashes}");
     }
 }
 
