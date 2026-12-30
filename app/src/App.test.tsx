@@ -186,9 +186,11 @@ describe("moving with the keyboard", () => {
     expect(document.activeElement?.textContent).toBe("New app");
   });
 
-  test("Tab stops once at the icons, then at that app's options", async () => {
+  test("Tab stops at the help, once at the icons, then at that app's options", async () => {
     const { user } = renderPage();
     await icon("App 1");
+    await user.tab();
+    expect(document.activeElement).toBe(await icon("Help"));
     await user.tab();
     await user.keyboard("{ArrowRight}");
     await user.tab();

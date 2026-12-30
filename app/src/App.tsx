@@ -1,5 +1,6 @@
-import { Menu } from "@islnd/glass";
+import { Button, Menu } from "@islnd/glass";
 import type { Preset } from "@islnd/ui";
+import { Question } from "@phosphor-icons/react/dist/csr/Question";
 import { useCallback, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { App as SiteApp } from "./bindings";
@@ -9,16 +10,18 @@ import { FirstLaunch } from "./grid/FirstLaunch";
 import { LoadFailure } from "./grid/LoadFailure";
 import { Waiting } from "./grid/Waiting";
 import { useFocusReturn } from "./hooks/useFocusReturn";
+import { useHelpMenu } from "./hooks/useHelpMenu";
 import { useLibrary } from "./hooks/useLibrary";
 import { useOpening } from "./hooks/useOpening";
 import { useRedraw } from "./hooks/useRedraw";
 import { canRepair, hasSettings, keepsFromOpening, problemOf } from "./problems";
 import { AppSheet } from "./sheets/app/AppSheet";
 import { DeleteSheet } from "./sheets/DeleteSheet";
+import { HelpSheet } from "./sheets/HelpSheet";
 import { LeftoverSheet } from "./sheets/LeftoverSheet";
 import { ProblemSheet } from "./sheets/ProblemSheet";
 
-/** What covers the grid. Only one thing does at a time. */
+/** What covers the grid. Only one thing does at a time, and the help can open on top of it. */
 type Cover =
   | { kind: "menu"; id: string; place: MenuPlace }
   | { kind: "new"; preset: Preset | null }
@@ -47,10 +50,24 @@ export function App() {
   const { openings, open, forget } = useOpening(library?.apps, refresh);
   useRedraw(library, refresh);
   const [cover, setCover] = useState<Cover | null>(null);
-  const { remember, sendTo } = useFocusReturn(cover !== null);
+  const [isHelpOpen, setHelpOpen] = useState(false);
+  const { remember, rememberFocused, sendTo } = useFocusReturn(cover !== null || isHelpOpen);
   const close = useCallback(() => setCover(null), []);
   // What was chosen in the menu may cover the grid by now.
   const closeMenu = useCallback(() => setCover((now) => (now?.kind === "menu" ? null : now)), []);
+
+  useHelpMenu(
+    useCallback(() => {
+      rememberFocused();
+      closeMenu();
+      setHelpOpen(true);
+    }, [rememberFocused, closeMenu]),
+  );
+
+  function pressHelp({ currentTarget }: MouseEvent<HTMLElement>) {
+    remember(currentTarget);
+    setHelpOpen(true);
+  }
 
   const show = (from: HTMLElement, next: Cover) => {
     remember(from);
@@ -119,6 +136,9 @@ export function App() {
     >
       <header className="title-bar" data-tauri-drag-region>
         <span>{t("app.name")}</span>
+        <Button isSmall className="help-button" aria-label={t("help.title")} title={t("help.title")} onClick={pressHelp}>
+          <Question aria-hidden />
+        </Button>
       </header>
       <main className="view">
         {library && (
@@ -198,6 +218,7 @@ export function App() {
         />
       )}
       {cover?.kind === "leftovers" && <LeftoverSheet name={cover.name} paths={cover.paths} onClose={close} />}
+      {isHelpOpen && <HelpSheet onClose={() => setHelpOpen(false)} />}
     </div>
   );
 }

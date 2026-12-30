@@ -163,6 +163,7 @@ fn start(app: &mut App, places: Places) -> tauri::Result<()> {
         None => app.path().resource_dir()?.join("template"),
     };
     filters::keep_fresh(app.handle());
+    menu::add_shortcuts();
     let setup = Setup {
         paths: places.paths,
         data: places.data,

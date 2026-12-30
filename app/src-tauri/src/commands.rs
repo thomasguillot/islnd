@@ -1,7 +1,7 @@
 use std::{sync::Arc, thread};
 
 use islnd_core::{log_error, parse_address};
-use tauri::{AppHandle, Emitter, Runtime, State, async_runtime::spawn_blocking};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, async_runtime::spawn_blocking};
 
 use crate::{
     dto::{App, Deleted, Details, Draft, Library, Refreshed, Site},
@@ -38,6 +38,18 @@ const TRANSPARENCY: &str = "transparency-reduced";
 pub fn report_transparency<R: Runtime>(app: &AppHandle<R>, is_reduced: bool) {
     if let Err(e) = app.emit(TRANSPARENCY, is_reduced) {
         log_error("can't tell the page about transparency", &e);
+    }
+}
+
+const HELP_WANTED: &str = "help-wanted";
+
+pub fn show_help<R: Runtime>(app: &AppHandle<R>) {
+    // In the Dock, the window would open the help unseen.
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+    }
+    if let Err(e) = app.emit(HELP_WANTED, ()) {
+        log_error("can't ask the page for the help", &e);
     }
 }
 

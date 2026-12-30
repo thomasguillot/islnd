@@ -2,6 +2,9 @@
   "app": {
     "name": "islnd"
   },
+  "help": {
+    "title": "Help"
+  },
   "grid": {
     "title": "My apps",
     "newApp": "New app",

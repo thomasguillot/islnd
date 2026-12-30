@@ -20,7 +20,7 @@ export function Pane({ canClose = true, onClose, className = "", ...rest }: Prop
   useLayoutEffect(() => {
     const element = pane.current!;
     // What is under a sheet shows through it, also when that is another sheet.
-    const under = element.parentElement!.closest(".glass-pane");
+    const under = [...document.querySelectorAll(".glass-pane:not(.is-leaving)")].filter((pane) => pane !== element).at(-1);
     under?.removeAttribute("data-glass-skip");
     under?.setAttribute("data-under", "");
     // The controls are drawn before the pane has glass to show them, also when it changes.

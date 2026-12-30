@@ -19,7 +19,7 @@ use islnd_site::SiteInfo;
 use objc2::{MainThreadMarker, runtime::AnyObject};
 use objc2_app_kit::{
     NSAboutPanelOptionCredits, NSAboutPanelOptionVersion, NSApplication,
-    NSApplicationActivationOptions, NSColor, NSFont, NSFontAttributeName,
+    NSApplicationActivationOptions, NSColor, NSEventModifierFlags, NSFont, NSFontAttributeName,
     NSForegroundColorAttributeName, NSModalResponse, NSModalResponseOK, NSOpenPanel,
     NSRunningApplication, NSWindow, NSWorkspace,
     NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, NSWorkspaceApplicationKey,
@@ -211,6 +211,26 @@ pub fn open_file(path: &Path) -> bool {
         let url = NSURL::fileURLWithPath(&NSString::from_str(path));
         NSWorkspace::sharedWorkspace().openURL(&url)
     })
+}
+
+/// Gives an item of the menu bar a shortcut of Command with a character.
+pub fn set_shortcut(title: &str, character: &str) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(menus) = NSApplication::sharedApplication(mtm).mainMenu() else {
+        return;
+    };
+    let title = NSString::from_str(title);
+    let item = menus
+        .itemArray()
+        .iter()
+        .filter_map(|menu| menu.submenu())
+        .find_map(|menu| menu.itemWithTitle(&title));
+    if let Some(item) = item {
+        item.setKeyEquivalent(&NSString::from_str(character));
+        item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+    }
 }
 
 /// The standard panel, which takes the name, version and copyright from the bundle.
