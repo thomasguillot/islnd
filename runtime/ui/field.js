@@ -2,7 +2,7 @@ const field = byId("field");
 const entry = byId("entry");
 const note = byId("note");
 const kinds = {
-  address: { label: "Address", hint: "Type an address, or stay on this page", close: "Close address field" },
+  address: { label: "Address", hint: "Type an address", close: "Close address field" },
   find: { label: "Find on this page", hint: "Find on this page", close: "Close find field" },
 };
 let shownKind = null;
@@ -44,6 +44,7 @@ window.hideField = () => {
   field.hidden = true;
   document.body.classList.remove("typing");
   placeSite();
+  holdDownload();
 };
 
 window.showFound = ([text, found]) => {
@@ -71,7 +72,9 @@ field.addEventListener("mousedown", (event) => {
 });
 
 document.addEventListener("mousedown", (event) => {
-  if (shownKind && !field.contains(event.target)) call("close_field");
+  if (!shownKind || field.contains(event.target)) return;
+  if (event.target.closest(".tab")) event.preventDefault();
+  else call("close_field");
 });
 
 byId("previous").addEventListener("click", () => find(true));

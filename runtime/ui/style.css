@@ -13,6 +13,18 @@
     inset 0 0 0 var(--hair) #00000014,
     0 var(--hair) 0 #ffffff;
   --press: #1c1b1914;
+  --raised: linear-gradient(#ffffff, #ffffffd9 45%, #d9ebf0e6);
+  --raised-rim:
+    inset 0 1px 1px #ffffff,
+    inset 0 -3px 5px -2px #6fb4c680,
+    0 0 0 var(--hair) #186a7f59,
+    0 1px 2px #0000001f,
+    0 4px 10px -2px #186a7f47;
+  --pressed: linear-gradient(#cfe2e8, #e6f1f4);
+  --pressed-rim:
+    inset 0 2px 4px #186a7f59,
+    inset 0 -1px 1px #ffffff,
+    0 0 0 var(--hair) #186a7f73;
   --touched: #ffffff80;
 }
 
@@ -32,6 +44,18 @@
       inset 0 0 0 var(--hair) #00000040,
       0 var(--hair) 0 #ffffff1f;
     --press: #ffffff1f;
+    --raised: linear-gradient(#ffffff59, #ffffff33 45%, #8fd3e333);
+    --raised-rim:
+      inset 0 1px 1px #ffffff8c,
+      inset 0 -3px 5px -2px #a2dbe980,
+      0 0 0 var(--hair) #ffffff4d,
+      0 1px 2px #00000059,
+      0 4px 10px -2px #00000080;
+    --pressed: linear-gradient(#00000059, #a2dbe926);
+    --pressed-rim:
+      inset 0 2px 4px #00000080,
+      inset 0 -1px 1px #ffffff40,
+      0 0 0 var(--hair) #ffffff33;
     --touched: #ffffff1a;
   }
 }
@@ -119,6 +143,52 @@ button[aria-disabled="true"] svg {
 header > button {
   width: 32px;
   height: 32px;
+}
+
+:is(.group, header) > button {
+  position: relative;
+  isolation: isolate;
+}
+
+:is(.group, header) > button:hover {
+  background-color: transparent;
+}
+
+:is(.group, header) > button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--raised);
+  box-shadow: var(--raised-rim);
+  opacity: 0;
+  transform: scale(0.7);
+  transition:
+    opacity 0.18s,
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:is(.group, header) > button > svg {
+  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:is(.group, header) > button:not([aria-disabled="true"]):hover::before {
+  opacity: 1;
+  transform: scale(1.07);
+}
+
+:is(.group, header) > button:not([aria-disabled="true"]):active::before {
+  background: var(--pressed);
+  box-shadow: var(--pressed-rim);
+  opacity: 1;
+  transform: scale(0.96);
+  transition-duration: 0.08s;
+}
+
+:is(.group, header) > button:not([aria-disabled="true"]):active > svg {
+  transform: scale(0.9);
+  transition-duration: 0.08s;
 }
 
 :focus-visible {
@@ -296,6 +366,8 @@ svg {
     --rim: inset 0 0 0 1px var(--row-edge);
     --lens-rim: inset 0 0 0 1px var(--row-ink);
     --groove: inset 0 0 0 1px var(--row-sub);
+    --raised-rim: inset 0 0 0 1px var(--row-ink);
+    --pressed-rim: inset 0 0 0 2px var(--row-ink);
   }
 }
 
@@ -307,8 +379,13 @@ svg {
   }
 }
 
-.still * {
+.still *,
+.still *::before {
   transition: none !important;
+}
+
+.still button > svg {
+  transform: none !important;
 }
 
 .still #line {

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::zoom;
 
-const HINT: &str = "Type an address, or stay on this page";
+const HINT: &str = "Type an address";
 
 impl Driver {
     pub fn shortcuts(&self) {

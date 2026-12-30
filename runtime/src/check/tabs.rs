@@ -19,6 +19,7 @@ impl Driver {
         self.link_with_opener();
         self.one_per_click();
         self.background();
+        self.new_tab_beside_the_old();
         self.keyboard_pattern();
         self.leaving();
         self.busy();
@@ -156,6 +157,36 @@ impl Driver {
             "(2, 0)",
         );
         expect("and stays on the page", self.front().title(), "Tabs");
+        self.tidy();
+    }
+
+    fn new_tab_beside_the_old(&self) {
+        let first = self.front().title();
+        self.click_command("new_tab");
+        self.wait("New tab shows the address field beside the tabs", || {
+            js(
+                &self.toolbar,
+                "[!field.hidden,...document.querySelectorAll('.tab')].map(t=>t===true||t.offsetWidth>80).join()",
+            ) == "true,true,true"
+        });
+        self.click_at(&self.toolbar, "document.querySelector('[role=tab]')", 0.0);
+        self.wait("a click on the old tab goes back to it", || {
+            self.front().title() == first && js(&self.toolbar, "field.hidden") == "true"
+        });
+        self.click_command("new_tab");
+        self.wait("a third tab opens", || self.tab_ids().len() == 3);
+        self.click_at(
+            &self.toolbar,
+            "document.querySelector('[data-active] .close')",
+            0.0,
+        );
+        self.wait("closing a tab leaves the keyboard in the field", || {
+            self.tab_ids().len() == 2 && js(&self.toolbar, "document.activeElement.id") == "entry"
+        });
+        self.key("\u{1b}", 53, false);
+        self.wait("and Escape closes the field", || {
+            js(&self.toolbar, "field.hidden") == "true"
+        });
         self.tidy();
     }
 

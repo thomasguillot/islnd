@@ -5,7 +5,7 @@ use std::{
     io::{self, ErrorKind},
     os::unix::{
         ffi::OsStrExt,
-        fs::{MetadataExt, PermissionsExt},
+        fs::{DirEntryExt, MetadataExt, PermissionsExt},
     },
     path::{Path, PathBuf},
     process::Command,
@@ -650,6 +650,20 @@ fn place(
         return Err(Error::NameTaken(target.to_owned()));
     }
 
+    if let Some((app, old)) = &original {
+        let before = listed(id, paths);
+        list(id, paths, &[*old])?;
+        match refill(staging, app, target, *old, taken, id, &rename) {
+            Ok(true) => return Ok(()),
+            result @ (Ok(false) | Err(Error::NameTaken(_))) => {
+                let _ = list(id, paths, &before);
+                result?;
+            }
+            // Only the number still finds the app if it couldn't get its old name back.
+            Err(e) => return Err(e),
+        }
+    }
+
     let new = inode(&staging.join(BUILD))?;
     let mut inodes: Vec<_> = original.iter().map(|(_, old)| *old).collect();
     inodes.push(new);
@@ -673,6 +687,69 @@ fn place(
     result
 }
 
+// Gives the app that is there its new name and contents. The Dock and aliases know an app by its
+// folder, so that has to stay the same one. Says false, with everything as it was, if this can't be
+// done and a new folder has to take its place.
+fn refill(
+    staging: &Path,
+    app: &Path,
+    target: &Path,
+    old: u64,
+    taken: bool,
+    id: &AppId,
+    rename: &impl Fn(&Path, &Path, Rename) -> io::Result<()>,
+) -> Result<bool, Error> {
+    let (build, out) = (staging.join(BUILD), staging.join(OUT));
+    let (new, current) = (out.join("Contents"), target.join("Contents"));
+    let ours = inode(&build.join("Contents"))?;
+    let moves = app.file_name() != target.file_name();
+    // A name that differs only in case or composition is there already.
+    let mode = if taken {
+        Rename::Plain
+    } else {
+        Rename::Exclusive
+    };
+    let undo = || -> Result<bool, Error> {
+        if moves {
+            rename(target, app, mode).map_err(|e| {
+                io::Error::other(format!(
+                    "{} is now called {} and couldn't get its name back ({e})",
+                    app.display(),
+                    target.display()
+                ))
+            })?;
+        }
+        Ok(false)
+    };
+
+    if moves && let Err(e) = rename(app, target, mode) {
+        return match e.kind() {
+            ErrorKind::AlreadyExists => Err(Error::NameTaken(target.to_owned())),
+            _ => Ok(false),
+        };
+    }
+    if !is_bundle(target, old, id) {
+        return undo();
+    }
+    // The old contents must not end up under the name that cleanup deletes.
+    if rename(&build, &out, Rename::Plain).is_err() {
+        return undo();
+    }
+    if rename(&new, &current, Rename::Swap).is_ok() {
+        if is_bundle(target, old, id) && has_bundle_id(&out, id) {
+            clear_around(target, ours);
+            return remove(&out, target).map(|()| true);
+        }
+        rename(&new, &current, Rename::Swap).map_err(|e| stranded(target, &out, e))?;
+        // Only our build may go back under the name that cleanup deletes.
+        if !inode(&new).is_ok_and(|found| found == ours) {
+            return Err(appeared(target, &out).into());
+        }
+    }
+    let _ = rename(&out, &build, Rename::Plain);
+    undo()
+}
+
 fn replace(
     staging: &Path,
     app: &Path,
@@ -693,12 +770,7 @@ fn replace(
         rename(&out, target, Rename::Swap).map_err(|e| stranded(target, &out, e))?;
         // Only our build may go back under the name that cleanup deletes.
         if !inode(&out).is_ok_and(|found| found == new) {
-            return Err(io::Error::other(format!(
-                "Something else appeared at {} during the update. It is kept at {}",
-                target.display(),
-                out.display()
-            ))
-            .into());
+            return Err(appeared(target, &out).into());
         }
         let _ = rename(&out, &build, Rename::Plain);
         return Err(Error::NameTaken(target.to_owned()));
@@ -756,6 +828,30 @@ fn remove(old: &Path, app: &Path) -> Result<(), Error> {
         leftover: old.to_owned(),
         source,
     })
+}
+
+fn appeared(at: &Path, kept: &Path) -> io::Error {
+    io::Error::other(format!(
+        "Something else appeared at {} during the update. It is kept at {}",
+        at.display(),
+        kept.display()
+    ))
+}
+
+// An icon pasted in Finder would hide the app's own, and spoils its signature.
+fn clear_around(app: &Path, contents: u64) {
+    let _ = run("/usr/bin/xattr", &["-c"], app);
+    let entries: Vec<_> = fs::read_dir(app).into_iter().flatten().flatten().collect();
+    // Told by its number, as the disk may spell its name another way.
+    if !entries.iter().any(|entry| entry.ino() == contents) {
+        return;
+    }
+    for entry in entries.iter().filter(|entry| entry.ino() != contents) {
+        let _ = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => fs::remove_dir_all(entry.path()),
+            _ => fs::remove_file(entry.path()),
+        };
+    }
 }
 
 fn stranded(from: &Path, now: &Path, cause: io::Error) -> io::Error {
@@ -839,11 +935,11 @@ mod tests {
         Value::Dictionary(info)
             .to_file_xml(path.join("Contents/Info.plist"))
             .unwrap();
-        fs::write(path.join("marker"), marker).unwrap();
+        fs::write(path.join("Contents/marker"), marker).unwrap();
     }
 
     fn marker(app: &Path) -> String {
-        fs::read_to_string(app.join("marker")).unwrap_or_default()
+        fs::read_to_string(app.join("Contents/marker")).unwrap_or_default()
     }
 
     fn setup(old: &str) -> Setup {
@@ -920,10 +1016,15 @@ mod tests {
         let s = setup("Mail.app");
         let old = inode(&s.path("Mail.app")).unwrap();
         let new = inode(&s.staging.join(BUILD)).unwrap();
-        let _ = s.place("Work.app", |_, _, _| {
-            assert_eq!(listed(&s.id, &s.paths), [old, new]);
+        let placed = Cell::new(false);
+        let _ = s.place("Work.app", |f, _, _| {
+            if f.ends_with(BUILD) {
+                placed.set(true);
+                assert_eq!(listed(&s.id, &s.paths), [old, new]);
+            }
             Err(denied())
         });
+        assert!(placed.get());
         assert_eq!(s.found(), Some("old".into()));
     }
 
@@ -964,11 +1065,152 @@ mod tests {
     }
 
     #[test]
+    fn an_app_keeps_its_folder_unless_its_contents_cannot_be_swapped() {
+        for (old, new) in [
+            ("Mail.app", "Mail.app"),
+            ("Mail.app", "Work.app"),
+            ("gmail.app", "Gmail.app"),
+        ] {
+            for refused in [false, true] {
+                let s = setup(old);
+                let folder = inode(&s.path(old)).unwrap();
+                s.place(new, |f, t, m| {
+                    if refused && f.ends_with("Contents") {
+                        return Err(denied());
+                    }
+                    s.checked(f, t, m)
+                })
+                .unwrap();
+                assert_eq!(s.apps(), owned(&[(new, "new")]));
+                let now = inode(&s.path(new)).unwrap();
+                assert_eq!(now == folder, !refused, "{old} to {new}");
+                assert_eq!(listed(&s.id, &s.paths), [now]);
+                assert!(!s.staging.join(OUT).exists());
+            }
+        }
+    }
+
+    #[test]
+    fn contents_that_went_into_a_foreign_app_are_taken_out_again() {
+        for name in ["Mail.app", "Work.app"] {
+            let s = setup("Mail.app");
+            let target = s.path(name);
+            let turned = Cell::new(false);
+            let result = s.place(name, |f, t, m| {
+                if f.ends_with("Contents") && !turned.replace(true) {
+                    replace_with_foreign(&target);
+                }
+                rename(f, t, m)
+            });
+            assert!(turned.get());
+            let foreign = ("Mail.app", "foreign");
+            if name == "Mail.app" {
+                assert!(matches!(result, Err(Error::NameTaken(_))), "{result:?}");
+                assert_eq!(s.apps(), owned(&[foreign]));
+            } else {
+                assert!(result.is_ok(), "{result:?}");
+                assert_eq!(s.apps(), owned(&[foreign, ("Work.app", "new")]));
+            }
+        }
+    }
+
+    #[test]
+    fn an_app_that_cannot_get_its_name_back_is_still_found() {
+        let s = setup("Mail.app");
+        fs::remove_file(list_file(&s.id, &s.paths)).unwrap();
+        let target = s.path("Work.app");
+        let error = place(
+            &s.staging,
+            &target,
+            &s.record("Mail"),
+            &s.paths,
+            |f, t, m| {
+                if f.ends_with("Contents") || f == target {
+                    Err(denied())
+                } else {
+                    rename(f, t, m)
+                }
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("Work.app"), "{error}");
+        assert_eq!(s.apps(), owned(&[("Work.app", "old")]));
+        assert_eq!(s.found(), Some("old".into()));
+    }
+
+    #[test]
+    fn foreign_contents_that_come_back_are_kept_and_not_installed() {
+        for name in ["Mail.app", "Work.app"] {
+            let s = setup("Mail.app");
+            let target = s.path(name);
+            let swaps = Cell::new(0);
+            let error = s
+                .place(name, |f, t, m| {
+                    if f.ends_with("Contents") {
+                        replace_with_foreign(&target);
+                        if swaps.replace(swaps.get() + 1) > 0 {
+                            fs::write(target.join("Contents/marker"), "later").unwrap();
+                        }
+                    }
+                    rename(f, t, m)
+                })
+                .unwrap_err();
+            let held = s.staging.join(OUT);
+            assert!(
+                error.to_string().contains(held.to_str().unwrap()),
+                "{error}"
+            );
+            discard(&s.staging);
+            assert_eq!(marker(&held), "later");
+        }
+    }
+
+    #[test]
+    fn contents_spelled_another_way_are_not_cleared_away() {
+        let s = setup("Mail.app");
+        let app = s.path("Mail.app");
+        fs::rename(app.join("Contents"), app.join("contents")).unwrap();
+        fs::write(app.join("other"), "").unwrap();
+        s.place("Mail.app", rename).unwrap();
+        assert_eq!(s.found(), Some("new".into()));
+        assert_eq!(fs::read_dir(&app).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn nothing_is_cleared_away_around_contents_that_are_not_ours() {
+        let s = setup("Mail.app");
+        let app = s.path("Mail.app");
+        fs::write(app.join("other"), "").unwrap();
+        clear_around(&app, 0);
+        assert_eq!(fs::read_dir(&app).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_folder_that_appears_at_the_new_name_is_not_replaced() {
+        let s = setup("Mail.app");
+        let target = s.path("Work.app");
+        let error = s
+            .place("Work.app", |f, t, m| {
+                if t == target && !target.exists() {
+                    fs::create_dir(&target).unwrap();
+                }
+                rename(f, t, m)
+            })
+            .unwrap_err();
+        assert!(matches!(error, Error::NameTaken(_)), "{error}");
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+        assert_eq!(s.found(), Some("old".into()));
+    }
+
+    #[test]
     fn a_foreign_app_swapped_out_is_swapped_back() {
         let s = setup("Mail.app");
         let target = s.path("Mail.app");
         let error = s
             .place("Mail.app", |f, t, m| {
+                if f.ends_with("Contents") {
+                    return Err(denied());
+                }
                 if m == Rename::Swap && marker(t) == "old" {
                     replace_with_foreign(t);
                 }
@@ -1093,7 +1335,7 @@ mod tests {
                 if m == Rename::Swap {
                     replace_with_foreign(&target);
                     if swaps.replace(swaps.get() + 1) > 0 {
-                        fs::write(target.join("marker"), "later").unwrap();
+                        fs::write(target.join("Contents/marker"), "later").unwrap();
                     }
                 }
                 rename(f, t, m)

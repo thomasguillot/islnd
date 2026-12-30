@@ -49,6 +49,34 @@
   color: var(--row-bad);
 }
 
-.typing :is(#title, #tabs, #site, #grow, [data-command="new_tab"]) {
+.typing :is(#title, #site, #grow, #download, [data-command="new_tab"]) {
   display: none;
+}
+
+.typing #tabs {
+  max-width: calc(50vw - 120px);
+}
+
+.typing .tab {
+  width: 150px;
+}
+
+.typing #field {
+  min-width: 190px;
+}
+
+@media (max-width: 899px) {
+  .typing.many nav ~ .group {
+    display: none;
+  }
+
+  .typing.many #tabs {
+    min-width: 190px;
+  }
+}
+
+@media (max-width: 999px) {
+  .typing.many:has(#previous:not([hidden]), #entry[aria-invalid="true"]) #tabs {
+    display: none;
+  }
 }

@@ -1,4 +1,4 @@
-// jsdom can't show where WebKit really puts focus, what a held key does there, or what the glass draws. Run with: pnpm check:focus
+// jsdom can't show where WebKit really puts focus, what a held key does there, or what the glass draws. Run with: pnpm check:focus, and part of a name to run only those.
 import { fileURLToPath } from "node:url";
 import { webkit } from "playwright-core";
 import { createServer } from "vite";
@@ -8,6 +8,7 @@ const server = await createServer({ configFile, logLevel: "error", server: { por
 await server.listen();
 const { port } = server.httpServer.address();
 const browser = await webkit.launch();
+const wanted = process.argv[2] ?? "";
 let failed = 0;
 
 const focusedName = () => {
@@ -19,6 +20,7 @@ const focusedName = () => {
 };
 
 async function check(what, scene, expected, steps, { viewport = { width: 1000, height: 680 }, read = focusedName } = {}) {
+  if (!what.includes(wanted)) return;
   const page = await browser.newPage({ locale: "en-US", viewport });
   await page.goto(`http://127.0.0.1:${port}/?${scene}`);
   await page.locator(".page").waitFor();
@@ -663,6 +665,34 @@ await check("what is wrong with the hex field after Save in a small window", "sc
     return past <= 1 ? "in sight" : `${Math.round(past)} below`;
   },
 });
+
+for (const [what, viewport] of [["scrolls", { width: 1000, height: 760 }], ["fits", { width: 1000, height: 1400 }]]) {
+  await check(`button that got a longer name, in a sheet that ${what}`, "scene=open&solid", "Quit and save, whole and in sight", async ({ page, settings }) => {
+    await settings("Work Gmail");
+    await page.waitForTimeout(settle);
+    await page.getByLabel("Name").fill("Mail");
+    await page.getByRole("button", { name: "Quit and save", exact: true }).waitFor();
+    await page.evaluate(() => {
+      const letters = [...document.querySelectorAll(".is-app .is-main [data-glass-letter]")];
+      window.faintest = Math.min(1, ...letters.map((letter) => Number(getComputedStyle(letter).opacity)));
+    });
+  }, {
+    viewport,
+    read: () => {
+      const button = document.querySelector(".is-app .is-main");
+      const canvas = button.querySelector("canvas");
+      const [host, drawn] = [button.getBoundingClientRect(), canvas.getBoundingClientRect()];
+      const scale = canvas.width / drawn.width;
+      const top = Math.round((host.top + 4 - drawn.top) * scale);
+      const holes = [0.25, 0.5, 0.75].filter((part) => {
+        const left = Math.round((host.left + host.width * part - drawn.left) * scale);
+        return canvas.getContext("2d").getImageData(left, top, 1, 1).data[3] < 250;
+      });
+      const name = button.querySelector(".sr-only")?.textContent ?? button.textContent;
+      return `${name}, ${holes.length ? "cut" : "whole"} and ${window.faintest === 1 ? "in sight" : "faint"}`;
+    },
+  });
+}
 
 await browser.close();
 await server.close();

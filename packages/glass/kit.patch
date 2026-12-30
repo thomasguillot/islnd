@@ -45,6 +45,27 @@
        }
      }
      glass = mix(glass, framed, frameHere);
+@@ -3778,6 +3778,12 @@
+   }
+   /** The dialog a button is in, if any. */
+   const dialogOf = (it: Melt) => (it.dialog === undefined ? (it.dialog = it.host.closest('dialog, [role="dialog"], [role="alertdialog"]')) : it.dialog)
++  /** What a host scrolls in, or null: glass that is scrolled out of sight there still has its place on the page. */
++  const scrollerOf = (host: Element) => {
++    let at = host.parentElement
++    while (at && !/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement
++    return at
++  }
+   /** A host's own z-index (0 when it has none): read for the glasses that melt only, two a pair. */
+   const stackOf = (host: Element) => Number.parseInt(getComputedStyle(host).zIndex) || 0
+   /**
+@@ -3842,6 +3848,7 @@
+         if (gap >= Math.max(soft, NEARBY)) continue
+         // Buttons behind a dialog can share its screen coordinates, but not its glass.
+         if (dialogOf(a) !== dialogOf(b) || a.host.contains(b.host) || b.host.contains(a.host)) continue
++        if (scrollerOf(a.host) !== scrollerOf(b.host)) continue
+         if (gap < NEARBY) {
+           const need = needOf(a.m, true, false)
+           if (!nearby.has(need)) {
 --- a/glass-button.tsx
 +++ b/glass-button.tsx
 @@ -23,7 +23,7 @@

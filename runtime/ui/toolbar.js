@@ -2,6 +2,7 @@ const download = byId("download");
 const states = { loading: "Downloading", saved: "Saved", failed: "Couldn't download" };
 let shownDownload = null;
 let latestDownload = null;
+let downloadHold = null;
 
 for (const element of document.querySelectorAll("[data-command]")) {
   element.addEventListener("click", () => {
@@ -25,7 +26,8 @@ const renderSite = (site) => {
 const renderDownload = () => {
   const key = latestDownload && `${latestDownload.id} ${latestDownload.state} ${latestDownload.name}`;
   if (key === shownDownload) return;
-  if (!latestDownload && download.matches(":hover, :focus-within")) return;
+  const stays = downloadHold || document.body.matches(".typing") || download.matches(":hover, :focus-within");
+  if (!latestDownload && stays) return;
   shownDownload = key;
   download.hidden = !latestDownload;
   if (!latestDownload) return;
@@ -43,6 +45,14 @@ const renderDownload = () => {
   show.ariaLabel = `Show ${name} in Finder`;
   show.title = "Show in Finder";
   show.onclick = () => call("show_download", { id });
+};
+
+const holdDownload = () => {
+  clearTimeout(downloadHold);
+  downloadHold = setTimeout(() => {
+    downloadHold = null;
+    renderDownload();
+  }, 10_000);
 };
 
 download.addEventListener("mouseleave", () => renderDownload());

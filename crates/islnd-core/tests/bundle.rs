@@ -303,6 +303,54 @@ fn renaming_moves_the_app_and_keeps_its_bundle_id() {
 }
 
 #[test]
+fn the_folder_stays_the_same_so_the_dock_and_aliases_can_follow_it() {
+    let s = setup();
+    let mut record = record("Mail");
+    let app = s.install(&record).unwrap();
+    let folder = fs::metadata(&app).unwrap().ino();
+    for name in ["Mail", "Work", "work", "caf\u{e9}", "cafe\u{301}"] {
+        record.name = name.into();
+        let before = fs::metadata(find_installed(&record, &s.paths).unwrap()).unwrap();
+        let app = s.install(&record).unwrap();
+        let after = fs::metadata(&app).unwrap();
+        assert_eq!(after.ino(), folder, "{name}");
+        assert!(
+            after.modified().unwrap() > before.modified().unwrap(),
+            "{name}"
+        );
+        assert_eq!(s.entries(), [format!("{name}.app")]);
+        assert_eq!(plist(&app, "CFBundleName"), name);
+        assert!(codesign_verify(&app));
+    }
+}
+
+#[test]
+fn what_finder_puts_beside_the_contents_goes_with_a_change() {
+    let s = setup();
+    let record = record("Mail");
+    let app = s.install(&record).unwrap();
+    fs::write(app.join("Icon\r"), "").unwrap();
+    fs::create_dir(app.join("More")).unwrap();
+    let finder = format!("{}04{}", "0".repeat(16), "0".repeat(46));
+    for args in [
+        ["-wx", "com.apple.FinderInfo", &finder],
+        ["-w", "com.apple.quarantine", "0081;0;Safari;"],
+    ] {
+        let set = Command::new("xattr").args(args).arg(&app).status();
+        assert!(set.unwrap().success());
+    }
+    assert!(!codesign_verify(&app));
+    s.install(&record).unwrap();
+    assert!(codesign_verify(&app));
+    let left = xattrs(&app);
+    assert!(
+        !left.contains("FinderInfo") && !left.contains("quarantine"),
+        "{left}"
+    );
+    assert_eq!(fs::read_dir(&app).unwrap().count(), 1);
+}
+
+#[test]
 fn renaming_only_the_case_works() {
     let s = setup();
     let mut record = record("gmail");

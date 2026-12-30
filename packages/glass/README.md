@@ -36,6 +36,8 @@ knows by the sums in `kit.sha256`.
   neighbors looked like dirt on it.
 - `engine.ts`: color from beside a sheet reaches its rim only as far as the sheet lets
   color through.
+- `engine.ts`: a button doesn't melt into one that scrolls in something else. That one may
+  be scrolled out of sight, and left a hole in the button above it.
 - `glass-lens.tsx`: the lens also shows the pictures of the options it passes, not only
   their words and inline icons. Its rim bends half as far, or those pictures would show a
   second time along it.

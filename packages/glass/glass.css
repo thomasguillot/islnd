@@ -54,6 +54,12 @@
   cursor: default;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .glass-button :is([data-glass-letter], [data-glass-in]) {
+    animation: none;
+  }
+}
+
 .glass-button.is-small {
   font-size: var(--small);
   letter-spacing: var(--small-tracking);
