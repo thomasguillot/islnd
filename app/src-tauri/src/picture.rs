@@ -5,14 +5,11 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use islnd_site::bitmap;
 
 use crate::{
-    drawing::ICO,
+    drawing::{LARGEST_FILE, can_be_drawn, is_too_large},
     error::{ErrorCode, Failure},
 };
-
-const LIMIT: usize = 3 << 20;
 
 pub fn data_url(mime: &str, bytes: &[u8]) -> String {
     format!("data:{mime};base64,{}", STANDARD.encode(bytes))
@@ -26,7 +23,7 @@ pub fn read(path: &Path) -> Result<Vec<u8>, Failure> {
     }
     let mut bytes = Vec::new();
     File::open(path)?
-        .take(LIMIT as u64 + 1)
+        .take(LARGEST_FILE as u64 + 1)
         .read_to_end(&mut bytes)?;
     Ok(bytes)
 }
@@ -34,7 +31,7 @@ pub fn read(path: &Path) -> Result<Vec<u8>, Failure> {
 /// Reads a picture the page was given, in base64.
 pub fn decode(picture: &str) -> Result<Vec<u8>, Failure> {
     // Base64 writes 3 bytes as 4, so this is checked before anything is decoded.
-    if picture.len() > (LIMIT / 3 + 1) * 4 {
+    if picture.len() > (LARGEST_FILE / 3 + 1) * 4 {
         return Err(ErrorCode::PictureTooLarge.into());
     }
     STANDARD
@@ -48,24 +45,11 @@ pub fn for_page(
     picture: &[u8],
     draw: impl FnOnce(&[u8]) -> Result<Vec<u8>, Failure>,
 ) -> Result<String, Failure> {
-    if picture.len() > LIMIT {
-        return Err(ErrorCode::PictureTooLarge.into());
-    }
-    if !is_svg(picture) && !picture.starts_with(ICO) && bitmap(picture).is_none() {
+    if !can_be_drawn(picture) {
         return Err(ErrorCode::PictureUnsupported.into());
     }
+    if is_too_large(picture) {
+        return Err(ErrorCode::PictureTooLarge.into());
+    }
     Ok(data_url("image/png", &draw(picture)?))
-}
-
-fn is_svg(bytes: &[u8]) -> bool {
-    let start = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-    let start = start.trim_ascii_start();
-    let is_markup = start.starts_with(b"<?xml")
-        || start.starts_with(b"<!--")
-        || start.starts_with(b"<!DOCTYPE svg")
-        || start.starts_with(b"<svg");
-    is_markup
-        && start[..start.len().min(4096)]
-            .windows(4)
-            .any(|w| w == b"<svg")
 }

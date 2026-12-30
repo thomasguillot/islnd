@@ -1,4 +1,5 @@
 mod helper;
+mod icns;
 mod sandbox;
 mod source;
 
@@ -23,7 +24,7 @@ use crate::{
 };
 
 pub use helper::run_if_asked;
-pub use source::ICO;
+pub use source::{can_be_drawn, is_too_large};
 
 const DRAW: &str = "--draw-picture";
 // What the process that draws sends once WebKit has started, ahead of the PNG.
@@ -32,15 +33,22 @@ const DRAWING_LIMIT: Duration = Duration::from_secs(2);
 const TOTAL_LIMIT: Duration = Duration::from_secs(4);
 const STOP_CHECK: Duration = Duration::from_millis(50);
 const PICTURE_LIMIT: usize = 3 << 20;
-const PNG_LIMIT: u64 = 3 << 20;
+// An app's icon holds up to ten pictures, the largest often over 1 MB.
+const ICNS_LIMIT: usize = 10 << 20;
+/// Whatever a page is given is no larger, before base64.
+pub const LARGEST_FILE: usize = ICNS_LIMIT;
+// Enough for any picture of `ICNS_SIDE`, even noise.
+const PNG_LIMIT: u64 = 6 << 20;
 const LONGEST_SIDE: u32 = 824;
+// The icon's tile is 824 of these, and the page may cut away what is around it.
+const ICNS_SIDE: u32 = 1024;
 
 /// Turns a picture nobody has checked into a PNG, in a process that is ended when it takes
 /// too long or once `stop` is set. `islnd` is the program to start for it. Blocks, so not for
 /// the main thread.
 pub fn draw_picture(islnd: &Path, picture: &[u8], stop: &AtomicBool) -> Result<Vec<u8>, Failure> {
     static TURN: Mutex<()> = Mutex::new(());
-    if source::is_too_large(picture) {
+    if is_too_large(picture) {
         return Err(ErrorCode::PictureTooLarge.into());
     }
     let source = source::read(picture).ok_or_else(|| refused("nothing that can be drawn"))?;

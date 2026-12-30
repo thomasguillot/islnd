@@ -1,7 +1,8 @@
 import { preparePicture, type PreparedPicture } from "@islnd/ui";
 import { readPicture, type ErrorCode, type Failure } from "../bindings";
 
-const largestFile = 3 * 1024 * 1024;
+// The most any kind may have, which is ICNS. The maker knows the limits of the others.
+const largestFile = 10 * 1024 * 1024;
 
 const codes: Record<string, ErrorCode> = {
   unsupported: "picture_unsupported",

@@ -103,7 +103,7 @@ describe("renderIcon", () => {
   });
 
   it("refuses a picture that is too large before decoding it", async () => {
-    const icon = renderIcon({ kind: "picture", dataUrl: png(10, 10, 4_000_000) }, "default");
+    const icon = renderIcon({ kind: "picture", dataUrl: png(10, 10, 7_000_000) }, "default");
     await expect(icon).rejects.toMatchObject({ code: "too-large" });
     expect(canvases).toEqual([]);
   });
@@ -249,7 +249,7 @@ describe("preparePicture", () => {
   });
 
   it("refuses a picture that is too large before decoding it", async () => {
-    await expect(preparePicture(png(10, 10, 4_000_000))).rejects.toMatchObject({ code: "too-large" });
+    await expect(preparePicture(png(10, 10, 7_000_000))).rejects.toMatchObject({ code: "too-large" });
     expect(decoded).toBe(0);
   });
 });
