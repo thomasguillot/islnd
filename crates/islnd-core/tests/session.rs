@@ -346,12 +346,27 @@ fn the_home_address_is_used_when_nothing_is_left() {
 }
 
 #[test]
+fn a_new_address_comes_on_top_of_two_hundred_tabs() {
+    let (old, new) = (url("https://old.test/"), url("https://new.test/"));
+    let all: Vec<Url> = (0..200).map(page).collect();
+    let mut state = state(all.clone(), 199);
+    state.open_at(&old);
+    for _ in 0..2 {
+        state.open_at(&new);
+        let (tabs, active) = state.restorable(&new);
+        assert_eq!((tabs.len(), active), (201, 0));
+        assert_eq!(addresses(&tabs)[1..], all);
+        state.tabs = tabs;
+    }
+}
+
+#[test]
 fn two_hundred_tabs_are_kept_and_the_active_one_is_among_them() {
     let home = url("https://home.test/");
     let all: Vec<Url> = (0..500).map(page).collect();
-    for (active, first) in [(0, 0), (199, 0), (200, 1), (350, 151), (499, 300)] {
+    for (active, first) in [(0, 0), (200, 0), (201, 1), (350, 150), (499, 299)] {
         let (tabs, kept) = state(all.clone(), active).restorable(&home);
-        assert_eq!(addresses(&tabs), all[first..first + 200], "{active}");
+        assert_eq!(addresses(&tabs), all[first..first + 201], "{active}");
         assert_eq!(tabs[kept], saved(page(active)));
     }
 }
