@@ -116,14 +116,17 @@ const REJECTS: Record<string, string[]> = {
 const written = (pattern: string) => pattern.normalize("NFKD").replace(/\p{M}+/gu, "");
 const rejects = new RegExp(`^(?:${Object.values(REJECTS).flat().map(written).join("|")})$`);
 
-export const isRejection = (text: string) => rejects.test(plain(text));
+/** Letters nobody sees, some of which turn the ones around them. */
+const HIDDEN = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/;
+
+export const isRejection = (text: string) => !HIDDEN.test(text) && rejects.test(plain(text));
 
 const COOKIES =
   /cookie|kakor|informasjonskapsl|evaste|ciasteczk|\btrackers?\b|\btraceurs?\b|\brastreadores\b/;
 const PRIVACY =
   /\bconsent|einwilligung|zustimmung|consentimi?ento|consenso|toestemming|\bzgod[aeyn]|samtyck|samtykke|suostumu|souhlas|privacy|vie privee|datenschutz|privacidade?\b|riservatezza|integritet|personvern|privatliv|yksityisyy|tietosuoj|soukromi|prywatnosc|donnees personnelles/;
 
-/** Whether a text is about cookies at all. `isStrict` for one that no rule names as a banner. */
+/** Whether a text is about cookies. Privacy alone is only enough if not `isStrict`. */
 export function isAboutCookies(text: string, isStrict: boolean): boolean {
   const words = plain(text);
   return COOKIES.test(words) || (!isStrict && PRIVACY.test(words));

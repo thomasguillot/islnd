@@ -25,6 +25,18 @@ export function* around(element: Element): Generator<Element> {
   for (let one = parentOf(element); one; one = parentOf(one)) yield one;
 }
 
+const LEADS_ELSEWHERE = /^(data-(method|remote|url|confirm)$|(data-)?hx-)/;
+
+/** Whether a site's scripts may take this for more than a button, as those of Rails or htmx do. */
+export const hasOrders = (element: Element) =>
+  Element.prototype.getAttributeNames.call(element).some((name) => LEADS_ELSEWHERE.test(name));
+
+/** The form this belongs to, which isn't always around it. */
+export function formOf(button: Element): Element | null {
+  const form = "form" in button && button.form instanceof HTMLFormElement ? button.form : null;
+  return form ?? [...around(button)].find((one) => nameOf(one) === "form") ?? null;
+}
+
 /** Has a size and can be seen through nothing. */
 export function isShown(element: Element): boolean {
   const { width, height } = boxOf(element);

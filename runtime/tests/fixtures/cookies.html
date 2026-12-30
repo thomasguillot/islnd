@@ -26,6 +26,14 @@
     banner("onetrust-banner-sdk", reject(more, words));
     press("#onetrust-reject-all-handler", "pressed");
   };
+  const asks = (question, no, yes, length = 200) => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<p>${"The page goes on. ".repeat(length)}</p><div role="dialog" class="Card__root" style="position: fixed; top: 120px; background: #fff">
+       <div class="CardHeader">${question}</div><button class="btn no">${no}</button><button>${yes}</button></div>`,
+    );
+    press(".no", "pressed");
+  };
   addEventListener("message", ({ data }) => typeof data === "string" && did(`frame-${data}`));
 
   const kinds = {
@@ -240,6 +248,112 @@
       banner("onetrust-banner-sdk", '<input type="file" id="onetrust-reject-all-handler">');
       press("#onetrust-reject-all-handler", "pressed");
     },
+    row() {
+      banner("onetrust-banner-sdk", `<div style="position: sticky; bottom: 0">${reject()}</div>`);
+      press("#onetrust-reject-all-handler", "rejected");
+    },
+    invite() {
+      asks("Anna invites you to the budget review on Friday", "Decline", "Accept", 1);
+      document.body.insertAdjacentHTML("beforeend", "<footer>Terms · Cookies</footer>");
+    },
+    council() {
+      asks("Anna invites you to the Privacy Council on Friday", "Decline", "Accept");
+    },
+    health() {
+      asks("Do you consent to sharing your health data with your employer's doctor?", "Decline", "I agree");
+    },
+    files() {
+      asks("Acme wants to read your files. See its privacy and <a href='/two'>cookie policy</a>.", "Deny", "Allow");
+    },
+    draft() {
+      asks("Privacy policy, draft 3: 12 suggestions", "Reject all", "Accept all");
+    },
+    treatment() {
+      document.body.innerHTML = `<div id="root"><h1>Consent form</h1><div class="Card__root" id="onetrust-banner-sdk">
+        Do you consent to the treatment and to cookies? ${"We explain it here. ".repeat(20)}${reject()}</div></div>`;
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    orders() {
+      document.addEventListener("click", ({ target }) => target.closest("[data-method]") && did("deleted"));
+      banner("onetrust-banner-sdk", reject('data-method="delete" data-url="/account"'));
+    },
+    swaps() {
+      banner("onetrust-banner-sdk", `<div hx-delete="/account">${reject()}</div>`);
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    written() {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<article>A comment <div id="onetrust-banner-sdk" style="position: fixed; bottom: 0">We use cookies
+         <form action="/sent" method="post">${reject()}</form></div></article>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    turned() {
+      says("\u202eReject all");
+    },
+    unseen() {
+      says("Reject\u200b all");
+    },
+    slotted() {
+      document.body.insertAdjacentHTML("beforeend", '<a href="/two"><x-b></x-b></a>');
+      document.querySelector("x-b").innerHTML =
+        `<div id="onetrust-banner-sdk" style="position: fixed; bottom: 0">We use cookies ${reject()}</div>`;
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    two() {
+      kinds.stays();
+      banner("CybotCookiebotDialog", '<button id="CybotCookiebotDialogBodyButtonDecline">Decline</button>');
+      document.querySelector("#CybotCookiebotDialog").style.cssText = "position: fixed; top: 0";
+      press("#CybotCookiebotDialogBodyButtonDecline", "rejected");
+    },
+    popover() {
+      document.body.insertAdjacentHTML("beforeend", `<div id="onetrust-banner-sdk" popover>We use cookies ${reject()}</div>`);
+      document.querySelector(onetrust).showPopover();
+      press("#onetrust-reject-all-handler", "rejected");
+    },
+    table() {
+      banner(
+        "onetrust-banner-sdk",
+        `<table><tr><form method="post" action="/sent"><td><button id="onetrust-reject-all-handler">Reject all</button></td></form></tr></table>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    taken() {
+      document.body.insertAdjacentHTML("beforeend", '<form method="post" action="/sent"><button id="go">Post</button></form>');
+      banner(
+        "onetrust-banner-sdk",
+        `<form><input name="addEventListener"><input name="removeEventListener">
+         <button id="onetrust-reject-all-handler">Reject all</button></form>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    turning() {
+      sessionStorage.loads = 1 + Number(sessionStorage.loads ?? 0);
+      banner("onetrust-banner-sdk", reject());
+      document.querySelector("#onetrust-reject-all-handler").onclick = () => (location.search = `turning&at=${Date.now()}`);
+      document.title = `turning: ${sessionStorage.loads}`;
+    },
+    rows() {
+      kinds.many(200, 10);
+    },
+    large() {
+      kinds.many(50, 200);
+    },
+    many(count, size) {
+      const row = `<section>From someone ${"<i><b>x</b></i>".repeat(size)}<button>Approve</button><button>Decline</button></section>`;
+      document.body.insertAdjacentHTML("beforeend", `<div id="root">${row.repeat(count)}</div>`);
+      let last = performance.now();
+      let longest = 0;
+      const beat = () => {
+        const now = performance.now();
+        if (document.readyState === "complete") longest = Math.max(longest, now - last);
+        last = now;
+        setTimeout(beat, 0);
+      };
+      beat();
+      setTimeout(() => (document.title = `${kind}: ${Math.round(longest)}`), 8000);
+    },
     broken() {
       for (const name of ["error", "unhandledrejection"]) addEventListener(name, () => did(name));
       const named = (...names) => names.map((name) => `<input name="${name}">`).join("");
@@ -315,5 +429,7 @@
     empty() {},
   };
   document.title = `${kind}: waiting`;
+  // What was answered on an earlier page of a check doesn't count for the next one.
+  if (!["again", "turning"].includes(kind)) sessionStorage.clear();
   kinds[kind]();
 </script>

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { moreRules } from "./more-rules.mjs";
-import { pick } from "./pick.mjs";
+import { alternatives, pick, surroundings, telling } from "./pick.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (file) => JSON.parse(readFileSync(join(here, "../node_modules/@duckduckgo/autoconsent", file), "utf8"));
@@ -24,16 +24,27 @@ const isWhole = (selector) => selector.split("[").length === selector.split("]")
 export function pickAll() {
   const { autoconsent } = read("rules/rules.json");
   const picked = autoconsent.map(pick).filter(Boolean);
-  return { picked: [...moreRules, ...picked], counts: { library: autoconsent.length, picked: picked.length, more: moreRules.length } };
+  const isUsed = (rule) => toLines(rule).some(([, buttons]) => buttons);
+  const used = picked.filter(isUsed);
+  const counts = { library: autoconsent.length, used: used.length, vague: picked.length - used.length, more: moreRules.length };
+  return { picked: [...moreRules, ...used], counts, vague: picked.filter((rule) => !isUsed(rule)) };
 }
 
-/** One line for each shadow root a rule looks in, as `start.ts` reads them. */
+/**
+ * One line for each shadow root a rule looks in, as `start.ts` reads them. A rule for any address only
+ * keeps banners whose names an ordinary page wouldn't have. The button has to be in one of them, unless
+ * its own name is as clear.
+ */
 export function toLines({ url, buttons, banners }) {
   const hosts = [...new Set(buttons.map((place) => (place.length > 1 ? place[0] : "")))];
-  const named = [...new Set([...banners.flat(), ...hosts.filter(Boolean)])].filter(isWhole).join() || ":not(*)";
+  const all = [...banners.flat(), ...hosts, ...buttons.map((place) => surroundings(place.at(-1)))].flatMap(alternatives);
+  const named = [...new Set(all)].filter((banner) => isWhole(banner) && (url || telling(banner) > 0));
+  const isStrict = !url && named.some((banner) => telling(banner) < 2);
   return hosts.map((host) => {
-    const inside = buttons.filter((place) => (place.length > 1 ? place[0] : "") === host).map((place) => place.at(-1));
-    return [host, inside.filter(isWhole).join(), named, url];
+    const inside = buttons.filter((place) => (place.length > 1 ? place[0] : "") === host).map((place) => place.at(-1)).filter(isWhole);
+    const mayClimb = Boolean(url) || inside.every((button) => telling(button) === 2);
+    const isUsable = named.length > 0 || mayClimb;
+    return [host, isUsable ? inside.join() : "", named.join() || ":not(*)", url, isStrict ? 1 : 0, mayClimb ? 1 : 0];
   });
 }
 

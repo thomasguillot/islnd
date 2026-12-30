@@ -35,7 +35,6 @@ export const moreRules = [
   rule("uniconsent", ".unic", ".unic .unic-reject-all-button"),
   rule("uniconsent in a shadow root", ".unic", ["#uniccmp", ".unic .unic-reject-all-button"]),
   rule("tiktok", ".tiktok-cookie-banner", ["tiktok-cookie-banner", ".button-wrapper button"]),
-  rule("admiral", "div[class*=CardHeader], div[class*=Card__]", "div[class*=Card] button"),
   rule("consentmanager", "#cmpbox", "#cmpbox .cmpboxbtnno"),
   rule("usercentrics", "[data-testid=uc-container]", ["#usercentrics-root", "[data-testid=uc-deny-all-button]"]),
   rule("usercentrics 3", "#uc-main-dialog", ["#usercentrics-cmp-ui", "[data-action-type=deny]"]),

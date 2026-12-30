@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { toLines } from "./build.mjs";
-import { alternatives, pick } from "./pick.mjs";
+import { alternatives, pick, surroundings, telling } from "./pick.mjs";
 
 const rule = (optOut, more) => ({
   name: "one",
@@ -44,6 +44,36 @@ test("nothing is taken from rules that hide, were generated or only accept, save
 
 test("a shadow root is kept apart, and frames in the page are left alone", () => {
   const line = toLines(pick(rule([{ click: ["#host", ".no"] }])));
-  expect(line).toEqual([["#host", ".no", "#banner,.bar,#host", ""]]);
+  expect(line).toEqual([["#host", ".no", "#host", "", 0, 0]]);
   expect(buttons([{ click: ["iframe", ".no"] }])).toBeNull();
+});
+
+test.each([
+  ["#onetrust-banner-sdk", 2],
+  [".cookie-bar .close", 2],
+  ["[data-consent] button", 2],
+  [".osano-cm-window", 1],
+  ["div[class*=Card__]", 0],
+  [".no", 0],
+  ["#root > div.fixed", 0],
+  ["#modal .btn", 0],
+  ["div:has(a[href*=cookie])", 0],
+])("%s is worth %i as the name of a banner", (selector, worth) => {
+  expect(telling(selector)).toBe(worth);
+});
+
+test("a button's selector says what is around it", () => {
+  expect(surroundings("#banner > .buttons .no")).toBe("#banner > .buttons");
+  expect(surroundings("#banner button[title='a > b']")).toBe("#banner");
+  expect(surroundings("#banner .yes + .no")).toBe("#banner");
+  expect(surroundings(".no")).toBe("");
+});
+
+test("a rule for any address needs a banner that only a banner would be", () => {
+  const card = { detectCmp: [{ exists: ".Card" }], detectPopup: [{ visible: ".Card" }] };
+  expect(toLines(pick(rule([{ click: ".Card .no" }], card)))[0][1]).toBe("");
+  const site = { ...card, runContext: { urlPattern: "^https://example\\.com/" } };
+  expect(toLines(pick(rule([{ click: ".Card .no" }], site)))).toEqual([["", ".Card .no", ".Card", "^https://example\\.com/", 0, 1]]);
+  const drupal = { ...card, detectCmp: [{ exists: "#drupalorg-crosssite-gdpr" }] };
+  expect(toLines(pick(rule([{ click: ".no" }], drupal)))).toEqual([["", ".no", "#drupalorg-crosssite-gdpr", "", 0, 0]]);
 });

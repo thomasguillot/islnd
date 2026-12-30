@@ -30,6 +30,7 @@ test.each([
   "Accept only necessary cookies", "Nur notwendige Cookies akzeptieren",
   "Déjà abonné ? Connectez-vous", "Refuser et s'abonner", "S’abonner et refuser les cookies", "Refuser et payer", "SUBSCRIBE AND DECLINE",
   "Rifiuta e abbonati", "Ablehnen und abonnieren", "Rechazar y pagar", "Odrzuć zaproszenie", "Refuser l'invitation", "Alle Änderungen ablehnen",
+  "\u202eReject all", "Reject\u200b all", "Refuser\ufeff",
   "Delete account", "Sign out", "Publish", "Unreject", "Please reject all",
 ])("%s doesn't", (text) => {
   expect(isRejection(text)).toBe(false);

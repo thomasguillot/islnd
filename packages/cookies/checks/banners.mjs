@@ -1,5 +1,5 @@
 // What the script does with banners, in WebKit without a window. That a page can't see or reach it
-// only shows in a made app: scripts/check-app.sh cookies.
+// only shows in a made app: scripts/check-app.sh cookies cookies_hostile.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { webkit } from "playwright-core";
@@ -54,7 +54,12 @@ const sites = {
   "https://www.notion.com/": `<div id="transcend-consent-manager"><template shadowrootmode="open">
     <div id="consentManagerMainDialog" style="${fixed}">We use cookies <button>Accept all</button><button>Reject all</button></div>
     </template></div>`,
-  "https://www.ikea.com/": `<ikea-cookie-consent><template shadowrootmode="open"><section id="consent-banner" style="${fixed}">
+  "https://www.reddit.com/": `<div id="data-protection-consent-dialog"><template shadowrootmode="open">
+    <div style="position: fixed; inset: 0"><div role="dialog"><slot></slot></div></div></template>
+    <rpl-modal-card>Reddit uses cookies <button class="button-secondary">Reject Optional Cookies</button>
+    <button class="button-primary">Accept All</button></rpl-modal-card></div>`,
+  "https://www.ikea.com/": `<ikea-cookie-consent style="position: fixed; inset: 0"><template shadowrootmode="open">
+    <section id="consent-banner" style="position: absolute; bottom: 0">
     Nos cookies <button id="consent-banner-close">Continuer sans accepter</button></section></template></ikea-cookie-consent>`,
   "https://github.com/": `<header style="height: 60px">Menu</header><div id="wcpConsentBannerCtrl" style="${fixed}">Optional cookies
     <div><button>Accept</button><button>Reject</button></div></div>`,
@@ -80,6 +85,36 @@ async function checkSite(address, wanted) {
   await context.close();
 }
 
+/** A banner that gets in the way of taking back our listener. The person's own form is still sent. */
+async function checkTaken() {
+  const context = await browser.newContext();
+  await context.addInitScript(source);
+  const tab = await context.newPage();
+  await tab.goto(at("taken"));
+  await tab.waitForTimeout(5000);
+  const before = await tab.title();
+  await tab.click("#go");
+  await tab.waitForTimeout(500);
+  report("the page's other forms are still sent", `${before}, then ${await tab.title()}`, "taken: pressed, then elsewhere");
+  await context.close();
+}
+
+/** The longest a page with many such buttons stands still, with the script and without. */
+async function checkRows(kind) {
+  const longest = [];
+  for (const isOn of [false, true]) {
+    const context = await browser.newContext();
+    if (isOn) await context.addInitScript(source);
+    const tab = await context.newPage();
+    await tab.goto(at(kind));
+    await tab.waitForTimeout(9000);
+    longest.push(Number((await tab.title()).split(": ")[1]));
+    await context.close();
+  }
+  const [without, withIt] = longest;
+  report(`a page full of such buttons doesn't freeze (${kind}, ${withIt} ms, ${without} ms without)`, String(withIt - without <= 50), "true");
+}
+
 const stays = (name, ...kinds) => kinds.map((kind) => check(`${name} (${kind})`, at(kind), `${kind}: waiting`));
 const checks = [
   () => check("a banner is rejected", at("page"), "page: rejected"),
@@ -90,7 +125,13 @@ const checks = [
   () => check("also when its rule would press again", at("slow"), "slow: rejected", { wait: 9000 }),
   () => check("choices aren't saved as they are", `${home}/privacy-manager/index.html?manager&message_id=1`, "manager: waiting"),
   () => check("nor opened to accept and save", at("settings"), "settings: waiting", { wait: 9000 }),
-  () => check("a page that loads again each time is answered once", at("again"), "again: 2", { wait: 9000 }),
+  () => check("a page that loads again each time is answered three times", at("again"), "again: 4", { wait: 16_000 }),
+  () => check("also at another address each time", at("turning"), "turning: 4", { wait: 16_000 }),
+  () => check("and one whose buttons float in it", at("row"), "row: rejected"),
+  () => check("of two banners one is answered", at("two"), "two: rejected"),
+  () => check("an open popover is a banner too", at("popover"), "popover: rejected"),
+  () => check("a form that a table takes apart isn't sent", at("table"), "table: pressed"),
+  checkTaken,
   () => check("a form that the page handles itself is left to it", at("handled"), "handled: pressed handled"),
   () => check("a form is never sent, not to its own site", at("same"), "same: pressed"),
   () => check("not to another one", at("form"), "form: pressed"),
@@ -103,16 +144,19 @@ const checks = [
     ["what says something else isn't pressed", "lie", "login", "remove", "changes", "subscribe", "name", "icon", "file"],
     ["nor what costs money", "wall"],
     ["nor what can't be seen or pressed", "hidden", "behind", "clear", "outside", "covered"],
-    ["nor what isn't about cookies", "review", "tool"],
-    ["nor what is in the middle of a page", "post"],
-    ["nor what stands for something else", "label", "publish", "labeled", "link", "drawn", "base"],
+    ["nor what isn't about cookies", "review", "tool", "invite", "council", "health", "files", "draft"],
+    ["nor what is in the middle of a page, or all of it", "post", "treatment"],
+    ["nor what stands for something else", "label", "publish", "labeled", "link", "slotted", "drawn", "base"],
     ["nor what is in a form that goes on around it", "compose"],
+    ["nor what the site's scripts take for more", "orders", "swaps"],
+    ["nor what people wrote", "written"],
+    ["nor words with letters nobody sees", "turned", "unseen"],
     ["a page that breaks the script hears nothing", "broken", "replaced"],
   ].flatMap(([name, ...kinds]) => kinds.map((kind) => () => stays(name, kind)[0])),
 ];
 
 if (only.length === 0) {
-  const words = ["Tout refuser", "Uniquement les cookies nécessaires", "Reject all", "Continuer sans accepter", "Reject"];
+  const words = ["Tout refuser", "Uniquement les cookies nécessaires", "Reject all", "Reject Optional Cookies", "Continuer sans accepter", "Reject"];
   checks.push(...Object.keys(sites).map((address, at) => () => checkSite(address, words[at])));
 }
 const waiting = [...checks];
@@ -121,6 +165,9 @@ await Promise.all(
     while (waiting.length > 0) await waiting.shift()();
   }),
 );
+
+// Alone, as they measure time.
+for (const kind of ["rows", "large"]) if (only.length === 0 || only.includes(kind)) await checkRows(kind);
 
 if (only.length === 0) {
   const tab = await browser.newPage();

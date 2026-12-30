@@ -70,6 +70,36 @@ const key = (place) => place.join(" >> ");
 const once = (found) => [...new Map(found.map((place) => [key(place), place])).values()];
 const isInReach = (place) => place.length <= 2 && !/iframe/i.test(place[0]);
 
+const bare = (selector) => selector.replace(/:(not|has)\((?:[^()]|\([^()]*\))*\)/g, "");
+/** IDs that any page or app may have, and that say nothing about what is in them. */
+const COMMON_ID =
+  /#(app|root|__next|__nuxt|main|content|container|wrapper|modal|dialog|popup|popin|notice|notification|banner|bar|aviso|colorbox|toast-container|notification-banner-container|bannerContent|shadowHost|opt-in|reject-all|rejectAll)(?![\w-])/gi;
+const ABOUT_COOKIES =
+  /cook[iy]|consent|gdpr|rgpd|rodo|dsgvo|lgpd|ccpa|cpra|cmp|privacy|datenschutz|dataprotection|tracking|kakor|kakev|galet|ciastecz|kvkk/i;
+/** Makers of banners whose class names hold their own name. */
+const MAKERS =
+  /klaro|\bunic\b|osano|\bas-oil|avacy|brlbs|cassie|nesil|\bcval-|iubenda|macaron|orejime|\bstc-banner|\bt972__|T360|truste|axept|--ax-|\bzbc-|zbottom-cp|usercentrics|\buc-|fs-cc|fides|didomi|ketch|termsfeed|eccmm|\bch2-|cacsp|skcc|termly|cc_css_reboot|kaiserschmarn|wcpConsent|ytd-consent/i;
+
+/** Whether a selector only fits something about cookies: 2 when it says so or has an ID, 1 when it names a maker. */
+export function telling(selector) {
+  const rest = bare(selector).replace(COMMON_ID, "");
+  if (ABOUT_COOKIES.test(rest) || /#[\w\\-]/.test(rest)) return 2;
+  return MAKERS.test(rest) ? 1 : 0;
+}
+
+/** What a selector for a button says about what is around it. */
+export function surroundings(selector) {
+  let depth = 0;
+  let end = 0;
+  for (let at = 0; at < selector.length; at++) {
+    if (/[[(]/.test(selector[at])) depth++;
+    if (/[\])]/.test(selector[at])) depth--;
+    if (depth === 0 && /[\s>]/.test(selector[at])) end = at;
+    if (depth === 0 && /[+~]/.test(selector[at])) return surroundings(selector.slice(0, at).trim());
+  }
+  return selector.slice(0, end).replace(/[\s>]+$/, "");
+}
+
 /**
  * Where a rule of the library looks for the button, and what it names as the banner, or null if it has
  * nothing to press. Which button rejects, the buttons' own words say.
