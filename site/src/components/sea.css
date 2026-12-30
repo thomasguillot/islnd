@@ -15,8 +15,9 @@
 .hero { height: calc(max(100svh, 800px) + 130px); max-height: 1240px }
 .hero :is(.shore, .beach), .lost :is(.shore, .beach) { bottom: 0 }
 .water header { display: flex; align-items: center; height: 80px }
-.wordmark { display: flex; align-items: center; gap: 11px; font-size: 23px; line-height: 28px; font-weight: 560; font-variation-settings: "ROND" 100; letter-spacing: -.012em }
-.wordmark .icon { width: 32px; border-radius: 22.5%; box-shadow: 0 0 0 1px #ffffff66 }
+.wordmark { isolation: isolate; cursor: default; display: flex; align-items: center; gap: 11px; font-size: 23px; line-height: 28px; font-weight: 560; font-variation-settings: "ROND" 100; letter-spacing: -.012em }
+.wordmark .icon { z-index: -1; width: 32px; border-radius: 22.5%; box-shadow: 0 0 0 1px #ffffff66, 0 0 0 0 #8fe0dc00; transition: scale .5s cubic-bezier(.34, 1.56, .64, 1), box-shadow .4s var(--ease) }
+.wordmark .icon::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(115deg, #fff0 40%, #ffffffa6 50%, #fff0 60%) 100% 0 / 300% 100% no-repeat; box-shadow: inset 0 1px 1px #ffffffd9, inset 0 5px 6px -4px #ffffff8c, inset 0 -5px 7px -4px #7fdbe0b3; opacity: 0; transition: opacity .15s, background-position .7s ease-in-out }
 .intro { position: absolute; left: max(var(--gutter), (100% - 1224px) / 2); top: calc(max(100svh, 800px) * .27); width: min(42%, 540px) }
 .intro p { margin-top: 24px; max-width: 36ch; font-size: 19px; line-height: 28px }
 .intro .facts { margin-top: 0; max-width: none; font-size: 14px; line-height: 20px; color: var(--on-water-muted) }
@@ -55,6 +56,13 @@
 .ball .shade path { fill: #12343d; opacity: .09 }
 .ball .shade circle { fill: none; stroke: #8fa9b5; stroke-width: 1.8 }
 
+@media (hover: hover) {
+  .wordmark:hover .icon { scale: 1.2; box-shadow: 0 0 0 1px #ffffffb3, 0 0 22px 3px #8fe0dc99 }
+  .wordmark:hover .icon::after { opacity: 1; background-position: 0 0 }
+}
+@media (hover: hover) and (prefers-reduced-motion: reduce) {
+  .wordmark:hover .icon { scale: none }
+}
 @media (max-width: 1430px), (max-height: 880px) {
   .island { --size: calc(var(--desktop-size) * .84) }
   .island.near-shore { top: 61% }
