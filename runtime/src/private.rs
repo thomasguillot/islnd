@@ -33,12 +33,12 @@ pub fn committed_url(webview: &WKWebView) -> Option<Option<Retained<NSURL>>> {
     has(sel!(_committedURL)).then(|| unsafe { msg_send![webview, _committedURL] })
 }
 
-/// Two of these can stand for one frame, as each message comes with a new one. Without this they
-/// count as different.
-pub fn is_same_frame(one: &WKFrameInfo, other: &WKFrameInfo) -> bool {
+/// Whether these stand for one frame, as the web engine makes a new one each time. Without this,
+/// any frame of a tab may use what was lent to one of them.
+pub fn is_same_frame(one: &WKFrameInfo, other: &WKFrameInfo) -> Option<bool> {
     let selector = sel!(_isSameFrame:);
     let can = WKFrameInfo::class().instance_method(selector).is_some();
-    can && unsafe { msg_send![one, _isSameFrame: other] }
+    can.then(|| unsafe { msg_send![one, _isSameFrame: other] })
 }
 
 /// Ends the program behind a page, as a crash would.

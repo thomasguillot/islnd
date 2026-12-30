@@ -84,6 +84,7 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
         "/shop" => include_str!("../../tests/fixtures/shop.html"),
         "/words" => include_str!("../../tests/fixtures/words.html"),
         "/unsaved" => include_str!("../../tests/fixtures/unsaved.html"),
+        "/listen" => include_str!("../../tests/fixtures/listen.html"),
         "/junk.js" => include_str!("../../tests/fixtures/junk.js"),
         "/notify" => include_str!("../../tests/fixtures/notify.html"),
         "/notify-frame" => include_str!("../../tests/fixtures/notify-frame.html"),
@@ -100,6 +101,12 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
         "text/html"
     };
     let page = page.replace("{headers}", &serde_json::to_string(&headers).unwrap());
+    // Without it, the web engine keeps the page for the way back.
+    let store = if path == "/listen" {
+        ""
+    } else {
+        "Cache-Control: no-store\r\n"
+    };
     let policy = if path.starts_with("/notify") {
         STRICT
     } else {
@@ -107,7 +114,7 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
     };
     write!(
         stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\n{policy}\
+        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\n{store}{policy}\
          Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
         page.len()
     )

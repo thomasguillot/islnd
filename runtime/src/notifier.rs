@@ -10,12 +10,13 @@ use objc2_web_kit::{WKFrameInfo, WKScriptMessage};
 use tauri::AppHandle;
 
 use crate::{
+    address::readable_host,
     center::{Center, MacCenter, Then},
     input,
     later::later,
     links,
     notifications::{self, Mac, Message, Origin, Pace, Recent, Shown},
-    pages, private,
+    pages::{self, Reply},
     questions::{self, Question},
     session, site, window,
 };
@@ -25,9 +26,12 @@ const FRAME_LIMIT: usize = 50;
 const SHOWN_FOR: f64 = 1.0;
 const SETTINGS: &str = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=";
 
-pub enum Reply {
-    Permission(&'static str),
-    Done(bool),
+/// A page or frame that hears once its permission isn't this one any more.
+struct Waiting {
+    site: u32,
+    is_main: bool,
+    permission: String,
+    reply: Reply,
 }
 
 struct Notifier {
@@ -40,8 +44,7 @@ struct Notifier {
     has_asked: bool,
     recent: Recent<Retained<WKFrameInfo>>,
     paces: HashMap<u32, Pace>,
-    /// The frames inside each page that ever sent a message.
-    frames: HashMap<u32, Vec<Retained<WKFrameInfo>>>,
+    waiting: Vec<Waiting>,
 }
 
 thread_local! {
@@ -70,7 +73,7 @@ pub fn start(app: &AppHandle, on: bool, was_refused: bool) {
         has_asked: false,
         recent: Recent::default(),
         paces: HashMap::new(),
-        frames: HashMap::new(),
+        waiting: Vec::new(),
     }));
     if !on {
         session::keep(|state| state.told_refused = false);
@@ -160,17 +163,22 @@ fn learned(mac: Mac) {
 }
 
 fn tell_pages() {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    pages::renew_script(mtm);
-    let frames = with(|notifier| notifier.frames.clone()).unwrap_or_default();
-    for (id, view) in site::views() {
-        pages::tell_permission(&view, None);
-        for frame in frames.get(&id).into_iter().flatten() {
-            pages::tell_permission(&view, Some(frame));
-        }
+    if let Some(mtm) = MainThreadMarker::new() {
+        pages::renew_script(mtm);
     }
+    let now = permission();
+    for page in take_waiting(|page| page.permission != now) {
+        page.reply.permission(now);
+    }
+}
+
+// One that is dropped gets an error from the web engine, so nothing may be borrowed by then.
+fn take_waiting(wanted: impl Fn(&Waiting) -> bool) -> Vec<Waiting> {
+    with(|notifier| {
+        let taken = notifier.waiting.extract_if(.., |page| wanted(page));
+        taken.collect()
+    })
+    .unwrap_or_default()
 }
 
 /// Asks macOS, or tells the person that it refuses, once the window is there to see it.
@@ -185,10 +193,6 @@ pub fn follow_up() {
 
 fn is_in_front() -> bool {
     let visible = window::native().is_some_and(|window| window.isVisible());
-    #[cfg(debug_assertions)]
-    if crate::check::on() {
-        return visible;
-    }
     let active =
         MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive());
     active && visible
@@ -241,40 +245,68 @@ fn open_settings() {
 }
 
 /// Answers a message from a page. Who sent it comes from the web engine, never from the message.
-pub fn received(message: &WKScriptMessage) -> Reply {
+pub fn received(message: &WKScriptMessage, reply: Reply) {
     // Nothing for undefined or a symbol, which the binding doesn't expect.
     let body: Option<Retained<AnyObject>> = unsafe { msg_send![message, body] };
     let body = body.and_then(|body| body.downcast::<NSString>().ok());
-    let site = unsafe { message.webView() }.and_then(|view| site::id_of(&view));
     let said = body.and_then(|body| Message::read(&body));
-    let (Some(site), Some(said)) = (site, said) else {
-        return Reply::Done(false);
+    let view = unsafe { message.webView() };
+    let site = view.as_ref().and_then(|view| site::id_of(view));
+    let (Some(view), Some(site), Some(said)) = (view, site, said) else {
+        return reply.done(false);
     };
     let frame = unsafe { message.frameInfo() };
-    if !unsafe { frame.isMainFrame() } {
-        remember(site, &frame);
-    } else if !matches!(said, Message::Close { .. }) {
+    let is_main = unsafe { frame.isMainFrame() };
+    if is_main && !matches!(said, Message::Close { .. } | Message::Wait { .. }) {
         session::keep(|state| state.detected.notifications = true);
     }
     let origin = origin(&frame);
-    let permission = if origin.may_notify() {
-        permission()
-    } else {
-        "denied"
-    };
+    let is_own = is_main || links::page(&view).is_some_and(|page| origin.is_of(&page));
+    let may_notify = is_own && origin.may_notify();
+    let permission = if may_notify { permission() } else { "denied" };
     let allowed = permission == "granted";
     match said {
-        Message::Ask {} => Reply::Permission(permission),
-        Message::Seen {} => Reply::Done(allowed),
+        Message::Wait { permission: known } if may_notify => {
+            if known == permission {
+                wait(site, is_main, known, reply);
+            } else {
+                reply.permission(permission);
+            }
+        }
+        Message::Wait { .. } => reply.done(false),
+        Message::Ask {} => reply.permission(permission),
+        Message::Seen {} => reply.done(allowed),
         Message::Show {
             page,
             id,
             title,
             body,
             tag,
-        } => Reply::Done(allowed && show(site, origin, &frame, (page, id), (&title, &body, &tag))),
-        Message::Close { page, id } => Reply::Done(allowed && close(site, &origin, page, id)),
+        } => {
+            reply.done(allowed && show(site, origin, &frame, (page, id), (&title, &body, &tag)));
+        }
+        Message::Close { page, id } => reply.done(allowed && close(site, &origin, page, id)),
     }
+}
+
+/// Keeps one answer open for the page itself, and some for its frames.
+fn wait(site: u32, is_main: bool, permission: String, reply: Reply) {
+    let of_same_kind = |page: &Waiting| page.site == site && page.is_main == is_main;
+    let limit = if is_main { 1 } else { FRAME_LIMIT };
+    let dropped = with(|notifier| {
+        let waiting = &mut notifier.waiting;
+        let is_full = waiting.iter().filter(|page| of_same_kind(page)).count() >= limit;
+        let first = waiting.iter().position(of_same_kind).filter(|_| is_full);
+        let dropped = first.map(|first| waiting.remove(first));
+        waiting.push(Waiting {
+            site,
+            is_main,
+            permission,
+            reply,
+        });
+        dropped
+    });
+    drop(dropped);
 }
 
 fn origin(frame: &WKFrameInfo) -> Origin {
@@ -288,22 +320,6 @@ fn origin(frame: &WKFrameInfo) -> Origin {
     }
 }
 
-fn remember(site: u32, frame: &WKFrameInfo) {
-    with(|notifier| {
-        let frames = notifier.frames.entry(site).or_default();
-        frames.retain(|known| !private::is_same_frame(known, frame));
-        if frames.len() >= FRAME_LIMIT {
-            frames.remove(0);
-        }
-        frames.push(frame.retain());
-    });
-}
-
-#[cfg(debug_assertions)]
-pub fn known_frames(site: u32) -> usize {
-    with(|notifier| notifier.frames.get(&site).map_or(0, Vec::len)).unwrap_or_default()
-}
-
 fn show(
     site: u32,
     origin: Origin,
@@ -315,6 +331,7 @@ fn show(
         return false;
     };
     let host = origin.subtitle(&home);
+    let asker = readable_host(&origin.host);
     let added = with(|notifier| {
         let pace = notifier.paces.entry(site).or_default();
         if !pace.allows(Instant::now()) {
@@ -325,7 +342,7 @@ fn show(
             key: key.clone(),
             site,
             origin,
-            frame: (!unsafe { frame.isMainFrame() }).then(|| frame.retain()),
+            frame: frame.retain(),
             page,
             id,
             is_left: false,
@@ -335,6 +352,7 @@ fn show(
     let Some((center, key)) = added.flatten() else {
         return false;
     };
+    let title = if title.is_empty() { &asker } else { title };
     center.show(&key, title, host.as_deref(), body);
     true
 }
@@ -363,24 +381,21 @@ pub fn clicked(key: &str) {
     };
     window::bring_forward(shown.site);
     if !shown.is_left {
-        input::lend_window(shown.site);
-        pages::tell_click(&view, shown.frame.as_deref(), shown.page, shown.id);
+        input::lend_window(shown.site, shown.frame.clone());
+        pages::tell_click(&view, &shown.frame, shown.page, shown.id);
     }
 }
 
-/// A tab shows another page now.
+/// A tab shows another page now. One that comes back from the history asks again.
 pub fn left(site: u32) {
     with(|notifier| notifier.recent.leave(site));
-    // One that comes back from the history missed what changed meanwhile.
-    if let Some(view) = site::view(site) {
-        pages::tell_permission(&view, None);
-    }
+    take_waiting(|page| page.site == site);
 }
 
 pub fn forget(site: u32) {
     with(|notifier| {
         notifier.recent.forget(site);
         notifier.paces.remove(&site);
-        notifier.frames.remove(&site);
     });
+    take_waiting(|page| page.site == site);
 }

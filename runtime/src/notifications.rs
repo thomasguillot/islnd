@@ -2,9 +2,11 @@
 
 use std::{
     collections::VecDeque,
+    hash::{BuildHasher, Hasher, RandomState},
     time::{Duration, Instant},
 };
 
+use islnd_core::{is_direction_change, is_invisible};
 use objc2_foundation::NSString;
 use serde::Deserialize;
 use tauri::Url;
@@ -27,6 +29,10 @@ pub enum Message {
     // Without the braces, serde would let extra fields through.
     Seen {},
     Ask {},
+    /// Answered once the permission isn't this one any more.
+    Wait {
+        permission: String,
+    },
     Show {
         page: u32,
         id: u32,
@@ -56,14 +62,13 @@ pub struct Origin {
     pub port: isize,
 }
 
-/// A notification whose click can still reach its page. `F` stands for the frame, which is
-/// missing for the page itself.
+/// A notification whose click can still reach its page. `F` stands for the frame.
 #[derive(Clone)]
 pub struct Shown<F> {
     pub key: String,
     pub site: u32,
     pub origin: Origin,
-    pub frame: Option<F>,
+    pub frame: F,
     pub page: u32,
     pub id: u32,
     /// Its tab has gone to another page since.
@@ -72,6 +77,8 @@ pub struct Shown<F> {
 
 pub struct Recent<F> {
     all: VecDeque<Shown<F>>,
+    /// macOS may still show some from the last launch, after a crash.
+    launch: u64,
     next: u64,
 }
 
@@ -98,9 +105,20 @@ impl Message {
     }
 }
 
+/// Without what could reverse a text, break its line or hide in it. Empty if nothing would show.
 fn cleaned(text: &str, limit: usize, keep: impl Fn(char) -> bool) -> String {
-    let wanted = text.chars().filter(|&c| !c.is_control() || keep(c));
-    wanted.take(limit).collect()
+    let wanted = text.chars().filter(|&c| {
+        let is_hidden = is_invisible(c) && !joins(c);
+        keep(c) || !(c.is_control() || is_direction_change(c) || is_hidden)
+    });
+    let text: String = wanted.take(limit).collect();
+    let shows = text.chars().any(|c| !c.is_whitespace() && !is_invisible(c));
+    if shows { text } else { String::new() }
+}
+
+// Emoji and some scripts are put together with these.
+fn joins(c: char) -> bool {
+    matches!(c, '\u{200C}' | '\u{200D}' | '\u{FE0F}')
 }
 
 /// What pages are told, in the words of the web.
@@ -119,6 +137,13 @@ impl Origin {
         let host = self.host.as_str();
         let local = matches!(host, "localhost" | "127.0.0.1") || host.ends_with(".localhost");
         !host.is_empty() && (self.protocol == "https" || self.protocol == "http" && local)
+    }
+
+    /// Whether a frame with this origin has the same one as the page around it.
+    pub fn is_of(&self, page: &Url) -> bool {
+        // The web engine says 0 for the usual port.
+        let port = page.port().map_or(0, |port| port as isize);
+        page.host_str() == Some(&self.host) && page.scheme() == self.protocol && port == self.port
     }
 
     /// The host, wherever the top row would name it. Its end tells whose it is.
@@ -146,6 +171,7 @@ impl<F> Default for Recent<F> {
     fn default() -> Self {
         Self {
             all: VecDeque::new(),
+            launch: RandomState::new().build_hasher().finish(),
             next: 0,
         }
     }
@@ -156,7 +182,7 @@ impl<F> Recent<F> {
     pub fn key(&mut self, origin: &Origin, tag: &str) -> String {
         if tag.is_empty() {
             self.next += 1;
-            return format!("#{}", self.next);
+            return format!("#{:x}-{}", self.launch, self.next);
         }
         let Origin {
             protocol,
@@ -168,8 +194,10 @@ impl<F> Recent<F> {
 
     pub fn add(&mut self, shown: Shown<F>) {
         self.all.retain(|known| known.key != shown.key);
-        if self.all.len() >= CLICKABLE {
-            self.all.pop_front();
+        let mut of_tab = self.all.iter().filter(|known| known.site == shown.site);
+        if of_tab.clone().count() >= CLICKABLE {
+            let first = of_tab.next().map(|first| first.key.clone());
+            self.all.retain(|known| Some(&known.key) != first.as_ref());
         }
         self.all.push_back(shown);
     }
@@ -227,7 +255,7 @@ mod tests {
             key,
             site,
             origin: origin(from),
-            frame: None,
+            frame: (),
             page: 7,
             id,
             is_left: false,
@@ -275,6 +303,35 @@ mod tests {
     }
 
     #[test]
+    fn a_page_can_wait_for_a_change() {
+        assert_eq!(
+            read(r#"{"kind":"wait","permission":"denied"}"#),
+            Some(Message::Wait {
+                permission: "denied".into()
+            })
+        );
+        assert_eq!(read(r#"{"kind":"wait"}"#), None);
+    }
+
+    #[test]
+    fn a_frame_belongs_to_a_page_with_the_same_origin() {
+        let page = |url: &str| Url::parse(url).unwrap();
+        let own = origin("https://a.com");
+        assert!(own.is_of(&page("https://a.com/mail?x#y")));
+        assert!(origin("http://127.0.0.1:8000").is_of(&page("http://127.0.0.1:8000/")));
+        for other in [
+            "http://a.com",
+            "https://www.a.com",
+            "https://a.com:8443",
+            "https://a.com.evil.net",
+            "about:blank",
+        ] {
+            assert!(!own.is_of(&page(other)), "{other}");
+        }
+        assert!(!origin("://").is_of(&page("about:blank")));
+    }
+
+    #[test]
     fn a_message_may_have_16384_characters() {
         let filled = |length| format!("{:<length$}", r#"{"kind":"seen"}"#);
         assert!(read(&filled(MESSAGE_LIMIT)).is_some());
@@ -302,6 +359,22 @@ mod tests {
     }
 
     #[test]
+    fn nothing_unseen_gets_into_a_title() {
+        let title = |title: &str| match show(title, title, "") {
+            Some(Message::Show { title, body, .. }) if title == body => title,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            title("a\u{202e}b\u{2028}c\u{200b}d\u{2066}e\u{feff}f"),
+            "abcdef"
+        );
+        assert_eq!(title("👩\u{200d}👧 ❤\u{fe0f}"), "👩\u{200d}👧 ❤\u{fe0f}");
+        for empty in ["", " ", "\u{200b}", "\u{200d}\u{fe0f} ", "\u{2800}\u{3164}"] {
+            assert_eq!(title(empty), "", "{empty:?}");
+        }
+    }
+
+    #[test]
     fn the_eleventh_in_a_minute_waits() {
         let (mut pace, start) = (Pace::default(), Instant::now());
         let at = |seconds| start + Duration::from_secs(seconds);
@@ -315,12 +388,14 @@ mod tests {
     #[test]
     fn the_last_hundred_can_be_clicked() {
         let mut recent = Recent::default();
+        recent.add(shown("other tab".into(), 2, "https://b.com", 1));
         for id in 0..=100 {
             let key = recent.key(&origin("https://a.com"), "");
             recent.add(shown(key, 1, "https://a.com", id));
         }
-        assert_eq!(recent.all.len(), 100);
-        assert_eq!(recent.all.front().map(|shown| shown.id), Some(1));
+        assert!(recent.find("other tab").is_some());
+        assert_eq!(recent.all.len(), 101);
+        assert_eq!(recent.all.get(1).map(|shown| shown.id), Some(1));
     }
 
     #[test]
@@ -343,6 +418,9 @@ mod tests {
         }
         assert_ne!(key("https://a.com", ""), key("https://a.com", ""));
         assert_ne!(key("https://a.com", ""), key("https://a.com", "#7"));
+        let mut next_launch = Recent::<()>::default();
+        let untagged = |recent: &mut Recent<()>| recent.key(&origin("https://a.com"), "");
+        assert_ne!(untagged(&mut next_launch), untagged(&mut Recent::default()));
         assert_eq!(
             recent.all.iter().filter(|shown| shown.key == first).count(),
             1

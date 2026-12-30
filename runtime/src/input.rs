@@ -8,12 +8,14 @@ use std::{
 use block2::RcBlock;
 use objc2::{MainThreadMarker, msg_send, rc::Retained, sel};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow};
-use objc2_web_kit::WKWebView;
+use objc2_web_kit::{WKFrameInfo, WKWebView};
 
-use crate::{field, fullscreen, questions, quit, site};
+use crate::{field, fullscreen, private, questions, quit, site};
 
 // As long as browsers let a page act on a click.
 const FRESH: Duration = Duration::from_secs(5);
+// The page gets the click at once.
+const LENT_FOR: Duration = Duration::from_secs(1);
 const ESCAPE: u16 = 53;
 const RETURN: [u16; 2] = [36, 76];
 
@@ -59,18 +61,6 @@ impl Presses {
         );
     }
 
-    fn lend_window(&mut self, site: u32, at: Instant) {
-        let used = [false, true, true];
-        self.0.insert(
-            site,
-            Press {
-                at,
-                tab: None,
-                used,
-            },
-        );
-    }
-
     fn take(&mut self, site: u32, what: Use, now: Instant) -> Option<bool> {
         let press = self.0.get_mut(&site)?;
         let fresh = now.duration_since(press.at) < FRESH;
@@ -87,8 +77,30 @@ impl Presses {
     }
 }
 
+/// The window that a click on a notification lends to the frame it came from.
+struct Lent<F>(HashMap<u32, (Instant, F)>);
+
+impl<F> Default for Lent<F> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+impl<F> Lent<F> {
+    fn lend(&mut self, site: u32, at: Instant, frame: F) {
+        self.0.insert(site, (at, frame));
+    }
+
+    fn take(&mut self, site: u32, now: Instant, is_it: impl Fn(&F) -> bool) -> bool {
+        let wanted =
+            |(at, frame): &(Instant, F)| now.duration_since(*at) < LENT_FOR && is_it(frame);
+        self.0.get(&site).is_some_and(wanted) && self.0.remove(&site).is_some()
+    }
+}
+
 thread_local! {
     static PRESSES: RefCell<Presses> = RefCell::default();
+    static LENT: RefCell<Lent<Retained<WKFrameInfo>>> = RefCell::default();
 }
 
 /// Uses up the last click or key press in this site for one purpose. Says whether it asked for
@@ -102,9 +114,17 @@ pub fn lend_download(site: u32) {
     PRESSES.with_borrow_mut(|presses| presses.lend_download(site, Instant::now()));
 }
 
-/// Lets a page open one window for a click on its notification.
-pub fn lend_window(site: u32) {
-    PRESSES.with_borrow_mut(|presses| presses.lend_window(site, Instant::now()));
+/// Lets a frame open one window for a click on its notification.
+pub fn lend_window(site: u32, frame: Retained<WKFrameInfo>) {
+    LENT.with_borrow_mut(|lent| lent.lend(site, Instant::now(), frame));
+}
+
+/// Uses up the window lent to this frame. Says whether there was one.
+pub fn take_lent(site: u32, frame: Option<&WKFrameInfo>) -> bool {
+    let is_it = |lent: &Retained<WKFrameInfo>| {
+        frame.is_some_and(|frame| private::is_same_frame(lent, frame) != Some(false))
+    };
+    LENT.with_borrow_mut(|lent| lent.take(site, Instant::now(), is_it))
 }
 
 /// Whether the last click asked for its link in a tab.
@@ -118,6 +138,7 @@ pub fn last(site: u32) -> Option<Instant> {
 
 pub fn forget(site: u32) {
     PRESSES.with_borrow_mut(|presses| presses.0.remove(&site));
+    LENT.with_borrow_mut(|lent| lent.0.remove(&site));
 }
 
 /// A shortcut that a menu took wasn't meant for the page.
@@ -286,13 +307,16 @@ mod tests {
     }
 
     #[test]
-    fn a_clicked_notification_opens_one_window_and_nothing_else() {
-        let (mut presses, now) = (Presses::default(), Instant::now());
-        presses.lend_window(1, now);
-        assert!(presses.take(1, Use::Question, now).is_none());
-        assert!(presses.take(1, Use::Download, now).is_none());
-        assert_eq!(presses.take(1, Use::Window, now), Some(false));
-        assert!(presses.take(1, Use::Window, now).is_none());
+    fn a_clicked_notification_opens_one_window_for_its_frame_and_only_at_once() {
+        let (mut lent, now) = (Lent::default(), Instant::now());
+        let soon = now + Duration::from_millis(900);
+        lent.lend(1, now, "clicked");
+        assert!(!lent.take(2, soon, |frame| *frame == "clicked"));
+        assert!(!lent.take(1, soon, |frame| *frame == "another"));
+        assert!(lent.take(1, soon, |frame| *frame == "clicked"));
+        assert!(!lent.take(1, soon, |frame| *frame == "clicked"));
+        lent.lend(1, now, "clicked");
+        assert!(!lent.take(1, now + LENT_FOR, |_| true));
     }
 
     #[test]

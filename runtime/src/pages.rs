@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use block2::DynBlock;
+use block2::{DynBlock, RcBlock};
 use objc2::{
     MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
@@ -16,15 +16,28 @@ use objc2_web_kit::{
     WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
 };
 
-use crate::{
-    border::guarded,
-    isolation, links,
-    notifier::{self, Reply},
-    site,
-};
+use crate::{border::guarded, isolation, links, notifier, site};
 
 const SCRIPT: &str = include_str!("notifications.js");
 const PERMISSION: &str = "__PERMISSION__";
+
+/// The way back to a page that sent a message.
+pub struct Reply(RcBlock<dyn Fn(*mut AnyObject, *mut NSString)>);
+
+impl Reply {
+    pub fn done(&self, done: bool) {
+        self.answer(&NSNumber::new_bool(done));
+    }
+
+    pub fn permission(&self, permission: &str) {
+        self.answer(&NSString::from_str(permission));
+    }
+
+    fn answer(&self, answer: &AnyObject) {
+        let answer = std::ptr::from_ref(answer).cast_mut();
+        self.0.call((answer, std::ptr::null_mut()));
+    }
+}
 
 define_class!(
     // SAFETY: NSObject has no rules for its subclasses.
@@ -43,12 +56,9 @@ define_class!(
             message: &WKScriptMessage,
             reply: &DynBlock<dyn Fn(*mut AnyObject, *mut NSString)>,
         ) {
-            let answer: Retained<AnyObject> =
-                match guarded(Reply::Done(false), || notifier::received(message)) {
-                    Reply::Permission(permission) => NSString::from_str(permission).into(),
-                    Reply::Done(done) => NSNumber::new_bool(done).into(),
-                };
-            reply.call((Retained::as_ptr(&answer).cast_mut(), std::ptr::null_mut()));
+            // Without an answer, the web engine gives the page an error by itself.
+            let reply = Reply(reply.copy());
+            guarded((), || notifier::received(message, reply));
         }
     }
 );
@@ -138,21 +148,10 @@ pub fn renew_script(mtm: MainThreadMarker) {
     }
 }
 
-/// Tells an open page the permission there is now. By the same rule as when it loaded, some may
-/// never notify.
-pub fn tell_permission(webview: &WKWebView, frame: Option<&WKFrameInfo>) {
-    let permission = notifier::permission();
-    let detail = format!(
-        "{{permission:self.origin===\"null\"||!isSecureContext?\"denied\":\"{permission}\"}}"
+/// Tells a frame that its notification was clicked. This counts as a click in the page too.
+pub fn tell_click(webview: &WKWebView, frame: &WKFrameInfo, page: u32, id: u32) {
+    let script = format!(
+        "dispatchEvent(new CustomEvent(\"islnd-notifications\",{{detail:{{page:{page},id:{id}}}}}))"
     );
-    send(webview, frame, &detail);
-}
-
-pub fn tell_click(webview: &WKWebView, frame: Option<&WKFrameInfo>, page: u32, id: u32) {
-    send(webview, frame, &format!("{{page:{page},id:{id}}}"));
-}
-
-fn send(webview: &WKWebView, frame: Option<&WKFrameInfo>, detail: &str) {
-    let event = format!("new CustomEvent(\"islnd-notifications\",{{detail:{detail}}})");
-    links::run_in_frame(webview, frame, &format!("dispatchEvent({event})"));
+    links::run_in_frame(webview, Some(frame), &script);
 }

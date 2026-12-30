@@ -33,7 +33,8 @@ pub fn open(
     if !matches!(kind, NewWindow::Tab | NewWindow::Popup) {
         return None;
     }
-    let background = input::take(id, Use::Window)?;
+    let lent = input::take_lent(id, unsafe { action.sourceFrame() }.as_deref());
+    let background = !lent && input::take(id, Use::Window)?;
     if kind == NewWindow::Tab && !site::tab_count().0 {
         if is_link(action) {
             follow_here(webview, action, &url);

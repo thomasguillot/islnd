@@ -28,6 +28,7 @@ const tell = (frame, message) => frame.contentWindow.postMessage(message, "*");
 addEventListener("message", (event) => {
   const name = Object.keys(said).find((id) => document.getElementById(id).contentWindow === event.source);
   said[name].push(event.data);
+  if (event.data === "click") window.open("/child");
 });
 other.src = `http://localhost:${location.port}/notify-frame`;
 </script>

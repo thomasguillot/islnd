@@ -5,7 +5,16 @@
   const send = (message) => handler.postMessage(stringify(message));
   const page = Math.floor(Math.random() * 2 ** 32);
   const shown = new Map();
-  let permission = self.origin === "null" || !isSecureContext ? "denied" : "__PERMISSION__";
+  // As in browsers, a frame of another site may never notify.
+  const isOwn = (() => {
+    try {
+      return window.top.origin === self.origin;
+    } catch {
+      return false;
+    }
+  })();
+  const mayNotify = isOwn && self.origin !== "null" && isSecureContext;
+  let permission = mayNotify ? "__PERMISSION__" : "denied";
   let count = 0;
   let isSeen = false;
   const read = () => {
@@ -91,8 +100,22 @@
       return status;
     };
   }
+  // The answer comes once the permission has changed. Unlike a script that the app runs in the page,
+  // it doesn't count as a click.
+  const follow = async () => {
+    for (;;) {
+      const now = await send({ kind: "wait", permission }).catch(() => null);
+      if (typeof now !== "string") return;
+      change(now);
+    }
+  };
+  if (mayNotify) {
+    follow();
+    window.addEventListener("pageshow", ({ isTrusted, persisted }) => {
+      if (isTrusted && persisted) follow();
+    });
+  }
   window.addEventListener("islnd-notifications", ({ detail }) => {
-    if (detail.permission) return change(detail.permission);
     if (detail.page === page) shown.get(detail.id)?.dispatchEvent(new Event("click", { cancelable: true }));
   });
 })();

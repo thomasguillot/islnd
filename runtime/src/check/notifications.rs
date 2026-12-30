@@ -2,8 +2,11 @@
 
 use std::{sync::Mutex, thread::sleep, time::Duration};
 
-use objc2_app_kit::{NSApplication, NSApplicationDidBecomeActiveNotification};
-use objc2_foundation::NSNotificationCenter;
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationOptions, NSApplicationDidBecomeActiveNotification,
+    NSRunningApplication,
+};
+use objc2_foundation::{NSNotificationCenter, ns_string};
 use objc2_web_kit::WKWebsiteDataStore;
 
 use super::{
@@ -15,7 +18,7 @@ use super::{
 use crate::{
     center::{Center, Then},
     notifications::Mac,
-    notifier, site,
+    notifier,
 };
 
 const SHEET: &str = "macOS is blocking notifications from Islnd Check \
@@ -125,6 +128,35 @@ impl Driver {
         js(&self.site, &format!("said.{name}.at(-1)"))
     }
 
+    /// Whether the app is active decides when macOS is asked, so this has to be real. Another app
+    /// can come in between at any time.
+    pub fn is_put(&self, in_front: bool) -> bool {
+        self.main(move |_| {
+            let app = NSApplication::sharedApplication(main_thread());
+            if app.isActive() == in_front {
+                return true;
+            }
+            if in_front {
+                #[allow(deprecated)]
+                app.activateIgnoringOtherApps(true);
+            } else {
+                let finder = NSRunningApplication::runningApplicationsWithBundleIdentifier(
+                    ns_string!("com.apple.finder"),
+                );
+                for finder in &finder {
+                    finder.activateWithOptions(NSApplicationActivationOptions::empty());
+                }
+            }
+            false
+        })
+    }
+
+    fn come_forward(&self, in_front: bool) {
+        let done = self.until(|| self.is_put(in_front));
+        let name = if in_front { "in front" } else { "behind" };
+        check(&format!("the app is {name}"), done, "");
+    }
+
     fn log_of(&self) -> String {
         js(&self.site, "log.join()")
     }
@@ -142,6 +174,15 @@ impl Driver {
             state.detected.notifications.to_string(),
             "false",
         );
+        for act in ["read", "ask", "show"] {
+            self.frame("other", act);
+        }
+        sleep(Duration::from_millis(300));
+        expect(
+            "nor by a frame of another site",
+            self.state().1.detected.notifications.to_string(),
+            "false",
+        );
         expect(
             "off means denied",
             js(&self.site, "Notification.permission"),
@@ -157,7 +198,16 @@ impl Driver {
             &self.site,
             "(window.state='',navigator.permissions.query({name:'notifications'}).then(s=>{state=s;s.onchange=()=>log.push('now '+s.state)}),log.length=0,1)",
         );
+        self.come_forward(false);
         self.set_notifications(true);
+        sleep(Duration::from_millis(2000));
+        expect(
+            "macOS isn't asked behind another app",
+            calls().join(","),
+            "remove all",
+        );
+        self.come_forward(true);
+        sleep(Duration::from_millis(300));
         expect(
             "on means not asked yet",
             js(&self.site, "Notification.permission"),
@@ -169,7 +219,7 @@ impl Driver {
             "remove all",
         );
         self.wait("but after a second", || {
-            js(&self.site, "Notification.permission") == "granted"
+            self.is_put(true) && js(&self.site, "Notification.permission") == "granted"
         });
         expect("once", calls().join(","), "remove all,ask");
         expect(
@@ -216,6 +266,13 @@ impl Driver {
             shown(&format!("{}😀", "x".repeat(199)))
                 .is_some_and(|(_, rest)| rest.chars().count() == 1002)
         });
+        js(
+            &self.site,
+            "(log.length=0,notify('\\u200b \\u2800',{body:'\\u202eeman\\u2028\\u200b'}),1)",
+        );
+        self.wait("one without a title is named after the site", || {
+            shown("127.0.0.1").is_some_and(|(_, rest)| rest == "-|eman")
+        });
         for bad in [
             "'a'.repeat(1e6)",
             "'{\"kind\":\"run\"}'",
@@ -236,25 +293,37 @@ impl Driver {
 
     fn the_frames(&self) {
         expect(
-            "another site's frame may notify",
-            self.frame("other", "ask"),
+            "a frame of the same site may",
+            self.frame("own", "ask"),
             "granted",
         );
-        expect("and does", self.frame("other", "show"), "show");
+        expect("and does", self.frame("own", "show"), "show");
         expect(
-            "but is named",
+            "as the site itself",
             shown("From a frame")
                 .map(|(_, rest)| rest)
                 .unwrap_or_default(),
-            "localhost|Buy",
+            "-|Buy",
         );
-        expect(
-            "a sandboxed one may not",
-            self.frame("boxed", "ask"),
-            "denied",
-        );
-        expect("nor by itself", self.frame("boxed", "force"), "false");
+        for frame in ["other", "boxed"] {
+            expect(
+                &format!("the {frame} frame may not"),
+                self.frame(frame, "ask"),
+                "denied",
+            );
+            expect(
+                &format!("the {frame} frame's fails"),
+                self.frame(frame, "show"),
+                "error",
+            );
+            expect(
+                &format!("the {frame} frame can't force it"),
+                self.frame(frame, "force"),
+                "false",
+            );
+        }
         expect("so nothing is shown", count("Forced").to_string(), "0");
+        expect("nor taken", count("From a frame").to_string(), "1");
     }
 
     fn clicks(&self) {
@@ -277,12 +346,18 @@ impl Driver {
         self.until(|| self.tab_ids().len() == 2);
         self.select(&tab);
         let (frame, _) = shown("From a frame").unwrap();
-        js(&self.site, "(said.other.length=0,1)");
+        js(&self.site, "(said.own.length=0,1)");
         self.click_shown(&frame);
         self.wait("a click reaches the frame", || {
-            js(&self.site, "said.other.join()") == "click"
+            js(&self.site, "said.own.join()") == "click"
         });
+        sleep(Duration::from_millis(500));
         expect("in its own tab", self.front().title(), "Notify");
+        expect(
+            "and the page around it can't use the window",
+            self.tab_ids().len().to_string(),
+            "2",
+        );
         expect(
             "the page hears nothing of it",
             self.log_of(),
@@ -356,7 +431,7 @@ impl Driver {
             js(&self.site, "Notification.permission"),
             "granted",
         );
-        expect("and the frame", self.frame("other", "read"), "granted");
+        expect("and the frame", self.frame("own", "read"), "granted");
         js(&self.site, "(window.same=1)");
         self.set_notifications(false);
         expect(
@@ -364,8 +439,8 @@ impl Driver {
             js(&self.site, "Notification.permission+same"),
             "denied1",
         );
-        expect("in the frame too", self.frame("other", "read"), "denied");
-        expect("and by itself", self.frame("other", "force"), "false");
+        expect("in the frame too", self.frame("own", "read"), "denied");
+        expect("and by itself", self.frame("own", "force"), "false");
         expect("so nothing shows", count("Forced").to_string(), "0");
         self.set_notifications(true);
         self.wait("on is granted again", || {
@@ -373,7 +448,7 @@ impl Driver {
         });
         expect(
             "in the frame too, after that",
-            self.frame("other", "read"),
+            self.frame("own", "read"),
             "granted",
         );
         expect(
@@ -381,6 +456,7 @@ impl Driver {
             self.frame("boxed", "read"),
             "denied",
         );
+        expect("nor on another site", self.frame("other", "read"), "denied");
         expect(
             "macOS isn't asked again",
             calls()
@@ -413,15 +489,6 @@ impl Driver {
     }
 
     fn commands(&self) {
-        let frames = || self.main(|_| notifier::known_frames(site::active_id().unwrap()));
-        self.frame("other", "ask");
-        let before = frames();
-        self.frame("other", "ask");
-        expect(
-            "a frame is remembered once",
-            frames().to_string(),
-            &before.to_string(),
-        );
         let kept = self.native(|view| unsafe {
             let store = view.configuration().websiteDataStore();
             store == WKWebsiteDataStore::defaultDataStore(main_thread()) && store.isPersistent()
@@ -443,6 +510,7 @@ impl Driver {
     }
 
     fn refused(&self) {
+        self.come_forward(true);
         expect("no sheet so far", self.sheet(), "");
         self.mac_says(Mac::Refused);
         expect(
@@ -450,7 +518,9 @@ impl Driver {
             js(&self.site, "Notification.permission"),
             "denied",
         );
-        self.wait("which is said", || self.sheet() == SHEET);
+        self.wait("which is said", || {
+            self.is_put(true) && self.sheet() == SHEET
+        });
         check("and noted", self.state().1.mac_refuses, "");
         self.press_when_ready("Open System Settings");
         self.wait("its button opens the settings of this app", || {
@@ -470,13 +540,16 @@ impl Driver {
         );
         check("which is noted too", !self.state().1.mac_refuses, "");
         self.mac_says(Mac::Refused);
-        self.wait("a new refusal is said again", || self.sheet() == SHEET);
+        self.wait("a new refusal is said again", || {
+            self.is_put(true) && self.sheet() == SHEET
+        });
         self.press_in_sheet("Not Now");
         self.until(|| self.sheet().is_empty());
     }
 
     /// Follows a run of `notifications` with the same data.
     pub fn still_refused(&self) {
+        self.come_forward(true);
         self.open("/notify");
         expect(
             "still denied after a restart",
@@ -487,7 +560,9 @@ impl Driver {
         expect("without saying it again", self.sheet(), "");
         self.set_notifications(false);
         self.set_notifications(true);
-        self.wait("off and on says it again", || self.sheet() == SHEET);
+        self.wait("off and on says it again", || {
+            self.is_put(true) && self.sheet() == SHEET
+        });
         self.press_in_sheet("Not Now");
         self.until(|| self.sheet().is_empty());
     }

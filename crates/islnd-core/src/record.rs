@@ -214,7 +214,8 @@ fn is_forbidden(c: char) -> bool {
     c.is_control() || matches!(c, '/' | ':') || is_direction_change(c)
 }
 
-pub(crate) fn is_direction_change(c: char) -> bool {
+/// Direction marks, and the characters that break a line or a paragraph.
+pub fn is_direction_change(c: char) -> bool {
     matches!(
         c,
         '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
@@ -222,7 +223,7 @@ pub(crate) fn is_direction_change(c: char) -> bool {
 }
 
 // Unicode's default ignorable code points, and the blank Braille pattern.
-pub(crate) fn is_invisible(c: char) -> bool {
+pub fn is_invisible(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'
