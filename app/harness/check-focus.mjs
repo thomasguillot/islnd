@@ -237,6 +237,39 @@ await check("sheet and switch with Reduce motion", "scene=4", "each in one place
   },
 });
 
+// What is wrong with the hex field shows as focus leaves it, which is as a press begins elsewhere.
+for (const kind of ["Symbol", "Letter"]) {
+  for (const viewport of [{ width: 1000, height: 680 }, { width: 720, height: 520 }]) {
+    const read = () => {
+      const red = document.querySelector('[role=dialog] input[aria-label="Red"]');
+      const note = window.noted;
+      return `${red.checked ? "Red chosen" : "press lost"}, ${note.moved ? `moved ${note.moved}` : "nothing moved"}, note ${note.isInside ? "in sight" : "cut off"}`;
+    };
+    await check(`swatch pressed after a bad hex, ${kind} at ${viewport.width}`, "scene=4", "Red chosen, nothing moved, note in sight", async ({ page, button, settings }) => {
+      await settings("Calendar");
+      await button("Change icon").click();
+      await button("Back").waitFor();
+      await page.waitForTimeout(settle);
+      await page.getByRole("radio", { name: kind, exact: true }).click();
+      await page.getByRole("radio", { name: "Custom", exact: true }).click();
+      await page.getByRole("textbox", { name: "Hex color" }).fill("#12");
+      await page.waitForTimeout(settle);
+      const red = page.getByRole("radio", { name: "Red", exact: true });
+      const before = await red.boundingBox();
+      await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+      await page.mouse.down();
+      await page.getByRole("alert").waitFor();
+      const after = await red.boundingBox();
+      await page.evaluate((moved) => {
+        const note = document.querySelector("[role=dialog] [role=alert]").getBoundingClientRect();
+        const sheet = document.querySelector("[role=dialog]").getBoundingClientRect();
+        window.noted = { moved, isInside: note.bottom <= Math.min(sheet.bottom, innerHeight) };
+      }, Math.round(after.y - before.y));
+      await page.mouse.up();
+    }, { viewport, read });
+  }
+}
+
 await browser.close();
 await server.close();
 process.exit(failed ? 1 : 0);
