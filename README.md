@@ -84,7 +84,7 @@ misbehaves, turn the switch off in the app's settings and load the page again.
   the `rust-src` files, as its own license notice leaves out part of the standard
   library. They belong in `lib/rustlib/src/rust/library`, in the folder that
   `rustc --print sysroot` names.
-- Node 22 or later and pnpm.
+- Node 22.23.4 or later and pnpm.
 - `librsvg`, only to redraw the committed icons: `brew install librsvg`.
 
 ### Build
@@ -141,11 +141,11 @@ banners on pages of its own, in WebKit without a window.
 
 `pnpm --dir app check:focus` checks where keyboard focus goes and that icons show
 under the glass, in WebKit, which the other tests can't show. The website's own
-checks are in [its README](site/README.md). All three need Playwright's browsers.
-WebKit is installed once with:
+checks are in [its README](site/README.md). All three need Playwright's browsers,
+which are installed once with:
 
 ```sh
-pnpm --dir app exec playwright-core install webkit
+pnpm --dir app exec playwright-core install webkit chromium
 ```
 
 ### Errors
