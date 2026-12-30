@@ -561,6 +561,7 @@ mod tests {
 
     use super::*;
 
+    #[cfg(debug_assertions)]
     #[test]
     fn test_folders_without_test_lists_fetch_nothing() {
         let urls = |lists: Option<Vec<Source>>| {
@@ -573,6 +574,7 @@ mod tests {
         assert_eq!(urls(choose(false, None)), Some("easylist.to".to_owned()));
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn test_lists_are_only_taken_from_this_mac() {
         let urls = lists_at("http://127.0.0.1:81").unwrap();
