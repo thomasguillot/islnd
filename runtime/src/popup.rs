@@ -67,6 +67,9 @@ pub fn name(id: u32) {
         &[unsafe { NSFontAttributeName }],
         &[font.into_super().into_super()],
     );
+    if links::is_unknown(&view) {
+        return window.setTitle(&NSString::from_str(address::UNKNOWN));
+    }
     let title = address::window_title(links::page(&view).as_ref(), |title| {
         let title = NSString::from_str(title);
         unsafe { title.sizeWithAttributes(Some(&attributes)) }.width <= room

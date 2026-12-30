@@ -176,6 +176,9 @@ fn remove(notice: &NSPanel) {
 }
 
 fn host(view: &WKWebView) -> Option<String> {
+    if links::is_unknown(view) {
+        return Some(address::UNKNOWN.to_owned());
+    }
     let page = links::page(view)?;
     page.host_str().map(address::readable_host)
 }

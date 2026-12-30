@@ -5,7 +5,7 @@ use objc2_web_kit::{WKContentWorld, WKFrameInfo, WKNavigationAction, WKWebView};
 use tauri::Url;
 
 use crate::{
-    address::readable_host,
+    address::host_name,
     dialogs::asker,
     input::{self, Use},
     notifier, private,
@@ -21,11 +21,19 @@ pub fn parse(url: &NSURL) -> Option<Url> {
 /// The address of the page on screen. WKWebView's own `URL` already names the next page while it
 /// loads, so a page could borrow the name of a site that never answers.
 pub fn page(webview: &WKWebView) -> Option<Url> {
-    let url = private::committed_url(webview).unwrap_or_else(|| {
+    parse(&*committed(webview)?)
+}
+
+/// Whether there is a page on screen with an address we can't read.
+pub fn is_unknown(webview: &WKWebView) -> bool {
+    committed(webview).is_some_and(|url| parse(&url).is_none())
+}
+
+fn committed(webview: &WKWebView) -> Option<Retained<NSURL>> {
+    private::committed_url(webview).unwrap_or_else(|| {
         let item = unsafe { webview.backForwardList().currentItem() };
         item.map(|item| unsafe { item.URL() })
-    });
-    parse(&*url?)
+    })
 }
 
 /// Loads an address as if the person had typed it.
@@ -113,5 +121,5 @@ pub fn ask(site: u32, webview: &WKWebView, action: &WKNavigationAction, scheme: 
 pub fn frame_host(frame: Option<&WKFrameInfo>) -> Option<String> {
     let host = unsafe { frame?.securityOrigin().host() };
     let host = text(&host);
-    (!host.is_empty()).then(|| readable_host(&host))
+    (!host.is_empty()).then(|| host_name(&host))
 }

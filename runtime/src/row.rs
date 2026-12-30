@@ -110,7 +110,14 @@ impl Sites {
     }
 
     fn name_to_show(&self, site: &Site) -> Option<address::Shown> {
-        let page = links::page(&site.attached.webview);
+        let webview = &site.attached.webview;
+        if links::is_unknown(webview) {
+            return Some(Shown {
+                host: address::UNKNOWN.to_owned(),
+                secure: true,
+            });
+        }
+        let page = links::page(webview);
         // A tab the person opened has nothing on screen until its page arrives.
         if page.is_none() && !site.attached.is_empty() {
             return None;
