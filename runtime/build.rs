@@ -11,6 +11,7 @@ fn main() {
     fs::create_dir_all(dist).unwrap();
     for name in [
         "index.html",
+        "glass.css",
         "style.css",
         "tabs.css",
         "field.css",

@@ -101,6 +101,7 @@ fn notice(title: &str, text: &str, can_reload: bool) -> String {
             include_str!(concat!(env!("OUT_DIR"), "/fonts.css")),
         )
         .replace("{tokens}", include_str!("../../packages/ui/tokens.css"))
+        .replace("{glass}", include_str!("../ui/glass.css"))
         .replace("{reload}", reload)
         .replace("{title}", &escaped(title))
         .replace("{text}", &escaped(text))
@@ -123,7 +124,8 @@ mod tests {
         assert!(page.contains("Can't reach &lt;b&gt;&amp;&quot;x. The site or"));
         assert!(!page.contains("<b>"));
         assert!(!page.contains("{t") && !page.contains("{reload}"));
-        assert!(page.contains("--bg:"));
+        assert!(page.contains("--bg:") && page.contains("--rim:"));
+        assert!(!page.contains("{glass}"));
     }
 
     #[test]
