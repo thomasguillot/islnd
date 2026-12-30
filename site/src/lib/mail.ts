@@ -17,6 +17,6 @@ export const home: Message[] = [
 export const inbox: Message[] = [
   ["Ines", "The boat is fixed", "boat", "10:42", true],
   ["Tom", "Sunday lunch", "lunch", "9:15"],
-  ["Maya", "Saturday’s market", "market", "Tue"],
+  ["Maya", "At the market", "market", "Tue"],
   ["Grandma", "The jam", "jam", "Sun"],
 ];

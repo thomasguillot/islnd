@@ -1,5 +1,5 @@
 /** The outline of a stamp torn from its sheet: a row of half round holes along each side. */
-export function perforated(width: number, height: number, across: number, down: number, radius: number, x = 0, y = 0): string {
+export function perforated(width: number, height: number, across: number, down: number, radius: number, x: number, y: number): string {
   const side = (length: number, holes: number, axis: "h" | "v", sign: 1 | -1) => {
     const step = length / holes;
     const tooth = step - 2 * radius;

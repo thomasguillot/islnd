@@ -1,7 +1,8 @@
 import { chromium, webkit } from "playwright-core";
 import { serve } from "./serve.mjs";
 
-const widths = Array.from({ length: 57 }, (_, index) => 320 + index * 20);
+const breakpoints = [389, 700, 880, 1100, 1180];
+const widths = [...Array.from({ length: 57 }, (_, index) => 320 + index * 20), ...breakpoints.flatMap((width) => [width, width + 1])];
 
 const { address, close } = await serve();
 const failures = [];
