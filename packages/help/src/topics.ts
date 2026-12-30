@@ -23,7 +23,7 @@ export const topics: Topic[] = [
         id: "name-and-icon",
         question: "How do I change an app's name or icon?",
         answer:
-          "Click the three dots beside its name in islnd and choose *Settings…* in the menu. Type another name or click *Change icon*, then click *Save*. An open app has to quit first, so the button then says *Quit and save*.",
+          "Choose *Settings…* in the app's own menu, or in the one behind the three dots beside its name in islnd. Type another name or click *Change icon*, then click *Save*. An open app has to quit first, so the button then says *Quit and save*.",
       },
       {
         id: "icon-files",

@@ -7,7 +7,7 @@ use objc2_web_kit::WKWebView;
 use crate::{
     closing,
     delegate::{Attached, Step},
-    field, input, links, opening, site, window, zoom,
+    field, input, islnd, links, opening, site, window, zoom,
 };
 
 // SAFETY, for the calls to the web engine without a note of their own: its views, frames and
@@ -16,6 +16,7 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Action {
+    Settings,
     NewTab,
     OpenAddress,
     CloseTab,
@@ -88,6 +89,7 @@ impl Now {
         let in_main = self.front == Front::Main;
         let on_page = self.front != Front::Nothing && !self.asking;
         match action {
+            Action::Settings => true,
             Action::NewTab => self.tabs_on,
             Action::OpenAddress | Action::Home => {
                 self.front == Front::Nothing || in_main && on_page
@@ -142,6 +144,7 @@ pub fn perform(action: Action) {
     }
     let page = now.front.page();
     match action {
+        Action::Settings => islnd::show_settings(mtm),
         Action::NewTab => opening::open_home(),
         Action::OpenAddress => field::ask_address(),
         Action::CloseTab => match now.front {
@@ -222,7 +225,8 @@ fn print(page: &WKWebView) {
 mod tests {
     use super::*;
 
-    const ALL: [Action; 20] = [
+    const ALL: [Action; 21] = [
+        Action::Settings,
         Action::NewTab,
         Action::OpenAddress,
         Action::CloseTab,
@@ -318,7 +322,8 @@ mod tests {
         for action in ALL {
             let works = matches!(
                 action,
-                Action::NewTab
+                Action::Settings
+                    | Action::NewTab
                     | Action::OpenAddress
                     | Action::Home
                     | Action::ActualSize

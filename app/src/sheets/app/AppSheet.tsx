@@ -1,6 +1,6 @@
 import { Pane } from "@islnd/glass";
 import type { Preset } from "@islnd/ui";
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { shorten } from "../../address";
 import { changeApp, makeApp, type App, type BlockLists, type IconSet } from "../../bindings";
@@ -23,12 +23,14 @@ type Props = {
   iconSet: IconSet;
   blockLists: BlockLists;
   refresh: () => Promise<void>;
-  onDone: (id: string) => void;
+  /** Kept up to date with whether closing the sheet now would lose something. */
+  holds?: RefObject<boolean>;
+  onDone: (id: string, hasQuit: boolean) => void;
   onDeleted: (app: App, leftovers: string[]) => void;
   onClose: () => void;
 };
 
-export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, onDeleted, onClose }: Props) {
+export function AppSheet({ app, preset, iconSet, blockLists, refresh, holds, onDone, onDeleted, onClose }: Props) {
   const { t } = useTranslation();
   const [isPicking, setPicking] = useState(false);
   const [question, setQuestion] = useState<"discard" | "clear" | "delete" | null>(null);
@@ -46,14 +48,14 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, on
     isOpen: Boolean(app?.open) && draft.changesLooks,
     isRunning: Boolean(app?.open),
     step: app ? undefined : String(address.returns),
-    change: async () => {
+    change: async (hasQuit) => {
       if (draft.needsSite && !(await answer.wait())) return;
       const wanted = await latest.current.toSend();
       draft.site.stop();
       try {
         const { id } = app ? await changeApp(app.id, wanted) : await makeApp(wanted);
         await refresh();
-        onDone(id);
+        onDone(id, hasQuit);
       } catch (error) {
         await refresh();
         throw error;
@@ -62,6 +64,13 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, on
   });
 
   const wouldLose = draft.hasChanges || (!app && draft.address !== shorten(preset?.url ?? ""));
+
+  const isHeld = wouldLose || work.isBusy || isPicking || question !== null;
+  useLayoutEffect(() => {
+    if (!holds) return;
+    holds.current = isHeld;
+    return () => void (holds.current = false);
+  }, [holds, isHeld]);
 
   function leave() {
     if (answer.isWaiting) answer.callOff();

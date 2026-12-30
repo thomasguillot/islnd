@@ -12,7 +12,8 @@ type Options = {
   isRunning?: boolean;
   /** Set where a press may still be meant for what was there before: the step, when it matters. */
   step?: string;
-  change: () => Promise<void>;
+  /** Told whether the app was quit for it, also when that was for an earlier try. */
+  change: (hasQuit: boolean) => Promise<void>;
 };
 
 /** Runs one change to an app at a time, and quits the app first when it is open. */
@@ -20,6 +21,7 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
   const [isBusy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const running = useRef(false);
+  const hasQuit = useRef(false);
   const [wasRunning, setWasRunning] = useState(isRunning);
   // It may quit later, once a page of its own has been answered.
   if (wasRunning !== isRunning) {
@@ -35,8 +37,11 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
     running.current = true;
     setBusy(true);
     try {
-      if (mustQuit) await quitApp(id);
-      await inTurn(id, change);
+      if (mustQuit) {
+        await quitApp(id);
+        hasQuit.current = true;
+      }
+      await inTurn(id, () => change(hasQuit.current));
     } catch (error) {
       setFailure(error as Failure);
     } finally {

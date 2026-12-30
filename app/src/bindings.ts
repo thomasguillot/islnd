@@ -16,6 +16,7 @@ export const commandNames = [
   "app_details",
   "choose_picture",
   "read_picture",
+  "take_wanted_settings",
 ] as const;
 
 export const errorCodes = [
@@ -190,6 +191,9 @@ export const choosePicture = () => call<string | null>("choose_picture");
 /** Takes a file in base64, of any kind that `choosePicture` takes, and gives a data URL the page can draw. */
 export const readPicture = (picture: string) => call<string>("read_picture", { picture });
 
+/** The ID of the app that asked for its settings to be shown. It is only told once. */
+export const takeWantedSettings = () => call<string | null>("take_wanted_settings");
+
 /**
  * Sent after the update at startup, again when an app that was open quits and is updated, and
  * after each run for the block lists.
@@ -200,6 +204,9 @@ export const onAppsRefreshed = (run: (report: Refreshed) => void): Promise<Unlis
 
 /** islnd Help was chosen in the menu bar. */
 export const onHelpWanted = (run: () => void): Promise<UnlistenFn> => listen("help-wanted", () => run());
+
+/** islnd was opened again, maybe by an app that asks for its settings. */
+export const onSettingsWanted = (run: () => void): Promise<UnlistenFn> => listen("settings-wanted", () => run());
 
 declare global {
   interface Window {

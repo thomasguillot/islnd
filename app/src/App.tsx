@@ -1,7 +1,7 @@
 import { Button, Menu } from "@islnd/glass";
 import type { Preset } from "@islnd/ui";
 import { Question } from "@phosphor-icons/react/dist/csr/Question";
-import { useCallback, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { App as SiteApp } from "./bindings";
 import { AppGrid } from "./grid/AppGrid";
@@ -14,6 +14,7 @@ import { useHelpMenu } from "./hooks/useHelpMenu";
 import { useLibrary } from "./hooks/useLibrary";
 import { useOpening } from "./hooks/useOpening";
 import { useRedraw } from "./hooks/useRedraw";
+import { useWantedSettings } from "./hooks/useWantedSettings";
 import { canRepair, hasSettings, keepsFromOpening, problemOf } from "./problems";
 import { AppSheet } from "./sheets/app/AppSheet";
 import { DeleteSheet } from "./sheets/DeleteSheet";
@@ -25,7 +26,8 @@ import { ProblemSheet } from "./sheets/ProblemSheet";
 type Cover =
   | { kind: "menu"; id: string; place: MenuPlace }
   | { kind: "new"; preset: Preset | null }
-  | { kind: "settings" | "problem" | "delete"; id: string }
+  /** `isVisit`: asked for in the app's own menu bar, so that is where the person goes back to. */
+  | { kind: "settings" | "problem" | "delete"; id: string; isVisit?: boolean }
   | { kind: "leftovers"; name: string; paths: string[] };
 
 /** A file that is dropped where nothing takes it must not replace the page. */
@@ -64,6 +66,20 @@ export function App() {
     }, [rememberFocused, closeMenu]),
   );
 
+  const [visit, setVisit] = useState<string | null>(null);
+  const holds = useRef(false);
+  useWantedSettings(setVisit);
+  useEffect(() => {
+    if (visit === null || !library) return;
+    setVisit(null);
+    const app = library.apps.find(({ id }) => id === visit);
+    const isFree = !cover || cover.kind === "menu" || ((cover.kind === "new" || cover.kind === "settings") && !holds.current);
+    if (!app || !isFree) return;
+    rememberFocused();
+    setHelpOpen(false);
+    setCover({ kind: hasSettings(app) ? "settings" : "problem", id: app.id, isVisit: true });
+  }, [visit, library, cover, rememberFocused]);
+
   function pressHelp({ currentTarget }: MouseEvent<HTMLElement>) {
     remember(currentTarget);
     setHelpOpen(true);
@@ -100,6 +116,12 @@ export function App() {
   function finishNew(id: string) {
     sendTo(id);
     close();
+  }
+
+  function finishSettings(id: string, hasQuit: boolean) {
+    const isVisit = cover?.kind === "settings" && cover.isVisit;
+    close();
+    if (isVisit && hasQuit) void open(id);
   }
 
   function entriesFor(app: SiteApp) {
@@ -181,6 +203,7 @@ export function App() {
           iconSet={iconSet}
           blockLists={blockLists}
           refresh={refresh}
+          holds={holds}
           onDone={finishNew}
           onDeleted={finishDelete}
           onClose={close}
@@ -188,12 +211,14 @@ export function App() {
       )}
       {cover?.kind === "settings" && covered && (
         <AppSheet
+          key={covered.id}
           app={covered}
           preset={null}
           iconSet={iconSet}
           blockLists={blockLists}
           refresh={refresh}
-          onDone={close}
+          holds={holds}
+          onDone={finishSettings}
           onDeleted={finishDelete}
           onClose={close}
         />

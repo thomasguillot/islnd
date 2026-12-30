@@ -128,6 +128,8 @@ impl Bar<'_> {
             COMMAND,
         );
         menu.line();
+        menu.own("Settings\u{2026}", Action::Settings, ",", COMMAND);
+        menu.line();
         let services = NSMenu::new(self.mtm);
         let item = menu.system("Services", sel!(submenuAction:), "", COMMAND);
         item.setSubmenu(Some(&services));

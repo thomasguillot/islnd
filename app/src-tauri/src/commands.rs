@@ -53,6 +53,18 @@ pub fn show_help<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+const SETTINGS_WANTED: &str = "settings-wanted";
+
+/// Something opened islnd again, maybe one of the apps to have its settings shown. The page asks.
+pub fn opened_again<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+    }
+    if let Err(e) = app.emit(SETTINGS_WANTED, ()) {
+        log_error("can't tell the page that settings may be wanted", &e);
+    }
+}
+
 // The update starts with the first list, as the page is listening for its result by then.
 fn start_refresh<R: Runtime>(app: AppHandle<R>, maker: Arc<Maker>) {
     if !maker.claim_refresh() {
@@ -159,4 +171,9 @@ pub async fn choose_picture(maker: Shared<'_>) -> Result<Option<String>, Failure
 #[tauri::command]
 pub async fn read_picture(maker: Shared<'_>, picture: String) -> Result<String, Failure> {
     run(maker, move |maker| maker.read_picture(&picture)).await
+}
+
+#[tauri::command]
+pub async fn take_wanted_settings(maker: Shared<'_>) -> Result<Option<String>, Failure> {
+    run(maker, |maker| Ok(maker.take_wanted_settings())).await
 }

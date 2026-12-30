@@ -23,6 +23,13 @@ let askForHelp: (() => void) | undefined;
 /** What choosing islnd Help in the menu bar does. */
 export const helpWanted = () => askForHelp?.();
 
+let askForSettings: (() => void) | undefined;
+/** What choosing Settings… in an app's own menu bar does. */
+export const settingsWanted = (id: string) => {
+  backend.takeWantedSettings.mockResolvedValueOnce(id);
+  askForSettings?.();
+};
+
 let announce: (() => void) | undefined;
 export const appsRefreshed = () => announce?.();
 
@@ -37,6 +44,11 @@ export function resetBackend(...apps: SiteApp[]) {
   });
   backend.onHelpWanted.mockImplementation(async (run) => {
     askForHelp = run;
+    return () => undefined;
+  });
+  backend.takeWantedSettings.mockResolvedValue(null);
+  backend.onSettingsWanted.mockImplementation(async (run) => {
+    askForSettings = run;
     return () => undefined;
   });
   for (const command of ["openApp", "quitApp"] as const) backend[command].mockResolvedValue(null);
