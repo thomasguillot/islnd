@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { errorCodes, type Draft, type Site } from "../bindings";
 import en from "../locales/en/common.json";
 import { anApp } from "../test/apps";
@@ -11,14 +11,23 @@ import { aPicture } from "../test/pictures";
 beforeEach(() => resetBackend(anApp("Gmail")));
 
 const sheet = () => within(screen.getByRole("dialog", { name: "New app" }));
-const field = (name: string) => sheet().getByRole<HTMLInputElement>("textbox", { name });
+const field = (name: string) =>
+  sheet().getByRole<HTMLInputElement>(name === "Address" ? "combobox" : "textbox", { name });
 const button = (name: string) => sheet().getByRole("button", { name });
 const newApp = () => screen.findByRole("button", { name: "New app" });
 
 async function start() {
   const { user } = renderPage();
   await user.click(await newApp());
-  return { user, address: sheet().getByRole<HTMLInputElement>("combobox", { name: "Type an address" }) };
+  return { user, address: field("Address") };
+}
+
+async function openWithFakeTime() {
+  renderPage();
+  await act(() => vi.advanceTimersByTimeAsync(50));
+  fireEvent.click(screen.getByRole("button", { name: "New app" }));
+  await act(() => vi.advanceTimersByTimeAsync(50));
+  return field("Address");
 }
 
 async function startWith(text: string) {
@@ -39,14 +48,17 @@ function lateSite() {
   return (site: Partial<Site>) => answer(site);
 }
 
+const iconFrom = () => sheet().getByTestId("app-icon").getAttribute("data-from");
 const sent = (call = 0): Draft => backend.makeApp.mock.calls[call]![0];
 
 describe("the address", () => {
-  test("is the only thing asked at first", async () => {
+  test("comes first and has the focus, with nothing made up for the rest", async () => {
     const { address } = await start();
     expect(document.activeElement).toBe(address);
-    expect(sheet().queryByRole("textbox", { name: "Name" })).toBeNull();
+    expect([...screen.getByRole("dialog").querySelectorAll("input:not([type=checkbox])")]).toEqual([address, field("Name")]);
+    expect([field("Name").value, field("Name").placeholder, iconFrom()]).toEqual(["", "", "nothing"]);
     expect(sheet().queryByRole("option")).toBeNull();
+    expect(address.getAttribute("aria-expanded")).toBe("false");
   });
 
   test("suggests known sites by name or address, five at most", async () => {
@@ -78,6 +90,47 @@ describe("the address", () => {
     await user.click(sheet().getByRole("option", { name: /Figma/ }));
     expect(field("Name").value).toBe("Figma");
     expect(field("Address").value).toBe("www.figma.com/files");
+    expect(iconFrom()).not.toBe("nothing");
+    expect(document.activeElement).toBe(address);
+    expect(sheet().queryByRole("option")).toBeNull();
+    expect(backend.lookUpSite).not.toHaveBeenCalled();
+    // Everything is in one place here, so all presses count as part of a double click for a moment.
+    await new Promise((resolve) => setTimeout(resolve, 510));
+  });
+
+  test("Escape closes the suggestions first, and an arrow key brings them back", async () => {
+    const { user, address } = await start();
+    await user.type(address, "goo{Escape}");
+    expect(sheet().queryByRole("option")).toBeNull();
+    expect(address.value).toBe("goo");
+    await user.keyboard("{ArrowDown}");
+    expect(sheet().getAllByRole("option")[0]!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  test("Return after Escape takes the text as it is, not a suggestion", async () => {
+    const { user, address } = await start();
+    passTime(600);
+    await user.type(address, "goo{Escape}{Enter}");
+    expect(address.value).toBe("goo");
+    expect(sheet().getByRole("alert").textContent).toContain("isn't a web address");
+  });
+
+  test("is asked about when it is settled, not while it is typed", async () => {
+    const { user, address } = await start();
+    await user.type(address, "example.co");
+    fireEvent.blur(address);
+    expect(backend.lookUpSite).not.toHaveBeenCalled();
+    await user.type(address, "m");
+    expect(iconFrom()).toBe("nothing");
+    await user.tab();
+    expect(backend.lookUpSite).toHaveBeenCalledExactlyOnceWith("example.com");
+  });
+
+  test("isn't asked about on the way out", async () => {
+    const { user, address } = await start();
+    await user.type(address, "example.co{Escape}");
+    expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
+    expect(backend.lookUpSite).not.toHaveBeenCalled();
   });
 
   test("Return after a known name takes that site", async () => {
@@ -88,10 +141,13 @@ describe("the address", () => {
   test.each(["", "two words", "nothing"])("%j isn't an address, and stays to be corrected", async (text) => {
     const { address } = await start();
     fireEvent.input(address, { target: { value: text } });
-    fireEvent.click(button("Continue"));
+    passTime(600);
+    fireEvent.click(button("Make app"));
     expect(sheet().getByRole("alert").textContent).toContain("isn't a web address");
     expect(address.value).toBe(text);
     expect(address.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(address);
+    expect(backend.makeApp).not.toHaveBeenCalled();
     expect(backend.lookUpSite).not.toHaveBeenCalled();
   });
 });
@@ -101,7 +157,7 @@ describe("the name and icon of the site", () => {
     const answer = lateSite();
     await startWith("example.com");
     expect(backend.lookUpSite).toHaveBeenCalledExactlyOnceWith("example.com");
-    expect(document.activeElement).toBe(field("Name"));
+    expect(iconFrom()).toBe("nothing");
     expect(field("Name").value).toBe("");
     expect(field("Name").placeholder).toBe("example.com");
     expect(button("Make app").getAttribute("aria-disabled")).not.toBe("true");
@@ -146,12 +202,14 @@ describe("the name and icon of the site", () => {
   });
 
   test.each(["http://example.com", "1.1", "a..com", "example.", "user:pw@example.com", "ftp://example.com"])(
-    "%s is refused at the first step, as the core would",
+    "%s is refused at once, as the core would",
     async (text) => {
       const { user, address } = await start();
+      passTime(600);
       await user.type(address, `${text}{Enter}`);
       expect(sheet().getByRole("alert").textContent).toContain("isn't a web");
-      expect(sheet().queryByRole("textbox", { name: "Name" })).toBeNull();
+      await user.type(address, "x");
+      expect(sheet().queryByRole("alert")).toBeNull();
       expect(backend.lookUpSite).not.toHaveBeenCalled();
     },
   );
@@ -254,6 +312,17 @@ describe("making the app", () => {
     await waitFor(() => expect(backend.makeApp).toHaveBeenCalledOnce());
   });
 
+  test("doesn't happen with a second Return meant for a suggestion", async () => {
+    const { user, address } = await start();
+    passTime(600);
+    await user.type(address, "notio{Enter}{Enter}");
+    expect(field("Name").value).toBe("Notion");
+    expect(backend.makeApp).not.toHaveBeenCalled();
+    passTime(600);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(backend.makeApp).toHaveBeenCalledOnce());
+  });
+
   test("doesn't happen with a second Return meant for a suggestion on the first page", async () => {
     library.apps = [];
     const { user } = renderPage();
@@ -285,11 +354,64 @@ describe("making the app", () => {
     await waitFor(() => expect(sent().name).toBe("example.com"));
   });
 
-  test("the host is the name when there is none yet", async () => {
-    lateSite();
-    const { user } = await startWith("example.com");
-    await user.click(button("Make app"));
-    await waitFor(() => expect(sent().name).toBe("example.com"));
+  describe("while the site is still asked", () => {
+    async function pressAtOnce() {
+      const { user, address } = await start();
+      await user.type(address, "example.com");
+      passTime(600);
+      await user.click(button("Make app"));
+      return { user };
+    }
+
+    test("waits for its name and icon", async () => {
+      const answer = lateSite();
+      await pressAtOnce();
+      expect(button("Making…")).toBeTruthy();
+      expect(backend.makeApp).not.toHaveBeenCalled();
+      await answer({ name: "Example", icon: { dataUrl: aPicture, kind: "png" } });
+      await waitFor(() => expect(backend.makeApp).toHaveBeenCalledOnce());
+      expect(sent()).toMatchObject({ name: "Example", iconDesign: { kind: "site" } });
+    });
+
+    test("goes on after a short time with what there is", async () => {
+      lateSite();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const address = await openWithFakeTime();
+      fireEvent.input(address, { target: { value: "example.com" } });
+      passTime(600);
+      fireEvent.click(button("Make app"));
+      await act(() => vi.advanceTimersByTimeAsync(3400));
+      expect(backend.makeApp).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(sent()).toMatchObject({ name: "example.com", iconDesign: { kind: "letter", letter: "E" } });
+    });
+
+    test.each(["Escape", "Cancel"])("%s calls it off and keeps the sheet", async (how) => {
+      const answer = lateSite();
+      const { user } = await pressAtOnce();
+      if (how === "Escape") await user.keyboard("{Escape}");
+      else await user.dblClick(button("Cancel"));
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      await waitFor(() => expect(button("Make app").getAttribute("aria-disabled")).not.toBe("true"));
+      await answer({ name: "Example" });
+      expect(field("Name").value).toBe("Example");
+      expect(backend.makeApp).not.toHaveBeenCalled();
+      passTime(600);
+      await user.click(button("Make app"));
+      await waitFor(() => expect(sent().name).toBe("Example"));
+    });
+
+    test("doesn't wait when the name and icon are the person's own", async () => {
+      lateSite();
+      const { user } = await startWith("example.com");
+      await user.type(field("Name"), "Mine");
+      await user.click(button("Change icon"));
+      await user.click(await screen.findByRole("radio", { name: "Letter" }));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      passTime(600);
+      await user.click(button("Make app"));
+      await waitFor(() => expect(sent()).toMatchObject({ name: "Mine", iconDesign: { kind: "letter" } }));
+    });
   });
 
   test("a second try after a failure is the same draft, so it can't make two apps", async () => {
@@ -340,6 +462,17 @@ test("another icon clears what went wrong, and focus comes back to Change icon",
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(sheet().queryByRole("alert")).toBeNull();
   expect(document.activeElement).toBe(button("Change icon"));
+});
+
+test("Change icon says that it needs an address, and asks no site without one", async () => {
+  const { user } = await start();
+  await user.click(button("Change icon"));
+  const picker = within(await screen.findByRole("dialog", { name: "Change icon" }));
+  expect(picker.getByText("Type an address first, so islnd can ask the site for its icon.")).toBeTruthy();
+  await user.click(picker.getByRole("radio", { name: "Symbol" }));
+  await user.click(picker.getByRole("radio", { name: "Site" }));
+  expect(picker.queryByRole("button", { name: "Look again" })).toBeNull();
+  expect(backend.lookUpSite).not.toHaveBeenCalled();
 });
 
 describe("leaving", () => {

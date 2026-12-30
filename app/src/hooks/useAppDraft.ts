@@ -60,6 +60,8 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
   const choice = picked ?? firstChoice(sources);
   const icon = iconFor(choice, sources);
 
+  const isPending = app === null && isLate;
+
   const changesLooks = app !== null && (finalName !== app.name || icon.from !== "kept");
   const switches: Switches = { toolbar, tabs, blocking, notifications, unreadCount };
   const changesRest =
@@ -70,11 +72,17 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
   return {
     name,
     address,
+    /** What the name is when the field is empty, once the site is known. */
+    standIn: app || preset || looked ? host : "",
     host,
     ...switches,
     works,
     sources,
     choice,
+    /** The site of a new app hasn't said yet what its name and icon are. */
+    isPending,
+    /** Something that is still to come from the site would be used. */
+    needsSite: app === null && !preset && (edits.name === undefined || choice.kind === "site"),
     /** Null for as long as the icon is the one that was found. */
     picked,
     icon,

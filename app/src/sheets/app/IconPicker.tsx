@@ -3,6 +3,7 @@ import { isCustomColor } from "@islnd/ui";
 import { findSymbol } from "@islnd/ui/symbols";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { readAddress } from "../../address";
 import { choosePicture, type Failure } from "../../bindings";
 import type { AppDraft } from "../../hooks/useAppDraft";
 import { letterFor, pickKind, type IconChoice, type IconKind } from "../../icon/choice";
@@ -43,7 +44,7 @@ export function IconPicker({ draft, onPick, onCancel, onSave }: Props) {
   function pick(kind: IconKind) {
     change(pickKind(choice, kind, sources));
     const hasSite = sources.site || sources.kept?.kind === "site" || draft.looked;
-    if (kind === "site" && !hasSite) void draft.site.look(draft.address);
+    if (kind === "site" && !hasSite && readAddress(draft.address)) void draft.site.look(draft.address);
   }
 
   async function take(get: () => Promise<string | null>) {

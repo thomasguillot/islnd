@@ -45,7 +45,7 @@ export function useSite() {
   );
 
   useEffect(() => stop, [stop]);
-  return { looked, look, stop, goBack };
+  return { looked, look, stop, goBack, isAsking: () => isLooking.current };
 }
 
 export type SiteLook = ReturnType<typeof useSite>;

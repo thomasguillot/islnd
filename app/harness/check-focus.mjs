@@ -247,17 +247,139 @@ await check("menu left with Tab", "scene=4", "Options for Gmail", async ({ page,
   await press("Tab");
   await page.getByRole("menu").waitFor({ state: "detached" });
 });
-await check("the address sheet with large text", "scene=4&text=200", "Continue in reach", async ({ page, button }) => {
+const partsInReach = () => {
+  const body = document.querySelector(".sheet-body").getBoundingClientRect();
+  const isIn = (selector, view) => {
+    const { top, bottom } = document.querySelector(selector).getBoundingClientRect();
+    return top >= view.top - 1 && bottom <= view.bottom + 1;
+  };
+  const faults = [
+    isIn("[role=dialog] [type=submit]", { top: 0, bottom: innerHeight }) ? "" : "Make app",
+    isIn("[role=combobox]", body) ? "" : "the address",
+    isIn("[role=option][aria-selected=true]", body) ? "" : "the suggestion",
+  ];
+  return faults.filter(Boolean).join(", ") || "all in reach";
+};
+for (const [size, scene] of [["", "scene=4"], [" with large text", "scene=4&text=200"]]) {
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    await check(`suggestion marked with ${key} in a small window${size}`, scene, "all in reach", async ({ page, button, press }) => {
+      await button("New app").click();
+      await page.keyboard.type("goo");
+      await press(key);
+    }, { viewport: { width: 720, height: 520 }, read: partsInReach });
+  }
+}
+await check("New app opened", "scene=4", "Address", async ({ button }) => button("New app").click());
+await check("suggestions left with Escape", "scene=4", "Address", async ({ page, button, press }) => {
   await button("New app").click();
   await page.keyboard.type("goo");
-  await button("Continue").scrollIntoViewIfNeeded();
+  await press("Escape");
+});
+await check("suggestion taken with a click", "scene=4", "Address", async ({ page, button }) => {
+  await button("New app").click();
+  await page.keyboard.type("figm");
+  await page.getByRole("option", { name: /Figma/ }).click();
+});
+await check("suggestion over a switch pressed twice", "scene=4", "true true true false false", async ({ page, button }) => {
+  await button("New app").click();
+  await page.waitForTimeout(settle);
+  await page.keyboard.type("goo");
+  const target = await page.getByRole("switch", { name: "Tabs" }).boundingBox();
+  await page.mouse.dblclick(target.x + target.width / 2, target.y + target.height / 2, { delay: 30 });
+}, { read: () => [...document.querySelectorAll("[role=switch]")].map((one) => one.getAttribute("aria-checked")).join(" ") });
+await check("Return held in the address", "scene=4&late=0", "Address", async ({ page, button }) => {
+  await button("New app").click();
+  await page.keyboard.type("example.com");
+  await hold(page);
+});
+await check("Make app without an address", "scene=4", "Address", async ({ page, button }) => {
+  await button("New app").click();
+  await page.waitForTimeout(settle);
+  await button("Make app").click();
+});
+await check("app made right after typing", "scene=4&late=900", "Example Site", async ({ page, button }) => {
+  await button("New app").click();
+  await page.keyboard.type("example.com");
+  await page.waitForTimeout(settle);
+  await button("Make app").click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+});
+const focusAndLookUps = () => {
+  const focused = document.activeElement;
+  return `${focused.labels?.[0]?.innerText ?? focused.innerText.trim()}, asked ${document.documentElement.dataset.asked ?? "no site"}`;
+};
+await check("an address left with a click on Cancel, then kept", "scene=4&late=0", "Address, asked no site", async ({ page, button }) => {
+  await button("New app").click();
+  await page.waitForTimeout(settle);
+  await page.keyboard.type("example.com");
+  await button("Cancel").click();
+  await page.waitForTimeout(settle);
+  await button("Keep editing").click();
+}, { read: focusAndLookUps });
+await check("an address left with a click elsewhere", "scene=4&late=0", "Name, asked example.com", async ({ page, button }) => {
+  await button("New app").click();
+  await page.waitForTimeout(settle);
+  await page.keyboard.type("example.com");
+  await page.getByLabel("Name", { exact: true }).click();
+}, { read: focusAndLookUps });
+for (const text of [100, 150, 200]) {
+  await check(`what is wrong with the address, with text at ${text}%`, `scene=4&text=${text}`, "clear of Name", async ({ page, button, press }) => {
+    await button("New app").click();
+    await page.waitForTimeout(settle);
+    await page.keyboard.type("two words");
+    await press("Enter");
+    await page.getByRole("alert").waitFor();
+  }, {
+    viewport: { width: 720, height: 520 },
+    read: () => {
+      const { bottom } = document.querySelector(".address [role=alert]").getBoundingClientRect();
+      const name = [...document.querySelectorAll("[role=dialog] label")].find((label) => label.innerText === "Name");
+      const gap = name.getBoundingClientRect().top - bottom;
+      return gap >= 12 ? "clear of Name" : `${Math.round(gap)} px from Name`;
+    },
+  });
+}
+await check("making called off with Escape", "scene=4&late=60000", "the sheet, ready again", async ({ page, button, press }) => {
+  await button("New app").click();
+  await page.keyboard.type("example.com");
+  await page.waitForTimeout(settle);
+  await button("Make app").click();
+  await button("Making…").waitFor();
+  await press("Escape");
 }, {
-  viewport: { width: 720, height: 520 },
   read: () => {
-    const { top, bottom } = document.querySelector("[role=dialog] [type=submit]").getBoundingClientRect();
-    return top >= 0 && bottom <= innerHeight ? "Continue in reach" : `Continue at ${top} to ${bottom}`;
+    const sheets = [...document.querySelectorAll("[role=dialog]")].map((sheet) => sheet.getAttribute("aria-label")).join();
+    const isBusy = document.querySelector("[type=submit]")?.getAttribute("aria-disabled") !== "false";
+    return sheets === "New app" && !isBusy ? "the sheet, ready again" : `${sheets || "no sheet"}, ${isBusy ? "busy" : "ready"}`;
   },
 });
+for (const viewport of [{ width: 1000, height: 680 }, { width: 720, height: 520 }]) {
+  for (const [what, query, address] of [
+    ["found", "", "example.com"],
+    ["not reached", "&site=away", "example.com"],
+    ["refused", "", "two words"],
+    ["suggested", "", "figm"],
+  ]) {
+    await check(`nothing moves when a site is ${what}, at ${viewport.width}`, `scene=4${query}`, "each in one place", async ({ page, button, press }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await button("New app").click();
+      await page.waitForTimeout(settle);
+      await page.evaluate(() => {
+        window.placesOf = () => [...document.querySelectorAll("[role=dialog], [role=dialog] :is(.app-icon, label, input, .switch-line, .actions)")]
+          .map((element) => {
+            const { top, left, width, height } = element.getBoundingClientRect();
+            return `${element.getAttribute("aria-label") ?? (element.innerText.split("\n")[0] || element.type || element.className)} ${[top, left, width, height].map(Math.round)}`;
+          });
+        window.before = window.placesOf();
+      });
+      await page.keyboard.type(address);
+      await press("Enter");
+    }, {
+      viewport,
+      read: () => window.placesOf().filter((place, at) => place !== window.before[at]).join("; ") || "each in one place",
+    });
+  }
+}
 await check("Reduce transparency while a sheet is open", "scene=4", "false true false", async ({ page, settings }) => {
   await settings("Gmail");
   await page.evaluate(() => {

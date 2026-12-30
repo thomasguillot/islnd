@@ -27,6 +27,21 @@
   position: absolute;
 }
 
+.address .field {
+  grid-template-rows: auto auto minmax(var(--small-leading), auto);
+}
+
+.address .field > :nth-child(n + 3) {
+  grid-area: 3 / 1;
+}
+
+.sheet .address .failure {
+  margin: 0;
+  font-size: var(--small);
+  line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
+}
+
 .switch-line {
   position: relative;
   min-height: 1.375rem;

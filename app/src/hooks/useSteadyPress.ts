@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, type UIEvent } from "react";
 
 const settleTime = 500;
 
@@ -14,5 +14,5 @@ export function useSteadyPress(meaning: string, isNew = false) {
   useLayoutEffect(() => {
     if (last.current.meaning !== meaning) last.current = { meaning, changedAt: performance.now() };
   }, [meaning]);
-  return ({ detail }: MouseEvent) => detail <= 1 && performance.now() - last.current.changedAt >= settleTime;
+  return ({ detail }: UIEvent) => detail <= 1 && performance.now() - last.current.changedAt >= settleTime;
 }
