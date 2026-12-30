@@ -280,6 +280,7 @@ fn finished(id: u64, code: NSModalResponse) {
         Some(all.remove(index))
     });
     if let Some(entry) = entry {
+        quit::answered();
         let sheet = entry.sheet.as_ref();
         let text = sheet
             .and_then(|sheet| sheet.field.as_ref())

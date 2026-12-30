@@ -3,9 +3,11 @@
 use std::{
     cell::{Cell, RefCell},
     ffi::CStr,
+    ptr::NonNull,
     time::Instant,
 };
 
+use block2::RcBlock;
 use objc2::{
     ClassType, MainThreadMarker, ffi, msg_send,
     rc::Retained,
@@ -13,25 +15,56 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertSecondButtonReturn, NSApplication, NSApplicationTerminateReply as Reply,
-    NSWindow,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication,
+    NSApplicationTerminateReply as Reply, NSWindow,
 };
-use objc2_foundation::{NSString, ns_string};
+use objc2_foundation::{
+    NSDistributedNotificationCenter, NSNotification, NSOperationQueue, NSString, ns_string,
+};
 
 use crate::{
     closing, downloads,
     later::later,
-    leaving::Goal,
+    leaving::{Goal, Stage},
     questions,
     site::{self, change},
     window,
 };
 
+#[derive(Default)]
 struct Quitting {
-    /// The pages still to ask, the current one first.
-    pages: Vec<u32>,
+    /// The page being asked.
+    asking: Option<u32>,
+    asking_is_used: bool,
+    /// Pages that agreed without a question.
+    quiet: Vec<u32>,
+    /// Pages for which the person chose Leave or Close.
+    chosen: Vec<u32>,
+    time_passed: bool,
     /// macOS waits for a reply. Otherwise it is told to quit once every page agreed.
     macos_waits: bool,
+}
+
+impl Quitting {
+    fn is_done(&self, id: u32) -> bool {
+        self.quiet.contains(&id) || self.chosen.contains(&id)
+    }
+
+    /// Pages that had nothing to say are asked again once there was time to use them.
+    fn agree(&mut self, id: u32, is_gone: bool) {
+        if std::mem::take(&mut self.time_passed) || is_gone {
+            self.quiet.clear();
+        }
+        if !self.asking_is_used && !self.is_done(id) {
+            self.quiet.push(id);
+        }
+    }
+
+    fn forget(&mut self, id: u32) {
+        self.quiet.retain(|page| *page != id);
+        self.chosen.retain(|page| *page != id);
+        self.asking_is_used |= self.asking == Some(id);
+    }
 }
 
 thread_local! {
@@ -46,6 +79,7 @@ thread_local! {
 /// Has macOS ask us before it quits the app, whether from the menu, the Dock or a restart. The
 /// app and its delegate belong to Tauri, which doesn't offer this.
 pub fn watch(mtm: MainThreadMarker) {
+    follow_macos();
     let app = NSApplication::sharedApplication(mtm);
     let delegate = app.delegate();
     let should: unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> Reply = should_quit;
@@ -92,7 +126,7 @@ unsafe extern "C-unwind" fn terminate(app: &NSApplication, _: Sel, sender: *mut 
 unsafe extern "C-unwind" fn should_quit(_: &AnyObject, _: Sel, _: &AnyObject) -> Reply {
     if ALL_AGREED.get() {
         Reply::TerminateNow
-    } else if !may_drop_downloads() {
+    } else if ALERT.with_borrow(Option::is_some) || !may_drop_downloads() {
         Reply::TerminateCancel
     } else if start(true) {
         Reply::TerminateLater
@@ -103,14 +137,16 @@ unsafe extern "C-unwind" fn should_quit(_: &AnyObject, _: Sel, _: &AnyObject) ->
 
 /// Starts asking. Says whether a page has to think about it.
 fn start(macos_waits: bool) -> bool {
-    let pages = site::open_ids();
-    QUITTING.set(Some(Quitting { pages, macos_waits }));
+    QUITTING.set(Some(Quitting {
+        macos_waits,
+        ..Quitting::default()
+    }));
     ask_next()
 }
 
 /// The page being asked.
 fn current() -> Option<u32> {
-    QUITTING.with_borrow(|quitting| quitting.as_ref()?.pages.first().copied())
+    QUITTING.with_borrow(|quitting| quitting.as_ref()?.asking)
 }
 
 fn may_drop_downloads() -> bool {
@@ -130,7 +166,13 @@ fn may_drop_downloads() -> bool {
         .setPreventsApplicationTerminationWhenModal(false);
     window::activate(mtm);
     ALERT.set(Some(alert.clone()));
-    let answer = alert.runModal();
+    // A second request to quit ends the alert without an answer.
+    let answer = loop {
+        let answer = alert.runModal();
+        if [NSAlertFirstButtonReturn, NSAlertSecondButtonReturn].contains(&answer) {
+            break answer;
+        }
+    };
     ALERT.set(None);
     answer == NSAlertSecondButtonReturn
 }
@@ -158,30 +200,55 @@ pub fn escape(window: &NSWindow) -> bool {
 
 /// Asks until a page has to think about it. Says whether one does.
 fn ask_next() -> bool {
-    while let Some(id) = current() {
+    loop {
+        let next = change_quitting(|quitting| {
+            let mut open = site::open_ids().into_iter();
+            quitting.asking = open.find(|id| !quitting.is_done(*id));
+            quitting.asking_is_used = false;
+            quitting.asking
+        });
+        let Some(id) = next.flatten() else {
+            return false;
+        };
         if closing::ask(id, Goal::Quit) {
             return true;
         }
-        drop_first(id);
+        change_quitting(|quitting| quitting.quiet.push(id));
     }
-    false
 }
 
-fn drop_first(id: u32) {
-    QUITTING.with_borrow_mut(|quitting| {
-        if let Some(quitting) = quitting {
-            quitting.pages.retain(|page| *page != id);
-        }
-    });
+fn change_quitting<T>(act: impl FnOnce(&mut Quitting) -> T) -> Option<T> {
+    QUITTING.with_borrow_mut(|quitting| quitting.as_mut().map(act))
 }
 
 /// The page agreed, or is gone.
 pub fn agreed(id: u32) {
-    let current = current();
-    drop_first(id);
-    if current == Some(id) && !ask_next() {
+    if current() != Some(id) {
+        return;
+    }
+    let is_gone = site::view(id).is_none();
+    change_quitting(|quitting| quitting.agree(id, is_gone));
+    if !ask_next() {
         finish();
     }
+}
+
+/// The person chose Leave or Close for this page.
+pub fn chose(id: u32) {
+    change_quitting(|quitting| {
+        quitting.chosen.push(id);
+        quitting.asking_is_used = false;
+    });
+}
+
+/// A question was answered, so there was time to use the other pages.
+pub fn answered() {
+    change_quitting(|quitting| quitting.time_passed = true);
+}
+
+/// The person clicked or typed in this page.
+pub fn used(id: u32) {
+    change_quitting(|quitting| quitting.forget(id));
 }
 
 fn finish() {
@@ -208,13 +275,24 @@ pub fn all_agreed() -> bool {
 
 /// The person chose to stay on a page.
 pub fn cancel() {
+    end(Stage::quit_cancelled);
+}
+
+/// macOS stopped waiting, so a question that is still up is only about its page.
+pub fn give_up() {
+    if change_quitting(|quitting| quitting.macos_waits) == Some(true) {
+        end(Stage::quit_given_up);
+    }
+}
+
+fn end(change_stage: fn(&mut Stage, Instant)) {
     let Some(quitting) = QUITTING.take() else {
         return;
     };
     let now = Instant::now();
     change(|sites| {
         for site in &mut sites.open {
-            site.stage.quit_cancelled(now);
+            change_stage(&mut site.stage, now);
         }
         Some(())
     });
@@ -223,8 +301,67 @@ pub fn cancel() {
     }
 }
 
+/// Hears when a log-out, restart or shutdown is called off. macOS announces it to every app, but
+/// Apple doesn't document it.
+fn follow_macos() {
+    let center = NSDistributedNotificationCenter::defaultCenter();
+    for name in ["com.apple.logoutCancelled", "com.apple.logoutInterrupted"] {
+        let ended = RcBlock::new(|_: NonNull<NSNotification>| give_up());
+        // Followed until the app quits, so nothing has to be removed.
+        unsafe {
+            center.addObserverForName_object_queue_usingBlock(
+                Some(&NSString::from_str(name)),
+                None,
+                Some(&NSOperationQueue::mainQueue()),
+                &ended,
+            );
+        }
+    }
+}
+
 fn reply(quit: bool) {
     if let Some(mtm) = MainThreadMarker::new() {
         NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(quit);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asking(id: u32) -> Quitting {
+        Quitting {
+            asking: Some(id),
+            ..Quitting::default()
+        }
+    }
+
+    #[test]
+    fn quiet_pages_are_asked_again_after_a_question() {
+        let mut quitting = asking(1);
+        quitting.agree(1, false);
+        assert!(quitting.is_done(1));
+        quitting.asking = Some(2);
+        quitting.chosen.push(2);
+        quitting.time_passed = true;
+        quitting.agree(2, false);
+        assert!(!quitting.is_done(1) && quitting.is_done(2));
+        quitting.agree(1, false);
+        assert!(quitting.is_done(1) && quitting.is_done(2));
+    }
+
+    #[test]
+    fn a_page_used_after_it_agreed_is_asked_again() {
+        let mut quitting = asking(1);
+        quitting.chosen.push(1);
+        quitting.forget(1);
+        quitting.agree(1, false);
+        assert!(!quitting.is_done(1));
+        quitting.asking = Some(2);
+        quitting.asking_is_used = false;
+        quitting.quiet.push(1);
+        quitting.forget(1);
+        quitting.agree(2, false);
+        assert!(!quitting.is_done(1) && quitting.is_done(2));
     }
 }

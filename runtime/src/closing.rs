@@ -93,6 +93,7 @@ fn ask_instead(id: u32) {
     };
     questions::ask(id, question, move |answer| {
         if answer.button == Some(1) {
+            quit::chose(id);
             settled(id);
         }
     });
@@ -128,6 +129,9 @@ pub fn answered(id: u32, leave: bool) {
         site.stage.answer(leave, Instant::now());
         goal
     });
+    if leave && goal.flatten() == Some(Goal::Quit) {
+        quit::chose(id);
+    }
     match goal.flatten() {
         Some(_) if leave => later(CLOSED_BY, move || {
             let next = change_site(id, |site| site.stage.waited(Instant::now()));

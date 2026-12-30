@@ -237,6 +237,7 @@ fn seen(event: &NSEvent, mtm: MainThreadMarker) -> bool {
 
 fn press(site: u32, tab: Option<Place>) {
     USED.with_borrow_mut(|used| used.insert(site));
+    quit::used(site);
     PRESSES.with_borrow_mut(|presses| presses.press(site, Instant::now(), tab));
 }
 

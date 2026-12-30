@@ -127,6 +127,14 @@ impl Stage {
         }
     }
 
+    /// macOS no longer waits for the app to quit.
+    pub fn quit_given_up(&mut self, now: Instant) {
+        if let Self::Asking(goal, ..) = self {
+            *goal = Goal::Close;
+        }
+        self.quit_cancelled(now);
+    }
+
     /// The app doesn't quit after all.
     pub fn quit_cancelled(&mut self, now: Instant) {
         if let Self::Asking(Goal::Quit, ..) | Self::Closing(Goal::Quit) = *self {
@@ -185,6 +193,17 @@ mod tests {
             stage.quit_cancelled(now);
             assert_eq!(stage == Stage::Stayed(now), goal == Goal::Quit);
         }
+    }
+
+    #[test]
+    fn a_question_outlives_a_shutdown_that_was_given_up() {
+        let now = Instant::now();
+        let mut stage = Stage::Asking(Goal::Quit, Asked(now), now);
+        stage.quit_given_up(now);
+        assert_eq!(stage, Stage::Asking(Goal::Close, Asked(now), now));
+        stage = Stage::Closing(Goal::Quit);
+        stage.quit_given_up(now);
+        assert_eq!(stage, Stage::Stayed(now));
     }
 
     #[test]
