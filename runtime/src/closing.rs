@@ -7,13 +7,13 @@ use objc2_app_kit::NSView;
 use objc2_foundation::{NSError, ns_string};
 
 use crate::{
-    fullscreen, input,
+    field, fullscreen, input,
     later::later,
     leaving::{Goal, HANGS_AFTER, Next, Stage},
     notifier, permission, private,
     questions::{self, Question, Topic},
     quit, session,
-    site::{change, change_site, read, read_site, show_active, top_row, view},
+    site::{active_id, change, change_site, read, read_site, show_active, top_row, view},
     unsaved, window,
 };
 
@@ -161,6 +161,8 @@ fn follow(id: u32, next: Option<Next>) {
 
 /// Closes a tab or pop-up now. The last tab stays.
 pub fn close(id: u32) {
+    // The address field belongs to the tab in front, and goes with it.
+    let ends_field = field::is_open() && active_id() == Some(id);
     let Some(site) = change(|sites| {
         let index = sites.open.iter().position(|site| site.id == id);
         let popup = index.is_some_and(|index| sites.open[index].popup.is_some());
@@ -191,7 +193,12 @@ pub fn close(id: u32) {
         Some(window) => {
             let _ = window.destroy();
         }
-        None => show_active(!on_top_row),
+        None => {
+            if ends_field {
+                field::close(false);
+            }
+            show_active(ends_field || !on_top_row);
+        }
     }
     if let Err(e) = closed {
         log_error("can't close a page", &e);

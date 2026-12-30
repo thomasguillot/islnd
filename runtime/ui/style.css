@@ -89,6 +89,7 @@ body {
 
 header {
   display: flex;
+  isolation: isolate;
   align-items: center;
   gap: var(--space-6);
   height: 100%;
@@ -390,4 +391,20 @@ svg {
 
 .still #line {
   transform: none;
+}
+
+header > .leaving {
+  position: fixed;
+  z-index: 1;
+  isolation: isolate;
+  margin: 0;
+  pointer-events: none;
+}
+
+#tabs.leaving {
+  z-index: -1;
+}
+
+:is(.leaving, #field, #download, .tab) {
+  transform-origin: left center;
 }

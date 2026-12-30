@@ -46,8 +46,14 @@ const makeTab = (id) => {
   return element;
 };
 
-const showChosen = () =>
-  activeTab()?.scrollIntoView({ block: "nearest", inline: "nearest" });
+/** By its place in the layout, as a tab that is on the move would scroll the others along. */
+const showChosen = () => {
+  const tab = activeTab();
+  if (!tab) return;
+  const left = tab.offsetLeft - tabs.firstElementChild.offsetLeft;
+  const furthest = left + tab.offsetWidth + 4 - tabs.clientWidth;
+  tabs.scrollLeft = Math.min(left, Math.max(furthest, tabs.scrollLeft));
+};
 
 new ResizeObserver(() => {
   stopSliding();
@@ -57,7 +63,7 @@ new ResizeObserver(() => {
 const activeTab = () => tabs.querySelector("[data-active]");
 
 const stopSliding = () => {
-  for (const slide of tabs.getAnimations({ subtree: true })) slide.cancel();
+  for (const slide of tabs.getAnimations({ subtree: true })) if (slide.effect.pseudoElement) slide.cancel();
 };
 
 const extent = (element) => ({ left: element.offsetLeft, width: element.offsetWidth });

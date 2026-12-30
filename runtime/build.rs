@@ -18,6 +18,7 @@ fn main() {
         "tabs.js",
         "toolbar.js",
         "field.js",
+        "glide.js",
     ] {
         fs::copy(Path::new("ui").join(name), dist.join(name)).unwrap();
     }

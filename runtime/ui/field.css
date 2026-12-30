@@ -49,8 +49,12 @@
   color: var(--row-bad);
 }
 
-.typing :is(#title, #site, #grow, #download, [data-command="new_tab"]) {
+.typing :is(#site, #grow, #download, [data-command="new_tab"]) {
   display: none;
+}
+
+.typing #title {
+  max-width: 180px;
 }
 
 .typing #tabs {
@@ -76,6 +80,10 @@
 }
 
 @media (max-width: 999px) {
+  .typing #title {
+    display: none;
+  }
+
   .typing.many:has(#previous:not([hidden]), #entry[aria-invalid="true"]) #tabs {
     display: none;
   }

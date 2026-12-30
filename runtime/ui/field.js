@@ -23,7 +23,9 @@ const go = async () => {
   }
 };
 
-window.showField = ([kind, text]) => {
+window.showField = (wanted) => glide(() => openField(wanted), isRecent(pressedNewTabAt));
+
+const openField = ([kind, text]) => {
   shownKind = kind;
   const { label, hint, close } = kinds[kind];
   document.body.classList.add("typing");
@@ -37,13 +39,17 @@ window.showField = ([kind, text]) => {
   say("");
   entry.focus();
   entry.select();
+  showChosen();
 };
 
-window.hideField = () => {
+window.hideField = () => glide(closeField);
+
+const closeField = () => {
   shownKind = null;
   field.hidden = true;
   document.body.classList.remove("typing");
   placeSite();
+  showChosen();
   holdDownload();
 };
 

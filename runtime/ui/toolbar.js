@@ -76,8 +76,13 @@ window.render = (state) => {
   document.body.classList.toggle("plain", state.plain);
   document.body.classList.toggle("still", state.still);
   button("new_tab").hidden = !state.canOpenTabs;
-  renderTabs(state.tabs);
-  renderSite(state.site);
+  const ids = allTabs().map(idOf).join();
+  const renderPlace = () => {
+    renderTabs(state.tabs);
+    renderSite(state.site);
+  };
+  if (ids === "" || ids === state.tabs.map((tab) => tab.id).join()) renderPlace();
+  else glide(renderPlace);
   latestDownload = state.download;
   renderDownload();
   renderShield(state.blocking);

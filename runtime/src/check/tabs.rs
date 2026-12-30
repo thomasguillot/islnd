@@ -175,18 +175,30 @@ impl Driver {
         });
         self.click_command("new_tab");
         self.wait("a third tab opens", || self.tab_ids().len() == 3);
+        self.close_tab(self.tab_ids().last().unwrap());
+        self.wait(
+            "closing another tab leaves the keyboard in the field",
+            || {
+                self.tab_ids().len() == 2
+                    && js(&self.toolbar, "document.activeElement.id") == "entry"
+            },
+        );
         self.click_at(
             &self.toolbar,
             "document.querySelector('[data-active] .close')",
             0.0,
         );
-        self.wait("closing a tab leaves the keyboard in the field", || {
-            self.tab_ids().len() == 2 && js(&self.toolbar, "document.activeElement.id") == "entry"
-        });
-        self.key("\u{1b}", 53, false);
-        self.wait("and Escape closes the field", || {
-            js(&self.toolbar, "field.hidden") == "true"
-        });
+        self.wait(
+            "closing the new tab closes the field and shows the old one",
+            || {
+                self.tab_ids().len() == 1
+                    && js(
+                        &self.toolbar,
+                        "[field.hidden,byId('title').offsetWidth>0].join()",
+                    ) == "true,true"
+                    && self.front().title() == first
+            },
+        );
         self.tidy();
     }
 
