@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { announceGlass, CARD, glassTokens, PANEL_DARK } from "./kit.js";
+import { announceGlass, CARD, drawDom, glassTokens, PANEL_DARK } from "./kit.js";
 import { looks } from "./looks";
 
 const dark = "(prefers-color-scheme: dark)";
@@ -22,12 +22,32 @@ function read() {
   for (const listener of listeners) listener();
 }
 
-/** Follows light and dark, and the settings that ask for glass nothing shines through. */
+/** On a display with other pixels everything has to be drawn again, which setting the theme brings about. */
+function watchPixels() {
+  const redraw = () => {
+    read();
+    watchPixels();
+  };
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", redraw, { once: true });
+}
+
+const restingTime = 2500;
+
+/** The kit checks each icon the first time it draws it. Done once while nothing happens, the first sheet needn't wait. */
+function checkIcons() {
+  const context = document.createElement("canvas").getContext("2d");
+  const region = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+  if (context) drawDom(context, document.body, { origin: region, region });
+}
+
+/** Follows the display, light and dark, and the settings that ask for glass nothing shines through. */
 export function followMac() {
   for (const theme of ["light", "dark"] as const) Object.assign(glassTokens[theme], looks[theme].controls);
   read();
+  watchPixels();
   announceGlass("frame", "bend", "pass");
   announceGlass("face");
+  setTimeout(checkIcons, restingTime);
   for (const query of [dark, contrast, transparency]) matchMedia(query).addEventListener("change", read);
 }
 

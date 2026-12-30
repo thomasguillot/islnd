@@ -88,6 +88,7 @@ export function AppItem({ app, iconSet, tabIndex, opening, hasMenu, onPress, onM
         ref={dots}
         type="button"
         className="dots"
+        data-glass-skip
         tabIndex={tabIndex}
         aria-label={t("grid.options", { name })}
         aria-haspopup="menu"
