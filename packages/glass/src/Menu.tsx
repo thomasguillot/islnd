@@ -48,7 +48,18 @@ export function Menu({ menu, onClose }: { menu: MenuState | null; onClose: () =>
         aria-hidden
         aria-label={shown.label}
       />
-      <GlassMenuContent ref={list} className="glass-menu" aria-label={shown.label} finalFocus="none">
+      <GlassMenuContent
+        ref={list}
+        className="glass-menu"
+        aria-label={shown.label}
+        finalFocus="none"
+        onKeyDown={(event) => {
+          if (event.key !== "Tab") return;
+          // Or the same key moves on from what gets focus back.
+          event.preventDefault();
+          onClose();
+        }}
+      >
         {shown.entries.map(({ label, isDelete, run }) => (
           <GlassMenuItem key={label} className={isDelete ? "is-delete" : ""} onSelect={run}>
             {label}

@@ -30,6 +30,11 @@
   align-self: start;
 }
 
+.glass-choice .is-blank svg {
+  width: 70%;
+  height: 70%;
+}
+
 .symbol-panel {
   display: flex;
   flex: 1;

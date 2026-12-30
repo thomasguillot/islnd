@@ -64,9 +64,7 @@
 }
 
 .sheet.is-address {
-  display: block;
   margin-top: max(16px, 18vh);
-  padding: 1.75rem 2rem;
 }
 
 .sheet.is-app {
@@ -109,7 +107,7 @@
   gap: 0.75rem;
 }
 
-.icon-side .button {
+.icon-side .glass-button {
   width: 100%;
 }
 
@@ -204,7 +202,7 @@
     justify-items: start;
   }
 
-  .icon-side .button {
+  .icon-side .glass-button {
     width: auto;
   }
 }
