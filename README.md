@@ -87,10 +87,10 @@ few minutes. Name parts to run only those, like
 
 One test, of the sandbox that draws pictures, needs a logged-in Mac.
 
-`pnpm --dir app check:focus` checks where keyboard focus goes, in WebKit, which
-the other tests can't show. The website's own checks are in
-[its README](site/README.md). Both need Playwright's browsers. WebKit is installed
-once with:
+`pnpm --dir app check:focus` checks where keyboard focus goes and that icons show
+under the glass, in WebKit, which the other tests can't show. The website's own
+checks are in [its README](site/README.md). Both need Playwright's browsers.
+WebKit is installed once with:
 
 ```sh
 pnpm --dir app exec playwright-core install webkit

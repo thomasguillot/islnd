@@ -184,6 +184,27 @@ impl AppRecord {
     }
 }
 
+/// The color in a design ends up in the drawing of an icon, so only a plain name or `#rrggbb`
+/// is taken.
+pub fn check_design_color(design: &Value) -> Result<(), Error> {
+    let Some(color) = design.get("color") else {
+        return Ok(());
+    };
+    let is_hex = |text: &str| {
+        text.strip_prefix('#').is_some_and(|digits| {
+            digits.len() == 6
+                && digits
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+    };
+    let is_name = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_lowercase());
+    match color.as_str() {
+        Some(text) if is_hex(text) || is_name(text) => Ok(()),
+        _ => Err(Error::UnreadableDesign),
+    }
+}
+
 pub fn blocks(record: &AppRecord, state: &SessionState) -> bool {
     record.blocking && state.blocking_refused != Some(record.blocking_asked)
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { apca, toRgb } from "../../../packages/ui/src/contrast.fixture";
+import { apca, toRgb } from "../../../packages/ui/src/contrast";
 
 const css = readFileSync(new URL("../components/base.css", import.meta.url), "utf8");
 const color = (name: string) => toRgb(new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(css)![1]!);

@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { apca, fade, toRgb, wcag } from "./contrast.fixture";
+import { apca, fade, toRgb, wcag } from "./contrast";
 
 const css = readFileSync(new URL("../tokens.css", import.meta.url), "utf8");
 const [light = "", dark = ""] = css.split("@media (prefers-color-scheme: dark)");
-const translucent = ["pill-light", "pill-shadow", "glass-hover", "glass-shadow", "glass-bead"];
-const setByScripts = ["--progress"];
+const translucent = ["pill-light", "pill-shadow", "glass-hover", "glass-dim", "glass-shadow", "glass-bead"];
+const setByScripts = ["--progress", "--hue", "--chosen", "--across", "--down"];
 const isPlain = /^(?:-?[\d.]+(?:px|rem|em|%)?|"[^#]*|-apple-system.*)$/;
 
 function colorsIn(block: string) {

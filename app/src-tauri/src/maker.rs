@@ -13,9 +13,9 @@ use std::{
 
 use islnd_core::{
     AppId, AppRecord, Error, Filters, IconSource, Installed, Paths, Running, SessionState,
-    SiteData, Store, Template, Trash, blocks, change, clear_data, create, delete, installed,
-    installed_all, is_current, known, lock_app, parse_address, parse_name, presets, repair,
-    set_blocking, unrecorded,
+    SiteData, Store, Template, Trash, blocks, change, check_design_color, clear_data, create,
+    delete, installed, installed_all, is_current, known, lock_app, parse_address, parse_name,
+    presets, repair, set_blocking, unrecorded,
 };
 use islnd_site::SiteInfo;
 use serde_json::Value;
@@ -323,6 +323,7 @@ impl Maker {
         }
         let name = parse_name(&draft.name)?;
         let url = parse_address(&draft.url)?;
+        check_design(draft)?;
         let (icon, _file) = self
             .new_icon(&draft.icon)?
             .ok_or_else(|| invalid("a new app has no icon to keep"))?;
@@ -342,6 +343,7 @@ impl Maker {
         self.load(&id)?;
         let name = parse_name(&draft.name)?;
         let url = parse_address(&draft.url)?;
+        check_design(draft)?;
         let (icon, _file) = self.new_icon(&draft.icon)?.unzip();
         let template = self.template()?;
         // The core saves switches and the address of an open app, and refuses the rest.
@@ -531,6 +533,13 @@ fn block_lists(filters: &Filters) -> BlockLists {
 // Only a certain "not there": a file that can't be looked at still counts.
 fn is_gone(file: &Path) -> bool {
     matches!(fs::symlink_metadata(file), Err(e) if e.kind() == ErrorKind::NotFound)
+}
+
+fn check_design(draft: &Draft) -> Result<(), Failure> {
+    if let Some(design) = &draft.icon_design {
+        check_design_color(design)?;
+    }
+    Ok(())
 }
 
 fn bundle_icon(app: &Path) -> PathBuf {

@@ -11,7 +11,7 @@ type Props = HTMLAttributes<HTMLDivElement> & {
   onClose: () => void;
 };
 
-/** A sheet that is open for as long as it is rendered. Focus goes to `data-autofocus`. */
+/** A sheet that is open for as long as it is rendered. Focus goes to `data-autofocus`, or stays where it is inside. */
 export function Pane({ canClose = true, onClose, className = "", ...rest }: Props) {
   const pane = useRef<HTMLDivElement>(null);
   const isSolid = useSolid();
@@ -22,6 +22,7 @@ export function Pane({ canClose = true, onClose, className = "", ...rest }: Prop
     // What is under a sheet shows through it, also when that is another sheet.
     const under = element.parentElement!.closest(".glass-pane");
     under?.removeAttribute("data-glass-skip");
+    under?.setAttribute("data-under", "");
     // The controls are drawn before the pane has glass to show them, also when it changes.
     let timer = 0;
     const lookSoon = () => {
@@ -36,6 +37,7 @@ export function Pane({ canClose = true, onClose, className = "", ...rest }: Prop
       stop();
       clearTimeout(timer);
       under?.setAttribute("data-glass-skip", "");
+      under?.removeAttribute("data-under");
       leaveBehind(element);
     };
   }, []);
@@ -70,7 +72,8 @@ export function Pane({ canClose = true, onClose, className = "", ...rest }: Prop
           const first = pane.current!.querySelector<HTMLElement>("[data-autofocus]");
           // The kit selects what a field holds, and one key would then replace it.
           if (first instanceof HTMLInputElement) queueMicrotask(() => first.setSelectionRange(first.value.length, first.value.length));
-          return first;
+          const active = document.activeElement as HTMLElement | null;
+          return first ?? (pane.current!.contains(active) ? active : null);
         }}
         finalFocus="none"
       />

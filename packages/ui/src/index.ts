@@ -1,7 +1,8 @@
 export { svgDataUrl } from "./icon/canvas";
+export { isCustomColor } from "./icon/custom";
 export { iconSizes, type IconSet } from "./icon/grid";
 export { letterIn, letterOf } from "./icon/letters";
-export { sampleOf, tileColors, type TileColor } from "./icon/palette";
+export { sampleOf, tileColors, type Color, type HexColor, type TileColor } from "./icon/palette";
 export { PictureError, type PictureErrorCode } from "./icon/picture-error";
 export type { PictureLook } from "./icon/picture-tile";
 export { preparePicture, type PreparedPicture } from "./icon/prepare";

@@ -2,15 +2,15 @@ import presetSymbols from "../../data/preset-symbols.json";
 import { drawGlass } from "./glass";
 import type { IconSet } from "./grid";
 import { findLetter } from "./letters";
-import type { TileColor } from "./palette";
+import type { Color } from "./palette";
 import { readPicture } from "./picture";
 import { drawPicture, type PictureLook } from "./picture-tile";
 import { placeLetter, placeSymbol } from "./placement";
 import { measure } from "./shape";
 
 export type IconSpec =
-  | { kind: "symbol"; path: string; color: TileColor }
-  | { kind: "letter"; letter: string; color: TileColor }
+  | { kind: "symbol"; path: string; color: Color }
+  | { kind: "letter"; letter: string; color: Color }
   | ({ kind: "picture"; dataUrl: string } & PictureLook);
 
 const isOutline = /^M[\d\s.,a-zA-Z-]+$/;

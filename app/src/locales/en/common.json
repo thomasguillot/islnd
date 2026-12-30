@@ -132,7 +132,6 @@
     "clear": "Clear data…"
   },
   "icon": {
-    "back": "Back",
     "kinds": "Kind of icon",
     "site": "Site",
     "symbol": "Symbol",
@@ -166,7 +165,16 @@
     "purple": "Purple",
     "pink": "Pink",
     "graphite": "Graphite",
-    "white": "White"
+    "white": "White",
+    "custom": "Custom"
+  },
+  "customColor": {
+    "title": "Custom color",
+    "saturation": "Saturation",
+    "brightness": "Brightness",
+    "hue": "Hue",
+    "hex": "Hex color",
+    "invalid": "Enter a hex color, like #3366cc."
   },
   "actions": {
     "cancel": "Cancel",

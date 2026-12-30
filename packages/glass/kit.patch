@@ -154,6 +154,28 @@
                        onStale: () => {
                          page.stale = true
                          view.dirty = true
+--- a/glass-lens.tsx
++++ b/glass-lens.tsx
+@@ -120,6 +120,10 @@
+       if (front) drawSvg(front, el, selectedColor, x, y, r.width, r.height, redraw)
+       return
+     }
++    if (el instanceof HTMLImageElement) {
++      for (const ctx of [back, front]) if (ctx) drawDom(ctx, el, { origin: o, onStale: redraw })
++      return
++    }
+     if (back && st.display !== 'contents' && r.width > 1 && r.height > 1) {
+       // (Read on every frame of a lens that moves: a style is asked for only what it takes to know that nothing shows.)
+       const fill = st.backgroundColor
+@@ -471,7 +475,7 @@
+             // The clear lens bends the labels with the track, as it does over a plain one, and over glass it is clear from the start: no label rides on top of it.
+             // The frosted lens bends them by themselves: it magnifies them, and not the track. It reads them about its own middle.
+             paint: overGlass && !frosted ? (back) => paint(back, null) : (back, front) => paint(back, front),
+-            refract: lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
++            refract: lerp(6, 18, pc) * OPTICS * lerp(0.06, 1, pc),
+             magnify: 0.12 * pc,
+             dispersion: 0.12 * pc,
+             // (Over a track of glass the pill is painted under the lens as it clears, so the lens itself has no flat colour to clear from.)
 --- a/glass-popup.tsx
 +++ b/glass-popup.tsx
 @@ -75,7 +75,7 @@

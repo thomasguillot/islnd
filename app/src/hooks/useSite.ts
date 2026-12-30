@@ -35,8 +35,17 @@ export function useSite() {
     setLooked({ address, isLooking: false, ...found });
   }, []);
 
+  /** A question from before was given up for a later one, so only an answer can come back. */
+  const goBack = useCallback(
+    (before: Looked | null) => {
+      stop();
+      setLooked(before?.isLooking ? null : before);
+    },
+    [stop],
+  );
+
   useEffect(() => stop, [stop]);
-  return { looked, look, stop };
+  return { looked, look, stop, goBack };
 }
 
 export type SiteLook = ReturnType<typeof useSite>;

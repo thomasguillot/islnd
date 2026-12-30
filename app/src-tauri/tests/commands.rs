@@ -452,6 +452,56 @@ fn drawn_icons_are_packed_and_their_design_kept() {
 }
 
 #[test]
+fn a_new_color_alone_draws_the_icon_again_and_is_kept() {
+    let f = fixture();
+    let drawn = |color: &str, icon: Value| {
+        let design = json!({ "kind": "letter", "letter": "M", "color": color });
+        with(with(draft("t", "Mail"), "icon", icon), "iconDesign", design)
+    };
+    let made = f.ok(
+        "make_app",
+        json!({ "draft": drawn("blue", images(&DEFAULT_SIZES)) }),
+    );
+    let mut icon = images(&DEFAULT_SIZES);
+    let mut other = png(512);
+    let data = other.windows(4).position(|w| w == b"IDAT").unwrap() + 4;
+    other[data] = 9;
+    icon["png"][4] = STANDARD.encode(&other).into();
+
+    f.ok(
+        "change_app",
+        json!({ "id": made["id"], "draft": drawn("#7a1fa2", icon) }),
+    );
+
+    let details = f.ok("app_details", json!({ "id": made["id"] }));
+    assert_eq!(details["iconDesign"]["color"], "#7a1fa2");
+    assert_eq!(data_url_bytes(&details["app"]["icon"]), other);
+}
+
+#[test]
+fn a_color_that_could_get_into_the_drawing_is_refused() {
+    let f = fixture();
+    let drawn = |color: &str| {
+        let drawn = with(draft("t", "Mail"), "icon", images(&DEFAULT_SIZES));
+        with(drawn, "iconDesign", json!({ "color": color }))
+    };
+    let hostile = "#123456\"/><script>";
+    assert_eq!(
+        f.code("make_app", json!({ "draft": drawn(hostile) })),
+        "design_invalid"
+    );
+    assert!(f.apps().is_empty());
+
+    let id = f.ok("make_app", json!({ "draft": drawn("#123456") }))["id"].clone();
+    assert_eq!(
+        f.code("change_app", json!({ "id": id, "draft": drawn("#fff") })),
+        "design_invalid"
+    );
+    let details = f.ok("app_details", json!({ "id": id }));
+    assert_eq!(details["iconDesign"]["color"], "#123456");
+}
+
+#[test]
 fn icons_that_do_not_fit_this_mac_are_refused() {
     let f = fixture();
     let heavy = {

@@ -13,7 +13,8 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(220);
 });
 
-const sheet = () => within(screen.getByRole("dialog"));
+const sheet = () => within(screen.getAllByRole("dialog").at(-1)!);
+const picker = () => screen.findByRole("dialog", { name: "Change icon" });
 const kind = (name: string) => sheet().getByRole("radio", { name });
 const color = (name: string) => sheet().getByRole("radio", { name });
 const from = () => sheet().getByTestId("app-icon").getAttribute("data-from");
@@ -27,26 +28,123 @@ async function start() {
   await user.type(sheet().getByRole("combobox"), "example.com{Enter}");
   passTime(600);
   await user.click(sheet().getByRole("button", { name: "Change icon" }));
-  await sheet().findByRole("button", { name: "Back" });
+  await picker();
   return { user };
 }
 
 async function make(user: Awaited<ReturnType<typeof start>>["user"]) {
-  await user.click(sheet().getByRole("button", { name: "Back" }));
+  await user.click(sheet().getByRole("button", { name: "Save" }));
+  passTime(600);
   await user.click(sheet().getByRole("button", { name: "Make app" }));
   await waitFor(() => expect(backend.makeApp).toHaveBeenCalled());
   return backend.makeApp.mock.calls.at(-1)![0];
 }
 
-test("Back goes to the form, with focus on Change icon, and so does Escape", async () => {
-  const { user } = await start();
-  for (const leave of [() => user.click(sheet().getByRole("button", { name: "Back" })), () => user.keyboard("{Escape}")]) {
-    await leave();
+describe("the sheet on the sheet", () => {
+  const isInert = (element: HTMLElement | null): boolean => element !== null && (Boolean(element.inert) || isInert(element.parentElement));
+  const iconBelow = () => screen.getAllByTestId("app-icon")[0]!.querySelector("img")!.src;
+
+  test("opens on the app's own, which keeps what was typed", async () => {
+    const { user } = await start();
+    await user.click(sheet().getByRole("button", { name: "Cancel" }));
+    const name = sheet().getByRole<HTMLInputElement>("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Pomelo");
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await picker();
+    expect(name.isConnected).toBe(true);
+    expect(name.value).toBe("Pomelo");
+    expect(isInert(name)).toBe(true);
+    await user.keyboard("{Escape}");
+    expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Name" })).toBe(name);
+    expect(isInert(name)).toBe(false);
+  });
+
+  test.each(["Cancel", "Escape"])("%s drops the changes and closes only this one, with focus on Change icon", async (how) => {
+    const { user } = await start();
+    const before = iconBelow();
+    await user.click(kind("Letter"));
+    await user.click(color("Pink"));
+    expect(drawing()).not.toBe(before);
+    expect(iconBelow()).toBe(before);
+    if (how === "Escape") await user.keyboard("{Escape}");
+    else await user.click(sheet().getByRole("button", { name: "Cancel" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(drawing()).toBe(before);
     const change = sheet().getByRole("button", { name: "Change icon" });
     expect(document.activeElement).toBe(change);
     await user.click(change);
-    await sheet().findByRole("button", { name: "Back" });
-  }
+    await picker();
+    expect(drawing()).toBe(before);
+  });
+
+  test("Save gives the icon to the sheet below, which makes the app", async () => {
+    const { user } = await start();
+    await user.click(kind("Letter"));
+    await user.click(color("Pink"));
+    const wanted = drawing();
+    await user.click(sheet().getByRole("button", { name: "Save" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(drawing()).toBe(wanted);
+    expect(document.activeElement).toBe(sheet().getByRole("button", { name: "Change icon" }));
+    expect(backend.makeApp).not.toHaveBeenCalled();
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await picker();
+    expect(color("Pink")).toHaveProperty("checked", true);
+  });
+
+  test("Return in the search doesn't save", async () => {
+    const { user } = await start();
+    await user.click(kind("Symbol"));
+    await user.type(sheet().getByRole("searchbox"), "mail{Enter}");
+    expect(await picker()).toBeTruthy();
+  });
+
+  test("Save waits for a picture that is on its way", async () => {
+    const { user } = await start();
+    await user.click(kind("Picture"));
+    let answer!: (picture: string) => void;
+    backend.choosePicture.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
+    await user.click(sheet().getByRole("button", { name: "Save" }));
+    expect(await picker()).toBeTruthy();
+    await act(async () => answer(aPicture));
+    await user.click(sheet().getByRole("button", { name: "Save" }));
+    expect(from()).toBe("picture");
+  });
+
+  test("Cancel also takes back what the site answered meanwhile", async () => {
+    const { user } = await start();
+    await user.click(kind("Site"));
+    const before = iconBelow();
+    backend.lookUpSite.mockResolvedValueOnce({ url: "", name: "Example", icon: { dataUrl: aPicture, kind: "png" }, answered: true });
+    await user.click(sheet().getByRole("button", { name: "Look again" }));
+    await waitFor(() => expect(from()).toBe("site"));
+    await user.click(sheet().getByRole("button", { name: "Cancel" }));
+    expect(drawing()).toBe(before);
+    expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Name" }).value).toBe("example.com");
+  });
+});
+
+test("Cancel doesn't bring back a question to the site that nobody waits for", async () => {
+  const { user } = renderPage();
+  await user.click(await screen.findByRole("button", { name: "New app" }));
+  backend.lookUpSite.mockReturnValue(new Promise(() => undefined));
+  await user.type(sheet().getByRole("combobox"), "example.com{Enter}");
+  const address = sheet().getByRole<HTMLInputElement>("textbox", { name: "Address" });
+  const goTo = (to: string) => fireEvent.input(address, { target: { value: to } });
+  const lookAgain = () => sheet().getByRole("button", { name: "Look again" });
+  goTo("mail.google.com");
+  await user.click(sheet().getByRole("button", { name: "Change icon" }));
+  await picker();
+  await user.click(kind("Site"));
+  await user.click(lookAgain());
+  await user.click(sheet().getByRole("button", { name: "Cancel" }));
+  goTo("example.com");
+  await user.click(sheet().getByRole("button", { name: "Change icon" }));
+  await picker();
+  expect(lookAgain().getAttribute("aria-disabled")).toBe("false");
+  expect(sheet().queryByText(/^Asking/)).toBeNull();
 });
 
 describe("a symbol", () => {
@@ -137,12 +235,12 @@ describe("a letter", () => {
   });
 });
 
-test("ten colors have names, and the last symbol, letter and color are remembered", async () => {
+test("the colors have names, and the last symbol, letter and color are remembered", async () => {
   const { user } = await start();
   await user.click(kind("Letter"));
   const names = within(sheet().getByRole("radiogroup", { name: /^Color/ })).getAllByRole("radio");
   expect(names.map((one) => one.getAttribute("aria-label"))).toEqual([
-    "Red", "Orange", "Gold", "Green", "Teal", "Blue", "Purple", "Pink", "Graphite", "White",
+    "Red", "Orange", "Gold", "Green", "Teal", "Blue", "Purple", "Pink", "Graphite", "White", "Custom",
   ]);
   await user.type(sheet().getByRole("textbox", { name: "Letter" }), "z");
   await user.click(color("Pink"));
@@ -153,6 +251,235 @@ test("ten colors have names, and the last symbol, letter and color are remembere
   expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Letter" }).value).toBe("Z");
   await user.click(kind("Symbol"));
   expect(chosen()).toBe("Bell");
+});
+
+describe("a custom color", () => {
+  const hex = () => sheet().getByRole<HTMLInputElement>("textbox", { name: "Hex color" });
+  const slider = (name: string) => sheet().getByRole<HTMLInputElement>("slider", { name });
+  const custom = () => sheet().queryByRole("group", { name: "Custom color" });
+
+  async function open(user: Awaited<ReturnType<typeof start>>["user"], from = "Blue") {
+    await user.click(kind("Letter"));
+    await user.click(color(from));
+    expect(custom()).toBeNull();
+    await user.click(color("Custom"));
+  }
+
+  test("starts from the color chosen before", async () => {
+    const { user } = await start();
+    await open(user);
+    expect(hex().value).toBe("#2f6fde");
+    expect(color("Custom")).toHaveProperty("checked", true);
+    expect(slider("Hue").value).toBe("218");
+    expect(slider("Saturation").value).toBe("79");
+    expect(slider("Brightness").value).toBe("87");
+  });
+
+  test("is typed in, drawn at once and stored", async () => {
+    const { user } = await start();
+    await open(user);
+    const before = drawing();
+    await user.clear(hex());
+    await user.type(hex(), "FFEE00");
+    expect(drawing()).not.toBe(before);
+    expect(hex().getAttribute("aria-invalid")).toBeNull();
+    expect((await make(user)).iconDesign).toMatchObject({ kind: "letter", color: "#ffee00" });
+  });
+
+  test("keeps the last good color while the field holds none", async () => {
+    const { user } = await start();
+    await open(user);
+    const before = drawing();
+    await user.clear(hex());
+    await user.type(hex(), "#12");
+    expect(hex().getAttribute("aria-invalid")).toBeNull();
+    await user.tab();
+    expect(hex().getAttribute("aria-invalid")).toBe("true");
+    expect(hex().value).toBe("#12");
+    expect(document.getElementById(hex().getAttribute("aria-describedby")!)!.textContent).toContain("hex color");
+    expect(drawing()).toBe(before);
+    await user.clear(hex());
+    await user.type(hex(), "zz");
+    expect(hex().getAttribute("aria-invalid")).toBe("true");
+    expect(drawing()).toBe(before);
+  });
+
+  test("takes three digits when the field is left", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#f00");
+    await user.tab();
+    expect(hex().value).toBe("#ff0000");
+  });
+
+  const save = (user: Awaited<ReturnType<typeof start>>["user"]) => user.click(sheet().getByRole("button", { name: "Save" }));
+  const reopen = async (user: Awaited<ReturnType<typeof start>>["user"]) => {
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await picker();
+  };
+
+  test("is dropped with Cancel, and not remembered as the app's own", async () => {
+    const { user } = await start();
+    await user.click(kind("Letter"));
+    await user.click(color("Blue"));
+    await save(user);
+    const before = drawing();
+    await reopen(user);
+    await user.click(color("Custom"));
+    await user.clear(hex());
+    await user.type(hex(), "#1a2b3c");
+    await user.click(sheet().getByRole("button", { name: "Cancel" }));
+    expect(drawing()).toBe(before);
+    await reopen(user);
+    expect(color("Blue")).toHaveProperty("checked", true);
+    await user.click(color("Custom"));
+    expect(hex().value).toBe("#2f6fde");
+  });
+
+  test("is kept with Save, and shown as chosen when the picker is opened again", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#1a2b3c");
+    await save(user);
+    await reopen(user);
+    expect(color("Custom")).toHaveProperty("checked", true);
+    expect(hex().value).toBe("#1a2b3c");
+    await user.click(color("Pink"));
+    await save(user);
+    await reopen(user);
+    await user.click(color("Custom"));
+    expect(hex().value).toBe("#1a2b3c");
+  });
+
+  test.each(["#f00{Enter}", "#ff0000{Enter}"])("%s applies the value and saves", async (typed) => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), typed);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await reopen(user);
+    expect(hex().value).toBe("#ff0000");
+  });
+
+  test("Return on a value that is no color says so and saves nothing", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#12{Enter}");
+    expect(await picker()).toBeTruthy();
+    expect(hex().getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test("Save with no color in the field says so and saves nothing", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#12");
+    await save(user);
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(2);
+    expect(hex().getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(hex());
+    await user.clear(hex());
+    await user.type(hex(), "#123456");
+    await save(user);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await reopen(user);
+    expect(hex().value).toBe("#123456");
+  });
+
+  test("moves with the arrow keys, in the area and along the hue", async () => {
+    const { user } = await start();
+    await open(user);
+    slider("Saturation").focus();
+    await user.keyboard("{ArrowRight}");
+    expect(slider("Saturation").value).toBe("80");
+    await user.keyboard("{ArrowDown}");
+    expect(slider("Brightness").value).toBe("86");
+    expect(document.activeElement).toBe(slider("Brightness"));
+    expect(slider("Brightness").getAttribute("aria-valuetext")).toBe("86%");
+    await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+    expect(slider("Saturation").value).toBe("70");
+    fireEvent.change(slider("Hue"), { target: { value: "0" } });
+    expect(hex().value).toBe("#db4242");
+    expect(slider("Hue").getAttribute("aria-valuetext")).toBe("0°");
+  });
+
+  test("keeps its hue through black", async () => {
+    const { user } = await start();
+    await open(user);
+    fireEvent.change(slider("Brightness"), { target: { value: "0" } });
+    expect(hex().value).toBe("#000000");
+    expect(slider("Hue").value).toBe("218");
+    fireEvent.change(slider("Brightness"), { target: { value: "100" } });
+    expect(slider("Saturation").value).toBe("79");
+  });
+
+  test("is kept while other swatches and kinds are tried", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#1a2b3c");
+    for (const other of ["White", "Blue"]) {
+      await user.click(color(other));
+      await user.click(color("Custom"));
+      expect(hex().value).toBe("#1a2b3c");
+    }
+    await user.click(color("Pink"));
+    for (const other of ["Symbol", "Picture", "Letter"]) await user.click(kind(other));
+    await user.click(color("Custom"));
+    expect(hex().value).toBe("#1a2b3c");
+  });
+
+  test("typed with three digits gives its hue to a press in the area", async () => {
+    const { user } = await start();
+    await open(user, "Red");
+    await user.clear(hex());
+    await user.type(hex(), "#0f0");
+    const area = sheet().getByRole("group", { name: "Custom color" }).querySelector<HTMLElement>(".color-area")!;
+    area.setPointerCapture = () => undefined;
+    vi.spyOn(area, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    fireEvent(area, new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 50, clientY: 0 }));
+    expect(hex().value).toBe("#80ff80");
+  });
+
+  test("that the app has is found again after another swatch, and is no change", async () => {
+    backend.appDetails.mockImplementation(async () => ({
+      app: library.apps[0]!,
+      dataSize: 0,
+      preset: null,
+      iconDesign: { kind: "letter", letter: "G", color: "#7a1fa2", picked: false, set: "default" },
+    }));
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Options for Gmail" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Settings…" }));
+    await waitFor(() => expect(backend.appDetails).toHaveBeenCalled());
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await picker();
+    await user.click(color("White"));
+    expect(from()).toBe("letter");
+    await user.click(color("Custom"));
+    expect(hex().value).toBe("#7a1fa2");
+    expect(from()).toBe("kept");
+  });
+
+  test("is shown as chosen when the settings are opened again", async () => {
+    backend.appDetails.mockImplementation(async () => ({
+      app: library.apps[0]!,
+      dataSize: 0,
+      preset: null,
+      iconDesign: { kind: "letter", letter: "G", color: "#7a1fa2", picked: false, set: "default" },
+    }));
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Options for Gmail" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Settings…" }));
+    await waitFor(() => expect(backend.appDetails).toHaveBeenCalled());
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await picker();
+    expect(color("Custom")).toHaveProperty("checked", true);
+    expect(hex().value).toBe("#7a1fa2");
+  });
 });
 
 describe("a picture", () => {
@@ -332,7 +659,7 @@ test("an app keeps its icon until another one is chosen", async () => {
   await user.click(await screen.findByRole("button", { name: "Options for Mail" }));
   await user.click(screen.getByRole("menuitem", { name: "Settings…" }));
   await user.click(await sheet().findByRole("button", { name: "Change icon" }));
-  await sheet().findByRole("button", { name: "Back" });
+  await picker();
   expect(isOn(kind("Letter"))).toBe(true);
   expect(color("Teal")).toHaveProperty("checked", true);
   await user.click(color("Red"));
@@ -340,7 +667,8 @@ test("an app keeps its icon until another one is chosen", async () => {
   await user.click(color("Teal"));
   expect(from()).toBe("kept");
   await user.click(color("Red"));
-  await user.click(sheet().getByRole("button", { name: "Back" }));
+  await user.click(sheet().getByRole("button", { name: "Save" }));
+  passTime(600);
   await user.click(sheet().getByRole("button", { name: "Save" }));
   await waitFor(() => expect(backend.changeApp).toHaveBeenCalledOnce());
   expect(backend.changeApp.mock.calls[0]![1].iconDesign).toMatchObject({ kind: "letter", color: "red" });
@@ -350,13 +678,13 @@ describe("the Letter choice", () => {
   const letterOf = () => decodeURIComponent(sheet().getByTestId("kind-letter").querySelector("img")!.src);
   const drawn = (letter: string, picked: string) =>
     decodeURIComponent(svgDataUrl(tileSvg({ kind: "letter", letter, color: picked as "red" }, "default", 512)));
-  const back = (user: Awaited<ReturnType<typeof start>>["user"]) => user.click(sheet().getByRole("button", { name: "Back" }));
+  const save = (user: Awaited<ReturnType<typeof start>>["user"]) => user.click(sheet().getByRole("button", { name: "Save" }));
 
   async function rename(user: Awaited<ReturnType<typeof start>>["user"], name: string) {
-    await back(user);
+    await save(user);
     fireEvent.input(sheet().getByRole("textbox", { name: "Name" }), { target: { value: name } });
     await user.click(sheet().getByRole("button", { name: "Change icon" }));
-    await sheet().findByRole("button", { name: "Back" });
+    await picker();
   }
 
   test.each([
@@ -393,7 +721,7 @@ describe("the Letter choice", () => {
 
   test("the large icon follows the name while it is typed", async () => {
     const { user } = await start();
-    await back(user);
+    await save(user);
     const name = sheet().getByRole("textbox", { name: "Name" });
     await user.clear(name);
     await user.type(name, "P");
