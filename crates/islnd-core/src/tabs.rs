@@ -1,5 +1,7 @@
 use url::Url;
 
+use crate::SavedTab;
+
 const TITLE_LIMIT: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +48,17 @@ impl TabList {
         }
         list.active = active.min(list.tabs.len() - 1);
         Some(list)
+    }
+
+    /// Puts saved tabs on both sides of those there are. The same one stays in front.
+    pub fn surround(&mut self, before: Vec<SavedTab>, after: Vec<SavedTab>) {
+        self.active += before.len();
+        let before: Vec<_> = before.into_iter().map(|saved| self.saved(saved)).collect();
+        self.tabs.splice(0..0, before);
+        for saved in after {
+            let tab = self.saved(saved);
+            self.tabs.push(tab);
+        }
     }
 
     pub fn open(&mut self, url: Url, activate: bool) -> u32 {
@@ -147,6 +160,14 @@ impl TabList {
             title: clean(url.host_str().unwrap_or_default()),
             url,
         }
+    }
+
+    fn saved(&mut self, saved: SavedTab) -> Tab {
+        let mut tab = self.tab(saved.url);
+        if !saved.title.is_empty() {
+            tab.title = clean(&saved.title);
+        }
+        tab
     }
 
     fn position(&self, id: u32) -> Option<usize> {

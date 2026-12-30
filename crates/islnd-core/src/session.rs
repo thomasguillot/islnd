@@ -12,7 +12,7 @@ use url::Url;
 use crate::{AppId, Error, Paths, store::write_atomically};
 
 const SCHEMA: u32 = 1;
-const TAB_LIMIT: usize = 20;
+const TAB_LIMIT: usize = 200;
 const ZOOM_LIMITS: RangeInclusive<f64> = 0.5..=3.0;
 const SIZE_LIMITS: RangeInclusive<f64> = 200.0..=20000.0;
 

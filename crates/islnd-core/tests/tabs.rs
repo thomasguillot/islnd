@@ -1,4 +1,4 @@
-use islnd_core::{Closed, TabList};
+use islnd_core::{Closed, SavedTab, TabList};
 use url::Url;
 
 fn url(name: &str) -> Url {
@@ -219,4 +219,23 @@ fn a_move_that_moves_nothing_keeps_the_run() {
     assert!(tabs.move_to(b, 99));
     tabs.open(url("c"), false);
     assert_eq!(names(&tabs), ["a", "b", "c"]);
+}
+
+#[test]
+fn saved_tabs_come_back_around_those_that_are_open() {
+    let saved = |name: &str, title: &str| SavedTab {
+        url: url(name),
+        title: title.into(),
+    };
+    let (mut tabs, a, ..) = three();
+    tabs.select(a);
+    tabs.open(url("d"), false);
+    let before = vec![saved("x", "Inbox"), saved("y", "")];
+    tabs.surround(before, vec![saved("z", "")]);
+    assert_eq!(names(&tabs), ["x", "y", "a", "d", "b", "c", "z"]);
+    assert_eq!(tabs.active().id, a);
+    let titles: Vec<_> = tabs.all().iter().map(|tab| tab.title.as_str()).collect();
+    assert_eq!(titles[..2], ["Inbox", "y.test"]);
+    tabs.open(url("e"), false);
+    assert_eq!(names(&tabs), ["x", "y", "a", "d", "e", "b", "c", "z"]);
 }

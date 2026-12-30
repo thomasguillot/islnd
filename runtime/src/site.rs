@@ -29,6 +29,13 @@ pub struct Site {
     pub webview: Webview,
 }
 
+/// The tabs on both sides of the one in front, which stay saved while Tabs is off.
+#[derive(Default)]
+pub struct Aside {
+    before: Vec<SavedTab>,
+    after: Vec<SavedTab>,
+}
+
 pub struct Sites {
     pub app: AppHandle,
     pub top_row: Option<Retained<WKWebView>>,
@@ -41,6 +48,7 @@ pub struct Sites {
     pub unread_on: bool,
     pub zoom: f64,
     pub tabs: TabList,
+    pub aside: Aside,
     pub open: Vec<Site>,
     pub next_popup: u32,
 }
@@ -66,9 +74,29 @@ pub fn change_site<T>(id: u32, act: impl FnOnce(&mut Site) -> T) -> Option<T> {
 }
 
 pub fn start(app: &AppHandle, record: &AppRecord, saved: &SessionState) {
+    let (tabs, aside) = restore(record, saved);
+    SITES.set(Some(Sites {
+        app: app.clone(),
+        top_row: None,
+        name: record.name.clone(),
+        home: record.url.clone(),
+        toolbar: record.toolbar,
+        tabs_on: record.tabs,
+        unread_on: record.unread_count,
+        zoom: saved.zoom,
+        tabs,
+        aside,
+        open: Vec::new(),
+        next_popup: FIRST_POPUP,
+    }));
+}
+
+fn restore(record: &AppRecord, saved: &SessionState) -> (TabList, Aside) {
     let (mut pages, mut active) = saved.restorable(&record.url);
+    let mut aside = Aside::default();
     if !record.tabs {
-        pages = vec![pages.swap_remove(active)];
+        aside.after = pages.split_off(active + 1);
+        aside.before = pages.drain(..active).collect();
         active = 0;
     }
     let urls = pages.iter().map(|page| page.url.clone()).collect();
@@ -80,19 +108,15 @@ pub fn start(app: &AppHandle, record: &AppRecord, saved: &SessionState) {
             tabs.set_title(id, page.title);
         }
     }
-    SITES.set(Some(Sites {
-        app: app.clone(),
-        top_row: None,
-        name: record.name.clone(),
-        home: record.url.clone(),
-        toolbar: record.toolbar,
-        tabs_on: record.tabs,
-        unread_on: record.unread_count,
-        zoom: saved.zoom,
-        tabs,
-        open: Vec::new(),
-        next_popup: FIRST_POPUP,
-    }));
+    (tabs, aside)
+}
+
+impl Aside {
+    /// Once Tabs is on again.
+    pub fn bring_back(&mut self, tabs: &mut TabList) {
+        let Self { before, after } = std::mem::take(self);
+        tabs.surround(before, after);
+    }
 }
 
 pub fn show_first() {
@@ -101,23 +125,26 @@ pub fn show_first() {
 
 /// The pages worth coming back to, and which of them is in front.
 pub fn saved_tabs() -> Option<(Vec<SavedTab>, usize)> {
-    read(|sites| {
-        let front = sites.tabs.active().id;
-        let mut active = 0;
-        let mut saved = Vec::new();
-        for tab in sites.tabs.all() {
-            if matches!(tab.url.scheme(), "http" | "https") {
-                if tab.id == front {
-                    active = saved.len();
-                }
-                saved.push(SavedTab {
-                    url: tab.url.clone(),
-                    title: tab.title.clone(),
-                });
+    read(|sites| Some(to_save(&sites.tabs, &sites.aside)))
+}
+
+fn to_save(tabs: &TabList, aside: &Aside) -> (Vec<SavedTab>, usize) {
+    let front = tabs.active().id;
+    let mut saved = aside.before.clone();
+    let mut active = saved.len();
+    for tab in tabs.all() {
+        if matches!(tab.url.scheme(), "http" | "https") {
+            if tab.id == front {
+                active = saved.len();
             }
+            saved.push(SavedTab {
+                url: tab.url.clone(),
+                title: tab.title.clone(),
+            });
         }
-        Some((saved, active))
-    })
+    }
+    saved.extend_from_slice(&aside.after);
+    (saved, active)
 }
 
 /// Brings a tab to the front and gives it the keyboard.
@@ -351,5 +378,64 @@ pub fn on_active(app: &AppHandle, act: impl FnOnce(&WKWebView) + Send + 'static)
 pub fn go_home(webview: &WKWebView) {
     if let Some(home) = read(|sites| Some(sites.home.clone())) {
         links::load(webview, &home);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use islnd_core::IconSource;
+
+    use super::*;
+
+    fn url(path: &str) -> Url {
+        Url::parse(&format!("https://example.com/{path}")).unwrap()
+    }
+
+    fn record(tabs: bool) -> AppRecord {
+        let icon = IconSource::Preset("gmail".into());
+        let record = AppRecord::new("Mail", url(""), icon).unwrap();
+        AppRecord { tabs, ..record }
+    }
+
+    fn saved(paths: &[&str], active: usize) -> SessionState {
+        let tab = |path: &&str| SavedTab {
+            url: url(path),
+            title: format!("Page {path}"),
+        };
+        SessionState {
+            tabs: paths.iter().map(tab).collect(),
+            active,
+            ..SessionState::default()
+        }
+    }
+
+    #[test]
+    fn with_tabs_off_the_others_stay_saved_and_come_back_with_tabs() {
+        for active in 0..3 {
+            let state = saved(&["1", "2", "3"], active);
+            let (mut tabs, mut aside) = restore(&record(false), &state);
+            assert_eq!(tabs.all().len(), 1);
+            let front = tabs.active().clone();
+            assert_eq!(front.url, state.tabs[active].url);
+            assert_eq!(to_save(&tabs, &aside), (state.tabs.clone(), active));
+
+            tabs.set_url(front.id, url("later"));
+            let mut later = state.tabs.clone();
+            later[active].url = url("later");
+            assert_eq!(to_save(&tabs, &aside), (later.clone(), active));
+
+            aside.bring_back(&mut tabs);
+            assert_eq!(tabs.active().id, front.id);
+            assert_eq!(tabs.all().len(), 3);
+            assert_eq!(to_save(&tabs, &aside), (later, active));
+        }
+    }
+
+    #[test]
+    fn with_tabs_on_all_are_open() {
+        let state = saved(&["1", "2", "3"], 1);
+        let (tabs, aside) = restore(&record(true), &state);
+        assert_eq!(tabs.all().len(), 3);
+        assert_eq!(to_save(&tabs, &aside), (state.tabs, 1));
     }
 }

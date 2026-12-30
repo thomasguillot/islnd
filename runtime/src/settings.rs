@@ -42,6 +42,9 @@ fn apply(record: &AppRecord) {
         sites.tabs_on = record.tabs;
         sites.unread_on = record.unread_count;
         sites.home = record.url.clone();
+        if record.tabs {
+            sites.aside.bring_back(&mut sites.tabs);
+        }
         Some(())
     });
     session::keep(|state| state.move_to(&record.url));

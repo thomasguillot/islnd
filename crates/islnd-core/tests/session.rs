@@ -295,12 +295,12 @@ fn the_home_address_is_used_when_nothing_is_left() {
 }
 
 #[test]
-fn twenty_tabs_are_kept_and_the_active_one_is_among_them() {
+fn two_hundred_tabs_are_kept_and_the_active_one_is_among_them() {
     let home = url("https://home.test/");
-    let all: Vec<Url> = (0..50).map(page).collect();
-    for (active, first) in [(0, 0), (19, 0), (20, 1), (35, 16), (49, 30)] {
+    let all: Vec<Url> = (0..500).map(page).collect();
+    for (active, first) in [(0, 0), (199, 0), (200, 1), (350, 151), (499, 300)] {
         let (tabs, kept) = state(all.clone(), active).restorable(&home);
-        assert_eq!(addresses(&tabs), all[first..first + 20], "{active}");
+        assert_eq!(addresses(&tabs), all[first..first + 200], "{active}");
         assert_eq!(tabs[kept], saved(page(active)));
     }
 }
