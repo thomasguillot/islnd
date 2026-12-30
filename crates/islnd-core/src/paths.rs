@@ -1,7 +1,7 @@
 use std::{
     env,
-    ffi::CString,
-    os::unix::ffi::OsStrExt,
+    ffi::{CString, OsString},
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
 
@@ -37,6 +37,22 @@ impl Paths {
 
 pub(crate) fn home() -> PathBuf {
     env::home_dir().expect("no home folder")
+}
+
+/// This user's folder for the temporary files of programs, which has no fixed place.
+pub(crate) fn temporary() -> PathBuf {
+    let mut path = vec![0; libc::PATH_MAX as usize];
+    // SAFETY: it writes no more than the length it is given.
+    let length = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_CACHE_DIR,
+            path.as_mut_ptr().cast(),
+            path.len(),
+        )
+    };
+    // The length counts the closing 0, and is 0 when there is no answer.
+    path.truncate(length.min(path.len()).saturating_sub(1));
+    OsString::from_vec(path).into()
 }
 
 fn apps_folder(shared: &Path, home: &Path) -> PathBuf {

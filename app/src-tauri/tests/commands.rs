@@ -195,6 +195,7 @@ fn fixture() -> Fixture {
         },
         data: SiteData {
             library: dir.path().join("Library"),
+            temporary: dir.path().join("C"),
         },
         template,
         macos: 26,

@@ -16,7 +16,7 @@ use crate::{
         original, remove_leftovers, scan, still_ours,
     },
     lifecycle::{lock, previous_prefix},
-    paths::home,
+    paths::{home, temporary},
 };
 
 const ATTEMPTS: usize = 3;
@@ -25,12 +25,15 @@ const LETTING_GO: Duration = Duration::from_millis(300);
 
 pub struct SiteData {
     pub library: PathBuf,
+    /// Where macOS keeps the temporary files of programs, WebKit's among them.
+    pub temporary: PathBuf,
 }
 
 impl SiteData {
     pub fn system() -> Self {
         Self {
             library: home().join("Library"),
+            temporary: temporary(),
         }
     }
 
@@ -47,6 +50,30 @@ impl SiteData {
         ]
         .map(|(parent, suffix)| self.library.join(parent).join(format!("{bundle}{suffix}")))
         .into()
+    }
+
+    /// WebKit names them after its own program and the app, such as
+    /// `com.apple.WebKit.GPU+com.example.app`.
+    fn temporary_folders(&self, id: &AppId) -> Vec<PathBuf> {
+        let bundle = id.bundle_id();
+        let is_ours = |name: &str| match name.split_once('+') {
+            Some((program, app)) => program.starts_with("com.apple.WebKit.") && app == bundle,
+            None => name == bundle,
+        };
+        let entries = fs::read_dir(&self.temporary)
+            .into_iter()
+            .flatten()
+            .flatten();
+        entries
+            .filter(|entry| entry.file_name().to_str().is_some_and(is_ours))
+            .map(|entry| entry.path())
+            .collect()
+    }
+
+    fn remove(&self, id: &AppId, left: &mut Vec<(PathBuf, io::Error)>) {
+        remove_all(self.folders(id), left);
+        // macOS clears these by itself in time, so one that it protects isn't worth an error.
+        remove_all(self.temporary_folders(id), &mut Vec::new());
     }
 
     pub fn size(&self, id: &AppId) -> u64 {
@@ -83,7 +110,7 @@ pub fn clear_data(
     let _closed = open_lock(id, paths)?;
     closed_app(id, paths, running)?;
     let mut left = Vec::new();
-    remove_all(data.folders(id), &mut left);
+    data.remove(id, &mut left);
     forget_tabs(id, paths, &mut left);
     report(left)
 }
@@ -124,7 +151,7 @@ pub fn delete(
     }
     let mut left = Vec::new();
     let mut unreadable = Vec::new();
-    remove_all(data.folders(id), &mut left);
+    data.remove(id, &mut left);
     let icons = icons(id, paths, &mut left);
     remove_all(icons, &mut left);
     remove_all([state_file(id, paths)], &mut left);
