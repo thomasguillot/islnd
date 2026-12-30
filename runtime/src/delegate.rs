@@ -55,6 +55,7 @@ const OBSERVED: [&str; 7] = [
     "fullscreenState",
 ];
 const PUSH_DELAY: f64 = 0.05;
+const ASKED_LIMIT: usize = 50;
 const CRASHED_AGAIN: Duration = Duration::from_secs(60);
 
 pub struct Ivars {
@@ -77,6 +78,8 @@ pub struct Ivars {
     skipped: RefCell<Vec<Place>>,
     /// Where Back or Forward is about to go.
     stepping: RefCell<Option<Place>>,
+    /// Addresses on their way, each with the frame that asked for it.
+    asked: RefCell<Vec<(Retained<NSURL>, Retained<WKFrameInfo>)>>,
 }
 
 type Place = Retained<WKBackForwardListItem>;
@@ -339,7 +342,7 @@ impl SiteDelegate {
         };
         if unsafe { action.shouldPerformDownload() } {
             let frame = unsafe { action.sourceFrame() };
-            return self.allow_download(webview, frame.as_deref(), false, &url, move |yes| {
+            return self.allow_download(webview, frame.as_deref(), &url, move |yes| {
                 answer.give(if yes {
                     WKNavigationActionPolicy::Download
                 } else {
@@ -353,6 +356,7 @@ impl SiteDelegate {
         let allowed = self.allows(webview, action, &url)
             && !new_window::open_as_tab(self.ivars().id, webview, action, &url);
         if allowed {
+            self.note_asked(action, &request);
             self.expect(webview, action, &request);
         }
         answer.give(if allowed {
@@ -369,6 +373,7 @@ impl SiteDelegate {
         answer: Once<WKNavigationResponsePolicy>,
     ) {
         let reply = unsafe { response.response() };
+        let noted = self.take_asked(webview, reply.URL().as_deref());
         let attached = reply
             .downcast_ref::<NSHTTPURLResponse>()
             .is_some_and(is_attachment);
@@ -378,9 +383,8 @@ impl SiteDelegate {
         let Some(url) = reply.URL().and_then(|url| links::parse(&url)) else {
             return answer.give(WKNavigationResponsePolicy::Cancel);
         };
-        let frame = private::asked_by(response);
-        let is_main = unsafe { response.isForMainFrame() };
-        self.allow_download(webview, frame.as_deref(), is_main, &url, move |yes| {
+        let frame = private::asked_by(response).or(noted);
+        self.allow_download(webview, frame.as_deref(), &url, move |yes| {
             answer.give(if yes {
                 WKNavigationResponsePolicy::Download
             } else {
@@ -415,6 +419,45 @@ impl SiteDelegate {
             .borrow_mut()
             .take_if(|arriving| arriving.navigation.as_deref() == navigation);
         failure::report(webview, error);
+    }
+
+    /// Every step of a redirect passes here, so an answer always comes from an address noted last.
+    fn note_asked(&self, action: &WKNavigationAction, request: &NSURLRequest) {
+        let frame = unsafe { action.sourceFrame() };
+        if let Some((url, frame)) = request.URL().zip(frame) {
+            let mut asked = self.ivars().asked.borrow_mut();
+            asked.push((url, frame));
+            if asked.len() > ASKED_LIMIT {
+                asked.remove(0);
+            }
+        }
+    }
+
+    /// The frame that asked for this address. If several did, one of another site comes first.
+    fn take_asked(
+        &self,
+        webview: &WKWebView,
+        url: Option<&NSURL>,
+    ) -> Option<Retained<WKFrameInfo>> {
+        let plain = |url: &NSURL| {
+            let mut url = links::parse(url)?;
+            url.set_fragment(None);
+            Some(url)
+        };
+        let wanted = plain(url?)?;
+        let mut asked = self.ivars().asked.borrow_mut();
+        let found = asked.extract_if(.., |(url, _)| plain(url).as_ref() == Some(&wanted));
+        let found: Vec<_> = found.map(|(_, frame)| frame).collect();
+        let other = found.iter().find(|frame| !self.is_own(webview, frame));
+        other.or(found.first()).cloned()
+    }
+
+    /// Until a window has a site of its own, it belongs to the page that opened it.
+    fn is_own(&self, webview: &WKWebView, frame: &WKFrameInfo) -> bool {
+        let is_new = || !links::page(webview).is_some_and(|page| page.has_host());
+        let opener = unsafe { frame.webView() };
+        let opener = opener.filter(|_| self.ivars().empty.get() || is_new());
+        links::is_own(opener.as_deref().unwrap_or(webview), frame)
     }
 
     /// Notes the page that comes next. A jump within the one on screen brings none.
@@ -575,30 +618,22 @@ impl SiteDelegate {
         }
     }
 
-    /// The frame is the one that asked for the file, wherever the file comes from. When that isn't
-    /// known, it matters whether the file came in place of the page.
+    /// The frame is the one that asked for the file, wherever the file comes from. One that isn't
+    /// known counts as another site's.
     fn allow_download(
         &self,
         webview: &WKWebView,
         frame: Option<&WKFrameInfo>,
-        is_main: bool,
         url: &Url,
         decide: impl FnOnce(bool) + 'static,
     ) {
         if !can_download(url) {
             return decide(false);
         }
-        // What a new window shows first, the page that opened it asked for.
-        let opener = frame.and_then(|frame| unsafe { frame.webView() });
-        let opener = opener.filter(|_| self.ivars().empty.get());
-        let page = opener.as_deref().unwrap_or(webview);
-        let (is_own, host) = match frame {
-            Some(by) => (links::is_own(page, by), links::frame_host(frame)),
-            None => {
-                let is_same =
-                    links::page(webview).is_some_and(|page| page.origin() == url.origin());
-                (is_main || is_same, url.host_str().map(readable_host))
-            }
+        let is_own = frame.is_some_and(|frame| self.is_own(webview, frame));
+        let host = match frame {
+            Some(_) => links::frame_host(frame),
+            None => url.host_str().map(readable_host),
         };
         let id = self.ivars().id;
         permission::ask(id, is_own, host, move |yes| {
@@ -684,6 +719,7 @@ impl Attached {
             is_gone: Cell::new(false),
             skipped: RefCell::default(),
             stepping: RefCell::default(),
+            asked: RefCell::default(),
         });
         // SAFETY: the plain init of NSObject.
         let delegate: Retained<SiteDelegate> = unsafe { msg_send![super(delegate), init] };

@@ -12,6 +12,8 @@ use objc2_web_kit::{WKFrameInfo, WKNavigationResponse, WKWebView};
 
 thread_local! {
     static ASKS_BEFORE_LEAVING: Cell<bool> = const { Cell::new(false) };
+    #[cfg(debug_assertions)]
+    static NAMES_FRAMES: Cell<bool> = const { Cell::new(true) };
 }
 
 /// The delegate method that puts up "Leave this page?".
@@ -51,9 +53,19 @@ pub fn is_same_frame(one: &WKFrameInfo, other: &WKFrameInfo) -> Option<bool> {
     can.then(|| unsafe { msg_send![one, _isSameFrame: other] })
 }
 
+/// As if this version of macOS didn't say which frame asked for an answer.
+#[cfg(debug_assertions)]
+pub fn name_frames(on: bool) {
+    NAMES_FRAMES.set(on);
+}
+
 /// The frame that asked for this answer, which may be to show in another one or in a new window.
 /// Nothing if the app asked for it, or if this version of macOS doesn't say.
 pub fn asked_by(response: &WKNavigationResponse) -> Option<Retained<WKFrameInfo>> {
+    #[cfg(debug_assertions)]
+    if !NAMES_FRAMES.get() {
+        return None;
+    }
     let selector = sel!(_navigationInitiatingFrame);
     let can = WKNavigationResponse::class().instance_method(selector);
     can.and_then(|_| unsafe { msg_send![response, _navigationInitiatingFrame] })

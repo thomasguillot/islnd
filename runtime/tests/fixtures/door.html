@@ -9,12 +9,24 @@ const make = (tag, properties) => {
   return made;
 };
 const around = `http://127.0.0.1:${location.port}`;
+const send = (file, target) => {
+  const form = make("form", { action: `${around}/file`, target });
+  form.append(Object.assign(document.createElement("input"), { name: "name", value: file.split("=")[1] }));
+  form.submit();
+};
 const acts = {
   link: (file) => make("a", { href: file, download: "" }).click(),
   self: (file) => { location = file; },
   nested: (file) => make("iframe", { src: around + file }),
   top: (file) => { top.location = around + file; },
   tab: (file) => window.open(file),
+  noopener: (file) => window.open(file, "", "noopener"),
+  window: (file) => { window.open("").location = location.origin + file; },
+  inside: (file) => { make("iframe", {}).contentWindow.location = location.origin + file; },
+  form: (file) => send(file, "_top"),
+  formtab: (file) => send(file, "_blank"),
+  toplink: (file) => make("a", { href: around + file, target: "_top" }).click(),
+  replace: (file) => location.replace(file),
   mail: () => { location = "mailto:frame@example.com"; },
 };
 addEventListener("message", ({ data: [what, name] }) => acts[what](`/file?name=${name}`));
