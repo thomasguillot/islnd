@@ -14,7 +14,7 @@ const ID_LENGTH: usize = 8;
 pub const NAME_LIMIT: usize = 64;
 // A file name holds 255 bytes, and the app's also needs ".app".
 pub const NAME_BYTE_LIMIT: usize = 240;
-const SCHEMA: u32 = 1;
+pub(crate) const SCHEMA: u32 = 1;
 const DESIGN_LIMIT: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -154,7 +154,7 @@ impl AppRecord {
 
     pub(crate) fn validate(&self) -> Result<(), Error> {
         if self.schema > SCHEMA {
-            return Err(Error::Format(format!("unknown schema {}", self.schema)));
+            return Err(Error::NewerVersion);
         }
         if parse_name(&self.name)? != self.name {
             return Err(Error::InvalidName(self.name.clone()));

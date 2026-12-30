@@ -108,6 +108,8 @@ pub enum Error {
     },
     #[error(transparent)]
     Io(#[from] io::Error),
+    #[error("This app was made with a newer islnd. Update islnd.")]
+    NewerVersion,
     #[error("The app's data couldn't be read: {0}")]
     Format(String),
     #[error("{name} failed: {output}")]

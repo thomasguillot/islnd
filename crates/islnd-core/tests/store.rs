@@ -175,11 +175,36 @@ fn invalid_records_are_not_loaded() {
     }
     let preset = load_with("icon", serde_json::json!({"preset": "../x"}));
     assert!(matches!(preset, Err(Error::Format(_))));
-    assert!(matches!(
-        load_with("schema", 2.into()),
-        Err(Error::Format(_))
-    ));
     assert_eq!(store.list(), [good]);
+}
+
+#[test]
+fn a_record_from_a_newer_islnd_says_so_whatever_else_it_holds() {
+    let (_dir, store) = setup();
+    let good = record("Mail");
+    store.save(&good).unwrap();
+    let file = store.file(&good.id);
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for (key, value) in [
+        ("name", "Mail".into()),
+        ("name", serde_json::json!({ "en": "Mail" })),
+        ("url", "gemini://mail.test/".into()),
+        ("icon", 7.into()),
+    ] {
+        let mut newer = saved.clone();
+        newer["schema"] = 2.into();
+        newer[key] = value;
+        fs::write(&file, newer.to_string()).unwrap();
+        let error = store.load(&good.id).unwrap_err();
+        assert!(matches!(error, Error::NewerVersion), "{key}: {error}");
+        assert_eq!(
+            error.to_string(),
+            "This app was made with a newer islnd. Update islnd."
+        );
+    }
+    let mut newer = good;
+    newer.schema = 2;
+    assert!(matches!(store.save(&newer), Err(Error::NewerVersion)));
 }
 
 #[test]

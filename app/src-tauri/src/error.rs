@@ -75,16 +75,9 @@ impl From<io::Error> for Failure {
     }
 }
 
-/// Whether the record was written by a newer islnd. The only place that says how the core
-/// tells.
-pub fn is_newer(error: &Error) -> bool {
-    matches!(error, Error::Format(why) if why.starts_with("unknown schema "))
-}
-
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
         let code = match &error {
-            e if is_newer(e) => ErrorCode::AppNewer,
             Error::InvalidName(_) => ErrorCode::NameInvalid,
             Error::InvalidAddress(_) => ErrorCode::AddressInvalid,
             Error::InvalidId | Error::AppNotFound | Error::RecordGone | Error::NotInstalled(_) => {
@@ -102,6 +95,7 @@ impl From<Error> for Failure {
             Error::NotRenamed { .. } => ErrorCode::NotRenamed,
             Error::NotRemoved { .. } => ErrorCode::OldVersionLeft,
             Error::Io(_) => ErrorCode::FileError,
+            Error::NewerVersion => ErrorCode::AppNewer,
             Error::Format(_) => ErrorCode::AppDamaged,
             Error::Tool { .. } => ErrorCode::BuildFailed,
         };

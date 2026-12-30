@@ -576,6 +576,7 @@ fn an_app_from_a_newer_islnd_keeps_its_name_and_still_opens() {
     f.make("Work");
     let record = fs::read_to_string(f.record(&id)).unwrap();
     let record = record.replace("\"schema\": 1", "\"schema\": 2");
+    let record = record.replace("\"url\":", "\"address\":");
     fs::write(f.record(&id), &record).unwrap();
 
     let app = &f.apps()[0];

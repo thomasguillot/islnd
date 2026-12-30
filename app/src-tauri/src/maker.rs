@@ -27,7 +27,7 @@ use crate::{
     dto::{
         App, BlockLists, Deleted, Details, Detected, Draft, DraftIcon, Library, Set, Site, Status,
     },
-    error::{ErrorCode, Failure, is_newer},
+    error::{ErrorCode, Failure},
     icons::{self, Icons},
     locked,
     look_ups::{self, LookUps},
@@ -123,7 +123,7 @@ impl Maker {
         for (id, record) in Store::new(paths).load_all()? {
             match record {
                 Ok(record) => records.push(record),
-                Err(e) if is_newer(&e) => match self.stand_in(&id) {
+                Err(Error::NewerVersion) => match self.stand_in(&id) {
                     Ok(record) => {
                         newer.insert(id);
                         records.push(record);
@@ -254,7 +254,7 @@ impl Maker {
             .map_err(|error| match error {
                 Error::Io(e) if e.kind() == ErrorKind::NotFound => ErrorCode::AppNotFound.into(),
                 Error::Io(e) => e.into(),
-                e if is_newer(&e) => e.into(),
+                Error::NewerVersion => error.into(),
                 e => Failure::new(ErrorCode::AppDamaged, e),
             })
     }
