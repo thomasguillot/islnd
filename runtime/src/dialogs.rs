@@ -121,6 +121,9 @@ pub fn prompt(
 pub fn leave(site: u32, frame: &WKFrameInfo, done: &DynBlock<dyn Fn(Bool)>) {
     let done = done.copy();
     leave_page(site, asker(Some(frame)), move |leave| {
+        if !leave && !closing::is_asked(site) {
+            site::read_site(site, |site| site.attached.stay());
+        }
         done.call((Bool::new(leave),));
     });
 }

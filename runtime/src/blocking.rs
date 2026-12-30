@@ -12,6 +12,7 @@ use std::{
 use islnd_core::{AppRecord, Current, Filters, Paths};
 use islnd_rules::{WKContentRuleList, look_up};
 use objc2::rc::Retained;
+use objc2_foundation::{NSURL, NSURLRequest};
 use tauri::AppHandle;
 
 use crate::{
@@ -30,6 +31,19 @@ pub type List = Retained<WKContentRuleList>;
 type Then<T> = Box<dyn FnOnce(T)>;
 
 const UPDATE: &str = "--update-filters";
+/// What islnd gets of this app's environment.
+#[cfg(not(debug_assertions))]
+const KEPT: &[&str] = &["HOME", "USER", "PATH", "TMPDIR"];
+// Without the test folders, a debug build would use the real ones.
+#[cfg(debug_assertions)]
+const KEPT: &[&str] = &[
+    "HOME",
+    "USER",
+    "PATH",
+    "TMPDIR",
+    "ISLND_DATA",
+    "ISLND_FILTERS",
+];
 /// How long the first page waits for the rules.
 const PATIENCE: f64 = 1.0;
 const FIRST_CHECK: f64 = 60.0;
@@ -46,6 +60,8 @@ struct Blocking {
     seen: Option<Current>,
     /// Counts the times the lists were looked for, so that a late answer changes nothing.
     turn: u32,
+    /// What goes on after the latest look.
+    waiting: Vec<Then<()>>,
     has_called_islnd: bool,
 }
 
@@ -65,6 +81,7 @@ pub fn start(app: &AppHandle, paths: &Paths, record: &AppRecord) {
         lists: Vec::new(),
         seen: None,
         turn: 0,
+        waiting: Vec::new(),
         has_called_islnd: false,
     }));
     follow(app.clone(), Filters::new(paths));
@@ -105,26 +122,32 @@ pub fn switch(record: &AppRecord) {
     }
 }
 
-/// Looks for the lists and uses them.
+/// Looks for the lists and uses them. If another look starts meanwhile, that one counts.
 fn look(then: impl FnOnce() + 'static) {
     let Some((turn, folder)) = with(|blocking| {
         blocking.turn += 1;
+        blocking.waiting.push(Box::new(|()| then()));
         (blocking.turn, blocking.filters.compiled())
     }) else {
-        return then();
+        return;
     };
     find(
         read,
         move |name, then| look_up(&folder, name, then),
         move |lists| {
-            if with(|blocking| blocking.on && blocking.turn == turn) == Some(true) {
-                match lists {
-                    Some(lists) if lists.is_empty() => {}
-                    Some(lists) => apply(lists),
-                    None => call_islnd(),
-                }
+            let latest = with(|blocking| {
+                (blocking.turn == turn)
+                    .then(|| (blocking.on, std::mem::take(&mut blocking.waiting)))
+            });
+            let Some((on, waiting)) = latest.flatten() else {
+                return;
+            };
+            match lists {
+                Some(lists) if on && !lists.is_empty() => apply(lists),
+                None if on => call_islnd(),
+                _ => {}
             }
-            then();
+            waiting.into_iter().for_each(|then| then(()));
         },
     );
 }
@@ -240,19 +263,15 @@ pub fn watch_load(site: u32, load: u32) {
     }
 }
 
-/// Finds out whether these rules keep a page from arriving, and if so loads it without them.
+/// Loads a page without these rules if they keep it from arriving.
 fn suspect(site: u32, load: u32, lists: Vec<List>) {
     let arriving = move || site::read_site(site, |site| site.attached.arriving(load)).flatten();
-    let Some(request) = arriving() else { return };
-    trial::run(&lists.clone(), &request, move |verdict| {
-        if verdict == Verdict::Passed {
-            return;
-        }
-        // Newer ones may have come meanwhile.
-        if self::lists() == lists {
-            give_up();
-        }
-        let Some(view) = arriving().and_then(|_| site::view(site)) else {
+    let Some(url) = arriving().and_then(|request| request.URL()) else {
+        return;
+    };
+    examine(lists, &url, move |verdict| {
+        let view = arriving().and_then(|_| site::view(site));
+        let Some(view) = view.filter(|_| verdict != Verdict::Passed) else {
             return;
         };
         // A page on its way may have a program of its own. If not, the one that hangs is that of
@@ -263,6 +282,21 @@ fn suspect(site: u32, load: u32, lists: Vec<List>) {
         } else {
             site::read_site(site, |site| site.attached.load_again());
         }
+    });
+}
+
+/// Tries whether rules break the page at an address, and drops them if they do.
+pub fn examine(lists: Vec<List>, url: &NSURL, then: impl FnOnce(Verdict) + 'static) {
+    if lists.is_empty() {
+        return then(Verdict::Passed);
+    }
+    let request = NSURLRequest::requestWithURL(url);
+    trial::run(&lists.clone(), &request, move |verdict| {
+        // Newer ones may have come meanwhile.
+        if verdict != Verdict::Passed && self::lists() == lists {
+            give_up();
+        }
+        then(verdict);
     });
 }
 
@@ -291,6 +325,12 @@ fn launch(due: bool, islnd: Option<PathBuf>) -> Option<Child> {
     let program = islnd.filter(|_| due)?;
     Command::new(program)
         .arg(UPDATE)
+        .env_clear()
+        .envs(
+            KEPT.iter()
+                .filter_map(|name| Some((name, std::env::var_os(name)?))),
+        )
+        .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -306,15 +346,22 @@ fn islnd() -> Option<PathBuf> {
 
 #[cfg(not(debug_assertions))]
 fn islnd() -> Option<PathBuf> {
+    let home = std::env::home_dir()?;
+    installed(&["/Applications".into(), home.join("Applications")])
+}
+
+// macOS would find any app that says it is islnd, wherever it lies.
+#[cfg(any(not(debug_assertions), test))]
+fn installed(folders: &[PathBuf]) -> Option<PathBuf> {
     use objc2_foundation::{NSBundle, ns_string};
 
-    let id = ns_string!("com.thomasguillot.islnd");
-    let app =
-        objc2_app_kit::NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(id)?;
-    let bundle = NSBundle::bundleWithURL(&app)?;
-    let is_islnd = bundle.bundleIdentifier().is_some_and(|found| *found == *id);
-    let program = bundle.executablePath().filter(|_| is_islnd)?;
-    Some(program.to_string().into())
+    folders.iter().find_map(|folder| {
+        let app = NSURL::from_directory_path(folder.join("islnd.app"))?;
+        let bundle = NSBundle::bundleWithURL(&app)?;
+        let id = bundle.bundleIdentifier()?;
+        let program = bundle.executablePath()?;
+        (*id == *ns_string!("com.thomasguillot.islnd")).then(|| program.to_string().into())
+    })
 }
 
 /// The shield in the top row was pressed.
@@ -345,7 +392,9 @@ fn turn_off() {
     };
     session::keep(|state| state.blocking_refused = Some(asked));
     apply(Vec::new());
-    if let Some(page) = site::active() {
+    let has_form =
+        site::active_id().and_then(|site| site::read_site(site, |site| site.attached.has_form()));
+    if let Some(page) = site::active().filter(|_| has_form == Some(false)) {
         actions::on_page(Action::Reload, &page);
     }
     // The shield is gone, and with it the place of the keyboard.
@@ -414,13 +463,44 @@ mod tests {
     fn islnd_only_gets_the_word_for_it() {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("islnd");
-        let said = "#!/bin/sh\necho \"$# $1\" > \"$0.said\"\n";
+        let said = "#!/bin/sh\n(echo \"$# $1\"; pwd; env) > \"$0.said\"\n";
         fs::write(&program, said).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         let mut child = launch(true, Some(program)).unwrap();
         child.wait().unwrap();
         let said = fs::read_to_string(dir.path().join("islnd.said")).unwrap();
-        assert_eq!(said, "1 --update-filters\n");
+        let mut said = said.lines();
+        assert_eq!(said.next(), Some("1 --update-filters"));
+        assert_eq!(said.next(), Some("/"));
+        let mut names: Vec<_> = said.map(|line| line.split('=').next().unwrap()).collect();
+        // The shell's own.
+        names.retain(|name| !["PWD", "OLDPWD", "SHLVL", "_"].contains(name));
+        assert!(names.contains(&"HOME") && names.contains(&"PATH"));
+        let unknown = names.iter().find(|name| !KEPT.contains(name));
+        assert_eq!(unknown, None);
+    }
+
+    #[test]
+    fn only_islnd_in_an_applications_folder_is_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let folders = ["one", "two"].map(|name| dir.path().join(name));
+        let make = |folder: &PathBuf, name: &str, id: &str| {
+            let inside = folder.join(name).join("Contents");
+            fs::create_dir_all(inside.join("MacOS")).unwrap();
+            fs::write(inside.join("MacOS/program"), "").unwrap();
+            let list = format!(
+                "<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string>\
+                 <key>CFBundleExecutable</key><string>program</string></dict></plist>"
+            );
+            fs::write(inside.join("Info.plist"), list).unwrap();
+        };
+        assert_eq!(installed(&folders), None);
+        make(&folders[0], "Other.app", "com.thomasguillot.islnd");
+        make(&folders[0], "islnd.app", "com.example.islnd");
+        assert_eq!(installed(&folders), None);
+        make(&folders[1], "islnd.app", "com.thomasguillot.islnd");
+        let program = installed(&folders).expect("the right one");
+        assert!(program.ends_with("two/islnd.app/Contents/MacOS/program"));
     }
 
     #[test]

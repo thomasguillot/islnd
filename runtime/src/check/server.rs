@@ -17,6 +17,8 @@ const STRICT: &str = "Content-Security-Policy: default-src 'none'; \
                       require-trusted-types-for 'script'\r\n";
 
 pub static UP: AtomicBool = AtomicBool::new(true);
+/// How often a form was sent.
+pub static POSTS: AtomicUsize = AtomicUsize::new(0);
 static PORT: AtomicUsize = AtomicUsize::new(0);
 
 pub fn start(port: u16) {
@@ -69,6 +71,9 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
     }
     let address = request.split(' ').nth(1).unwrap_or_default();
     let (path, query) = address.split_once('?').unwrap_or((address, ""));
+    if request.starts_with("POST") {
+        POSTS.fetch_add(1, SeqCst);
+    }
     if let Some(answer) = signing_in::answer(path, query, &headers) {
         return stream.write_all(answer.as_bytes());
     }
@@ -86,6 +91,21 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
         "/unsaved" => include_str!("../../tests/fixtures/unsaved.html"),
         "/notify" => include_str!("../../tests/fixtures/notify.html"),
         "/notify-frame" => include_str!("../../tests/fixtures/notify-frame.html"),
+        "/crash" => include_str!("../../tests/fixtures/crash.html"),
+        "/crash-frame" => include_str!("../../tests/fixtures/crash-frame.html"),
+        "/order" => include_str!("../../tests/fixtures/order.html"),
+        "/sent" => "<!doctype html><title>Thank you</title>",
+        "/sent-on" => {
+            return write!(
+                stream,
+                "HTTP/1.1 303 See Other\r\nLocation: /two\r\nContent-Length: 0\r\n\
+                 Connection: close\r\n\r\n"
+            );
+        }
+        "/sent-slowly" | "/slower" => {
+            sleep(Duration::from_secs(12));
+            "<!doctype html><title>Late</title>"
+        }
         "/ads" => include_str!("../../tests/fixtures/ads.html"),
         "/ad.js" => "loaded.push('ad')",
         "/needed.js" => "loaded.push('needed')",

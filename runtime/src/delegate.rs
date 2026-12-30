@@ -16,9 +16,10 @@ use objc2_foundation::{
     NSObjectNSKeyValueObserverRegistration, NSString, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
-    WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
-    WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType,
-    WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
+    WKBackForwardListItem, WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction,
+    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration,
+    WKWindowFeatures,
 };
 use tauri::Url;
 
@@ -30,6 +31,8 @@ use crate::{
     later::later,
     links, new_window, notifier, permission, private, questions, row,
     shell::{LinkAction, can_download, classify},
+    site,
+    trial::Verdict,
 };
 
 const OBSERVED: [&str; 7] = [
@@ -55,8 +58,18 @@ pub struct Ivars {
     patience: RefCell<Patience>,
     crashed_at: Cell<Option<Instant>>,
     /// What was asked for and isn't on screen yet, and how many times something was.
-    arriving: RefCell<Option<Retained<NSURLRequest>>>,
+    arriving: RefCell<Option<Arriving>>,
     loads: Cell<u32>,
+    /// The places in the history whose page answered a form.
+    forms: RefCell<Vec<Retained<WKBackForwardListItem>>>,
+}
+
+#[derive(Clone)]
+struct Arriving {
+    request: Retained<NSURLRequest>,
+    from_history: bool,
+    /// Known once the load starts, which is after the page before had its say.
+    navigation: Option<Retained<WKNavigation>>,
 }
 
 define_class!(
@@ -188,12 +201,22 @@ define_class!(
             });
         }
 
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn started(&self, _webview: &WKWebView, navigation: Option<&WKNavigation>) {
+            self.name_load(navigation);
+        }
+
+        #[unsafe(method(webView:didReceiveServerRedirectForProvisionalNavigation:))]
+        fn redirected(&self, _webview: &WKWebView, navigation: Option<&WKNavigation>) {
+            self.name_load(navigation);
+        }
+
         #[unsafe(method(webView:didCommitNavigation:))]
         fn committed(&self, webview: &WKWebView, navigation: Option<&WKNavigation>) {
             if links::page(webview).is_some_and(|url| url.scheme() != "about") {
                 self.ivars().empty.set(false);
             }
-            self.ivars().arriving.take();
+            self.note_form(webview);
             if let Some(wry) = self.ivars().navigation.load() {
                 let _: () =
                     unsafe { msg_send![&wry, webView: webview, didCommitNavigation: navigation] };
@@ -227,11 +250,12 @@ define_class!(
             questions::forget(self.ivars().id);
             let before = self.ivars().crashed_at.replace(Some(Instant::now()));
             let is_first = before.is_none_or(|at| at.elapsed() >= CRASHED_AGAIN);
-            // A damaged block list stops a page as well, so it gets one more turn without.
-            if is_first || blocking::give_up() {
+            if self.has_form(webview) {
+                self.show_stopped(webview);
+            } else if is_first {
                 self.load_again(webview);
-            } else if let Some(url) = self.address(webview) {
-                failure::show_instead(webview, &url, failure::stopped_page);
+            } else {
+                self.examine(webview);
             }
         }
 
@@ -239,7 +263,7 @@ define_class!(
         fn failed(
             &self,
             webview: &WKWebView,
-            _navigation: Option<&WKNavigation>,
+            navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
             // Only a damaged list blocks the page a person goes to. One that a page opened in a
@@ -247,9 +271,11 @@ define_class!(
             if failure::is_blocked(error) && !self.ivars().empty.get() && blocking::give_up() {
                 return self.load_again(webview);
             }
-            if !failure::is_cancelled(error) {
-                self.ivars().arriving.take();
-            }
+            // A newer load may be what ended this one.
+            self.ivars()
+                .arriving
+                .borrow_mut()
+                .take_if(|arriving| arriving.navigation.as_deref() == navigation);
             failure::report(webview, error);
         }
     }
@@ -326,24 +352,93 @@ impl SiteDelegate {
         }
         let load = self.ivars().loads.get().wrapping_add(1);
         self.ivars().loads.set(load);
-        self.ivars().arriving.replace(Some(request.retain()));
+        self.ivars().arriving.replace(Some(Arriving {
+            request: request.retain(),
+            from_history: unsafe { action.navigationType() } == WKNavigationType::BackForward,
+            navigation: None,
+        }));
         blocking::watch_load(self.ivars().id, load);
     }
 
-    /// Loads the page that didn't arrive once more, or the one on screen.
+    fn name_load(&self, navigation: Option<&WKNavigation>) {
+        if let Some(arriving) = &mut *self.ivars().arriving.borrow_mut() {
+            arriving.navigation = navigation.map(Message::retain);
+        }
+    }
+
+    /// Remembers whether the page that just arrived answered a form.
+    fn note_form(&self, webview: &WKWebView) {
+        let arriving = self.ivars().arriving.take();
+        let place = unsafe { webview.backForwardList().currentItem() };
+        let (Some(arriving), Some(place)) = (arriving, place) else {
+            return;
+        };
+        let mut forms = self.ivars().forms.borrow_mut();
+        if !arriving.from_history {
+            forms.retain(|form| *form != place);
+        }
+        if !gets(&arriving.request) && !forms.contains(&place) {
+            forms.push(place);
+        }
+    }
+
+    /// Whether loading once more what is on its way, or else on screen, would send a form again.
+    fn has_form(&self, webview: &WKWebView) -> bool {
+        if let Some(arriving) = &*self.ivars().arriving.borrow() {
+            return !gets(&arriving.request);
+        }
+        let place = unsafe { webview.backForwardList().currentItem() };
+        place.is_some_and(|place| self.ivars().forms.borrow().contains(&place))
+    }
+
+    /// Loads the page that didn't arrive once more, or the one on screen. A form on its way is
+    /// given up instead, and the page it was on stays.
     fn load_again(&self, webview: &WKWebView) {
         let arriving = self.ivars().arriving.borrow().clone();
         match arriving {
-            // What a form sent isn't sent twice.
-            Some(request) if gets(&request) => unsafe { drop(webview.loadRequest(&request)) },
-            Some(_) => unsafe { webview.stopLoading() },
+            Some(arriving) if gets(&arriving.request) => unsafe {
+                webview.loadRequest(&arriving.request);
+            },
+            Some(_) => {
+                unsafe { webview.stopLoading() };
+                if links::page(webview).is_none() {
+                    self.show_stopped(webview);
+                }
+                self.ivars().arriving.take();
+            }
             None => unsafe { drop(webview.reload()) },
         }
     }
 
+    fn show_stopped(&self, webview: &WKWebView) {
+        if let Some(url) = self.address(webview) {
+            failure::show_instead(webview, &url, failure::stopped_page);
+        }
+    }
+
+    /// The page crashed again. Loads it without the rules if they are to blame.
+    fn examine(&self, webview: &WKWebView) {
+        let Some(url) = self.address(webview) else {
+            return;
+        };
+        let (id, load) = (self.ivars().id, self.ivars().loads.get());
+        let page = url.clone();
+        blocking::examine(blocking::lists(), &url, move |verdict| {
+            site::read_site(id, |site| site.attached.judged(load, &page, verdict));
+        });
+    }
+
+    /// Of the page that failed. A form's own address is the last choice, as it can do nothing
+    /// without what was sent.
     fn address(&self, webview: &WKWebView) -> Option<Retained<NSURL>> {
-        let page = links::page(webview).as_ref().and_then(links::native);
-        page.or_else(|| self.ivars().arriving.borrow().as_ref()?.URL())
+        let arriving = self.ivars().arriving.borrow();
+        let arriving = arriving.as_ref().map(|arriving| &arriving.request);
+        let page = || links::page(webview).as_ref().and_then(links::native);
+        arriving
+            .filter(|request| gets(request))
+            .and_then(|request| request.URL())
+            .or_else(page)
+            .or_else(|| arriving?.URL())
     }
 
     fn allows(&self, action: &WKNavigationAction, url: &Url) -> bool {
@@ -388,7 +483,7 @@ fn is_jump(page: Option<Url>, request: &NSURLRequest) -> bool {
     let has_place = url.fragment().is_some();
     page.set_fragment(None);
     url.set_fragment(None);
-    has_place && page == url
+    has_place && page == url && gets(request)
 }
 
 fn gets(request: &NSURLRequest) -> bool {
@@ -428,6 +523,7 @@ impl Attached {
             crashed_at: Cell::new(None),
             arriving: RefCell::default(),
             loads: Cell::new(0),
+            forms: RefCell::default(),
         });
         let delegate: Retained<SiteDelegate> = unsafe { msg_send![super(delegate), init] };
         unsafe {
@@ -453,7 +549,32 @@ impl Attached {
     pub fn arriving(&self, load: u32) -> Option<Retained<NSURLRequest>> {
         let ivars = self.delegate.ivars();
         let arriving = ivars.arriving.borrow();
-        arriving.clone().filter(|_| ivars.loads.get() == load)
+        let request = arriving.as_ref().map(|arriving| arriving.request.clone());
+        request.filter(|_| ivars.loads.get() == load)
+    }
+
+    /// The page on screen didn't let go, so the load that asked it never starts.
+    pub fn stay(&self) {
+        let mut arriving = self.delegate.ivars().arriving.borrow_mut();
+        arriving.take_if(|arriving| arriving.navigation.is_none());
+    }
+
+    pub fn has_form(&self) -> bool {
+        self.delegate.has_form(&self.webview)
+    }
+
+    /// Goes on after a crash, unless something else was loaded meanwhile. The web view has forgotten
+    /// its page by now.
+    fn judged(&self, load: u32, page: &NSURL, verdict: Verdict) {
+        if self.delegate.ivars().loads.get() != load {
+            return;
+        }
+        if verdict == Verdict::Passed {
+            failure::show_instead(&self.webview, page, failure::stopped_page);
+        } else {
+            let request = NSURLRequest::requestWithURL(page);
+            unsafe { self.webview.loadRequest(&request) };
+        }
     }
 
     pub fn load_again(&self) {
