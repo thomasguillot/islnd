@@ -2,6 +2,7 @@
   --tile: 4rem;
 
   display: flex;
+  flex-direction: row;
   width: min(28rem, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   padding: 0;
@@ -72,6 +73,7 @@
   --tile: 7.5rem;
 
   width: min(40rem, calc(100vw - 32px));
+  container-type: inline-size;
 }
 
 .sheet.is-app > form,

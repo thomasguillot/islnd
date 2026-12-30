@@ -154,6 +154,14 @@
     grid-template-columns: 1fr;
   }
 
+  .glass-choice .tile {
+    display: none;
+  }
+
+  .glass-choice > button {
+    padding-inline: 0.625rem;
+  }
+
   .symbol-panel {
     flex: none;
     height: 20rem;

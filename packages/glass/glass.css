@@ -32,8 +32,14 @@
 
 .glass-button {
   color: var(--ink);
+  font-size: inherit;
   font-weight: var(--weight-medium);
   cursor: default;
+}
+
+.glass-button.is-small {
+  font-size: var(--small);
+  letter-spacing: var(--small-tracking);
 }
 
 .glass-button.is-main {
@@ -56,6 +62,7 @@
 .glass-field {
   height: 2.5rem !important;
   color: var(--ink);
+  font-size: inherit;
 }
 
 .glass-field::after {
@@ -137,7 +144,9 @@
 }
 
 .glass-choice > button {
+  box-shadow: none;
   color: var(--ink);
+  font-size: inherit;
   font-weight: var(--weight-medium);
   cursor: default;
 }

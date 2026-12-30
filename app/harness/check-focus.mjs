@@ -133,7 +133,8 @@ const noteCutOff = () => {
   const box = focused.closest(".sheet-body")?.getBoundingClientRect();
   if (!box) return;
   const { top, bottom } = focused.getBoundingClientRect();
-  if (top - box.top < 5 || box.bottom - bottom < 5) {
+  const sheet = focused.closest("[role=dialog]").getBoundingClientRect();
+  if (top - box.top < 5 || Math.min(box.bottom, sheet.bottom) - bottom < 5) {
     const name = focused.getAttribute("aria-label") ?? focused.labels?.[0]?.innerText ?? focused.innerText;
     window.cutOff = [...(window.cutOff ?? []), `${name} ${Math.round(top - box.top)}/${Math.round(box.bottom - bottom)}`];
   }
