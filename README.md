@@ -1,26 +1,70 @@
+<img src="app/src-tauri/icons/icon.png" alt="" width="96" height="96">
+
 # islnd
 
-islnd turns websites into standalone Mac apps. Each one has its own name, icon,
-Dock presence and login, apart from your browser and from each other. Links stay
-inside the app.
+A Mac app that turns any website into an app of its own, with its own icon, window, and login.
 
-It runs on macOS 13 or later, on Apple silicon.
+**→ [Website](https://islnd.space.fast/)**, with a demo and a [help page](https://islnd.space.fast/help/).
 
-## Install
+**Requires a Mac with Apple silicon and macOS 13 (Ventura) or later. There is no download yet: for
+now, you [build it yourself](#build).**
 
-There is no download yet, so build it first, as described below. Then move
-`islnd.app` to the Applications folder, either `/Applications` or the one in
-your home folder. The apps it makes look for it only there, to refresh the block
-lists while islnd is closed. Anywhere else, the lists are only refreshed while
-islnd is open.
+---
 
-## Cookie banners
+## For users
 
-With "Reject cookie banners" on, a made app looks at each page for a cookie banner and
-clicks the button in it that rejects, once. It is on for new apps, and off for those made
-before there was such a switch. This happens on your Mac: nothing is sent anywhere, and
-nothing about the sites is kept, except for a note in the site's own storage that a banner
-was just answered.
+### What it does
+
+- **Any website, as an app.** Type an address, and islnd fills in a name and an icon. The app goes
+  to your Applications folder, like any other.
+- **Separate logins.** Every app keeps its login to itself, apart from your browser and from the
+  other apps. Clear your browser and you're still signed in. Make two apps for the same site to use
+  two accounts.
+- **As many as you like.** No account, no subscription, no limit on how many.
+- **Your icon.** The site's own, one of 1,512 symbols, a letter, or an image of yours.
+- **Links stay inside.** A link to another website opens in the app, not in your browser. Tabs are a
+  switch, app by app.
+- **Ads and trackers blocked.** On for every app, with EasyList and EasyPrivacy. Turn it off for one
+  app from the shield in its toolbar.
+- **Cookie banners rejected.** islnd presses the button that rejects on the banners it knows, and
+  never accepts.
+- **Quiet.** Notifications and the unread count are off until you turn them on for an app.
+- **Small.** The apps use the web engine that is already in macOS.
+
+islnd has no tracking. It goes online to ask a site for its name and icon, and to download the block
+lists from easylist.to.
+
+### Install
+
+There is no download yet, so [build it](#build) first. Then move `islnd.app` to the Applications
+folder, either `/Applications` or the one in your home folder. The apps it makes look for it only
+there, to refresh the block lists while islnd is closed. Anywhere else, the lists are only refreshed
+while islnd is open.
+
+### Using it
+
+1. Open islnd and click **New app**, or **Other website** if it's your first.
+2. Type the website's address, then click **Make app**.
+3. Open the app from islnd or your Applications folder, and sign in.
+4. To change an app, click the three dots beside its name and choose **Settings…**.
+
+The **?** in islnd's title bar opens the help.
+
+### Good to know
+
+- **Logins aren't encrypted.** They are in your Library folder, with a separate place for each app.
+  Another program running on your Mac could read them, so only install software you trust.
+- **Passkeys and security keys may not work.** Use a password or a code where the site offers one.
+- **Browser extensions aren't supported.**
+- **islnd doesn't update itself.** When you install a newer version and open it, it updates the apps
+  you made. You stay signed in.
+
+### Cookie banners
+
+With **Reject cookie banners** on, a made app looks at each page for a cookie banner and clicks the
+button in it that rejects, once. It is on for new apps, and off for those made before there was such
+a switch. This happens on your Mac: nothing is sent anywhere, and nothing about the sites is kept,
+except for a note in the site's own storage that a banner was just answered.
 
 It only clicks a button that says it rejects, in one of 13 languages, and that lies in a
 banner about cookies. It never accepts, never opens a banner's settings, and leaves a
@@ -29,25 +73,11 @@ has no such button, or if it is on one of the sign-in pages islnd knows, such as
 A page can tell that a script clicked. What islnd knows only changes with islnd. If a page
 misbehaves, turn the switch off in the app's settings and load the page again.
 
-## How it fits together
+---
 
-- `app/` is islnd.app, where you make and change apps (Tauri and React).
-- `runtime/` is the program inside every app islnd makes. islnd.app carries a
-  template of it and copies it for each new app.
-- `crates/islnd-core` holds the logic both share, `crates/islnd-site` reads a
-  website's name and icon, and `crates/islnd-make` is a command line tool that
-  makes apps.
-- `crates/islnd-filters` downloads EasyList and EasyPrivacy and turns them into
-  WebKit's rules, which `crates/islnd-rules` compiles and opens.
-- `packages/ui` holds the colors, type and icon artwork.
-- `packages/glass` holds the glass buttons, switches, fields, menus and sheets.
-- `packages/cookies` holds the script that rejects cookie banners, and picks what it
-  knows about them from DuckDuckGo's Autoconsent. After a change there, run
-  `pnpm --dir packages/cookies build`.
-- `packages/help` holds the questions and answers that islnd and the website show.
-- `site/` is the website, with a README of its own.
+## For developers
 
-## What you need
+### Requirements
 
 - The Xcode command line tools.
 - Rust, from [rustup.rs](https://rustup.rs). Homebrew's Rust works too, but needs
@@ -57,7 +87,7 @@ misbehaves, turn the switch off in the app's settings and load the page again.
 - Node 22 or later and pnpm.
 - `librsvg`, only to redraw the committed icons: `brew install librsvg`.
 
-## Build
+### Build
 
 ```sh
 pnpm install
@@ -86,7 +116,7 @@ To try the app's screens in a browser with made-up apps:
 pnpm --dir app harness
 ```
 
-## Test
+### Test
 
 ```sh
 pnpm test
@@ -118,7 +148,7 @@ WebKit is installed once with:
 pnpm --dir app exec playwright-core install webkit
 ```
 
-## Errors
+### Errors
 
 islnd and the apps it makes write errors to macOS's log, without the site, page or
 file an error was about. To read those of the last day:
@@ -127,9 +157,29 @@ file an error was about. To read those of the last day:
 /usr/bin/log show --last 1d --predicate 'subsystem == "com.thomasguillot.islnd"'
 ```
 
+### Architecture
+
+- `app/` is islnd.app, where you make and change apps (Tauri and React).
+- `runtime/` is the program inside every app islnd makes. islnd.app carries a
+  template of it and copies it for each new app.
+- `crates/islnd-core` holds the logic both share, `crates/islnd-site` reads a
+  website's name and icon, and `crates/islnd-make` is a command line tool that
+  makes apps.
+- `crates/islnd-filters` downloads EasyList and EasyPrivacy and turns them into
+  WebKit's rules, which `crates/islnd-rules` compiles and opens.
+- `packages/ui` holds the colors, type and icon artwork.
+- `packages/glass` holds the glass buttons, switches, fields, menus and sheets.
+- `packages/cookies` holds the script that rejects cookie banners, and picks what it
+  knows about them from DuckDuckGo's Autoconsent. After a change there, run
+  `pnpm --dir packages/cookies build`.
+- `packages/help` holds the questions and answers that islnd and the website show.
+- `site/` is the website, with a README of its own.
+
 ## License
 
-MIT, see [LICENSE](LICENSE). The app uses [Phosphor icons](https://phosphoricons.com)
+[MIT](LICENSE)
+
+The app uses [Phosphor icons](https://phosphoricons.com)
 (MIT) and [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
 (SIL Open Font License), and the glass components of
 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass) (MIT). The apps it
