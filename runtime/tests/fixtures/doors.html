@@ -17,6 +17,15 @@ const inFrame = (name) => {
   frame.src = file(name);
   document.body.append(frame);
 };
+const byForm = (name) => {
+  const frame = document.createElement("iframe");
+  frame.name = "sent";
+  document.body.append(frame);
+  const form = document.createElement("form");
+  Object.assign(form, { action: file(name), method: "post", target: "sent" });
+  document.body.append(form);
+  form.submit();
+};
 const inTab = (address) => {
   const link = document.createElement("a");
   link.href = address;

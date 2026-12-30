@@ -9,6 +9,8 @@ use std::{
 use objc2_app_kit::NSApplication;
 use objc2_foundation::{NSArray, NSString, NSUserDefaults};
 
+use crate::private;
+
 use super::{
     OPENED, check,
     driver::{Driver, js, main_thread},
@@ -22,8 +24,17 @@ impl Driver {
         self.data_of_its_own();
         self.new_tab_download();
         self.failures();
-        self.started_by_the_page();
-        self.started_by_another_site();
+        for is_named in [true, false] {
+            super::log(&format!("the web engine names the frame: {is_named}"));
+            self.main(move |_| private::name_frames(is_named));
+            for file in files() {
+                fs::remove_file(folder().join(file)).unwrap();
+            }
+            self.started_by_the_page();
+            self.started_by_another_site();
+        }
+        self.main(|_| private::name_frames(true));
+        self.allowed_for_another_site();
         self.open("/tabs");
         self.several();
         self.upload();
@@ -64,11 +75,31 @@ impl Driver {
                 "tab.txt",
                 "one from another host, in a new tab",
             ),
+            (
+                "byForm('form.txt')",
+                "form.txt",
+                "one that a form asks for in a frame",
+            ),
+            (
+                "location='/file?name=here.txt'",
+                "here.txt",
+                "one in place of the page",
+            ),
+            (
+                "open('').location='/file?name=window.txt'",
+                "window.txt",
+                "one of the page's own in an empty window",
+            ),
+            (
+                "open('').location=file('window-2.txt')",
+                "window-2.txt",
+                "one from another host in an empty window",
+            ),
         ] {
             self.press(act);
             self.saves(name, file);
         }
-        self.until(|| self.tab_ids().len() == 1);
+        self.tidy();
         self.press("inTab(`${elsewhere}/hop?/file?name=hop.txt`)");
         self.saves("one that the page in a new tab goes on to", "hop.txt");
         self.close_tab(&self.tab_ids()[1]);
@@ -76,15 +107,20 @@ impl Driver {
     }
 
     fn started_by_another_site(&self) {
-        for what in ["link", "self", "nested", "top", "tab"] {
+        for what in [
+            "link", "self", "nested", "top", "tab", "noopener", "window", "inside", "form",
+            "formtab", "toplink", "replace",
+        ] {
             self.open("/doors");
             let file = format!("evil-{what}.txt");
             self.press(&format!("setTimeout(tell,300,other,'{what}','{file}')"));
             self.wait(
                 &format!("a click on the page is none for another site's frame: {what}"),
-                || self.sheet() == "Allow localhost to download files?",
+                || self.asking().sheet() == "Allow localhost to download files?",
             );
-            self.press_in_sheet("Don't Allow");
+            self.asking().press_in_sheet("Don't Allow");
+            self.until(|| self.asking().sheet().is_empty());
+            self.tidy();
             self.wait("Don't Allow leaves the page as it was", || {
                 self.sheet().is_empty() && self.tab_ids().len() == 1 && self.title() == "Doors"
             });
@@ -96,6 +132,16 @@ impl Driver {
             self.click_command("reload");
             sleep(Duration::from_millis(500));
         }
+    }
+
+    /// The small window with a question, or else the main one.
+    fn asking(&self) -> Self {
+        let mut windows = self.popups().into_iter();
+        let asking = windows.find(|window| !window.sheet().is_empty());
+        asking.unwrap_or_else(|| self.clone())
+    }
+
+    fn allowed_for_another_site(&self) {
         self.open("/doors");
         self.press("setTimeout(tell,300,other,'link','evil.txt')");
         self.until(|| !self.sheet().is_empty());
