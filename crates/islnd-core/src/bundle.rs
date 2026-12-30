@@ -506,6 +506,9 @@ fn build(app: &Path, record: &AppRecord, template: &Template, icon: &Path) -> Re
 
     let executable = macos.join(EXECUTABLE);
     copy_bytes(&template.runtime, &executable, 0o755)?;
+    // Signing the app would make a damaged program look whole.
+    let verify = ["--verify", "--strict"];
+    run("/usr/bin/codesign", &verify, &template.runtime)?;
     copy_bytes(icon, &resources.join(ICON), 0o644)?;
     let licenses = template.runtime.with_file_name(LICENSES);
     if licenses.is_file() {
@@ -517,7 +520,7 @@ fn build(app: &Path, record: &AppRecord, template: &Template, icon: &Path) -> Re
 
     run("/usr/bin/xattr", &["-dr", "com.apple.quarantine"], app)?;
     sign(app)?;
-    run("/usr/bin/codesign", &["--verify", "--strict"], app)
+    run("/usr/bin/codesign", &verify, app)
 }
 
 fn sign(app: &Path) -> Result<(), Error> {

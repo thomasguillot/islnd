@@ -420,6 +420,28 @@ fn refresh_brings_another_program_of_the_same_version() {
 }
 
 #[test]
+fn a_damaged_program_never_takes_the_place_of_a_working_app() {
+    let mut s = setup();
+    let record = record("Mail");
+    s.create(&record).unwrap();
+    let before = snapshot(&s.paths.apps);
+    s.template.hash = Some("b2".into());
+    let whole = fs::read(&s.template.runtime).unwrap();
+    let mut changed = whole.clone();
+    let middle = whole.len() / 2;
+    changed[middle..middle + 4096].fill(0xff);
+    for damaged in [&[][..], &whole[..middle], &changed] {
+        fs::write(&s.template.runtime, damaged).unwrap();
+        let result = s.refresh(&record, &Fake(false));
+        assert!(matches!(result, Err(Error::Tool { .. })), "{result:?}");
+        assert_eq!(snapshot(&s.paths.apps), before);
+    }
+    fs::write(&s.template.runtime, whole).unwrap();
+    let refreshed = s.refresh(&record, &Fake(false)).unwrap();
+    assert_eq!(refreshed, Refreshed::Updated);
+}
+
+#[test]
 fn refresh_updates_an_app_without_a_hash_once() {
     let mut s = setup();
     let record = record("Mail");
