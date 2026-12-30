@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PictureError } from "./picture-error";
 import { png, toBytes } from "./pictures.fixture";
 import { readPicture } from "./picture";
-import { preparePicture } from "./prepare";
+import { pictureFor, preparePicture } from "./prepare";
 import { renderIcon } from "./render";
 
 type Canvas = { width: number; height: number; draws: { source: string; box: number[] }[] };
@@ -46,7 +46,7 @@ class FakeCanvas implements Canvas {
         const data = Array.from({ length: width * height }, (_, at) =>
           pixel((at % width) / width, Math.floor(at / width) / height),
         );
-        return { data: Uint8ClampedArray.from(data.flat()) };
+        return { data: Uint8ClampedArray.from(data.flat()), width, height };
       },
     };
   }
@@ -103,7 +103,7 @@ describe("renderIcon", () => {
   });
 
   it("refuses a picture that is too large before decoding it", async () => {
-    const icon = renderIcon({ kind: "picture", dataUrl: png(10, 10, 4_000_000) }, "default");
+    const icon = renderIcon({ kind: "picture", dataUrl: png(10, 10, 7_000_000) }, "default");
     await expect(icon).rejects.toMatchObject({ code: "too-large" });
     expect(canvases).toEqual([]);
   });
@@ -203,6 +203,42 @@ describe("preparePicture", () => {
     expect(await look(png(64, 64))).toEqual({ fit: "fill", tile: "white" });
   });
 
+  describe("with a tile of its own", () => {
+    const square = (x: number, y: number) => Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)) < 0.4;
+    const size = (dataUrl: string | null) => readPicture(dataUrl!).width;
+
+    it("keeps the whole picture beside the tile, and fills ours with the tile", async () => {
+      pixel = (x, y) => [90, 90, 200, square(x, y) ? 255 : 0];
+      for (const side of [1024, 4096]) {
+        canvases = [];
+        const picture = await preparePicture(png(side, side));
+        expect(picture).toMatchObject({ fit: "fill", canFill: true });
+        expect([size(picture.dataUrl), size(picture.ownTile)]).toEqual([824, 800]);
+        expect(size(pictureFor(picture, "fill"))).toBe(800);
+        expect(pictureFor(picture, "inset")).toBe(picture.dataUrl);
+        const whole = canvases.find((canvas) => canvas.width === 824)!;
+        expect(whole.draws[0]!.box).toEqual([0, 0, 1024, 1024, 0, 0, 824, 824]);
+        const [x, y, width, height] = canvases.find((canvas) => canvas.width === 800)!.draws[0]!.box;
+        for (const [at, length] of [[x!, width!], [y!, height!]] as const) {
+          expect(Math.abs(at + length / 2 - 512)).toBeLessThan(3);
+        }
+      }
+    });
+
+    it("shows the whole picture first when something lies beyond the tile, and offers to fill", async () => {
+      pixel = (x, y) => [90, 90, 200, square(x, y) || (x > 0.7 && y > 0.7) ? 255 : 0];
+      const picture = await preparePicture(png(1024, 1024));
+      expect(picture).toMatchObject({ fit: "inset", canFill: true });
+      expect(size(picture.ownTile)).toBe(800);
+    });
+
+    it("has nothing to cut from any other picture", async () => {
+      const picture = await preparePicture(png(1024, 1024));
+      expect(picture.ownTile).toBeNull();
+      expect(pictureFor(picture, "fill")).toBe(picture.dataUrl);
+    });
+  });
+
   it("insets a logo with a clear background and anything not square", async () => {
     pixel = disc([90, 90, 200]);
     expect(await look(png(64, 64))).toEqual({ fit: "inset", tile: "white" });
@@ -249,7 +285,7 @@ describe("preparePicture", () => {
   });
 
   it("refuses a picture that is too large before decoding it", async () => {
-    await expect(preparePicture(png(10, 10, 4_000_000))).rejects.toMatchObject({ code: "too-large" });
+    await expect(preparePicture(png(10, 10, 7_000_000))).rejects.toMatchObject({ code: "too-large" });
     expect(decoded).toBe(0);
   });
 });

@@ -53,9 +53,9 @@ describe("readPicture", () => {
     expect(failure(cut(webp("VP8X", 10, 10), 5))).toBe("unreadable");
   });
 
-  it("refuses pictures over 3 MB or with too many pixels", () => {
-    expect(failure(png(10, 10, 3 * 1024 * 1024 + 1))).toBe("too-large");
-    expect(failure(png(10, 10, 3 * 1024 * 1024))).toBeUndefined();
+  it("refuses pictures over 6 MB or with too many pixels", () => {
+    expect(failure(png(10, 10, 6 * 1024 * 1024 + 1))).toBe("too-large");
+    expect(failure(png(10, 10, 6 * 1024 * 1024))).toBeUndefined();
     expect(failure(png(4097, 10))).toBe("too-large");
     expect(failure(png(4096, 4096))).toBeUndefined();
   });

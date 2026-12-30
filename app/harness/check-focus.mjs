@@ -436,6 +436,22 @@ await check("Save with no color in the hex field", "scene=4", "Hex color", async
   await page.getByRole("dialog", { name: "Change icon" }).getByRole("button", { name: "Save" }).click();
   await page.getByRole("alert").waitFor();
 });
+await check("what is wrong with the hex field after Save in a small window", "scene=4", "in sight", async (tools) => {
+  const { page } = tools;
+  await toCustom(tools, "Letter");
+  await page.getByRole("textbox", { name: "Hex color" }).fill("#3366c");
+  await page.getByRole("textbox", { name: "Hex color" }).blur();
+  await page.evaluate(() => document.querySelector(".picker-body").scrollTo(0, 0));
+  await page.getByRole("dialog", { name: "Change icon" }).getByRole("button", { name: "Save" }).click();
+}, {
+  viewport: sizes[1],
+  read: () => {
+    const sheet = [...document.querySelectorAll("[role=dialog]")].at(-1);
+    const { bottom } = sheet.querySelector("[role=alert]").getBoundingClientRect();
+    const past = bottom - sheet.querySelector(".picker-body").getBoundingClientRect().bottom;
+    return past <= 1 ? "in sight" : `${Math.round(past)} below`;
+  },
+});
 
 await browser.close();
 await server.close();

@@ -2,6 +2,7 @@ import {
   isCustomColor,
   isFinished,
   letterOf,
+  pictureFor,
   presetIcon,
   tileColors,
   type Color,
@@ -109,7 +110,8 @@ export function iconFor(choice: IconChoice, sources: IconSources): Icon {
   if (kind === "site" || kind === "picture") {
     const shown = kind === "picture" ? picture : site && { ...site, fit: choice.siteFit ?? site.fit };
     if (shown) {
-      const { dataUrl, fit, tile } = shown;
+      const { fit, tile } = shown;
+      const dataUrl = pictureFor(shown, fit);
       return { from: kind, spec: { kind: "picture", dataUrl, fit, tile }, design: { kind, fit, tile } };
     }
     if (kept?.kind === kind) return { from: "kept", picture: kept.picture };

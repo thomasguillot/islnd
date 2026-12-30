@@ -23,6 +23,6 @@ test("both languages have the same words, except for spelling", () => {
 
 test("the size message gives the limit of every kind of picture", () => {
   for (const { common } of Object.values(translations)) {
-    expect(common.errors.picture_too_large).toContain("3 MB, or 1 MB for SVG and ICO");
+    expect(common.errors.picture_too_large).toContain("3 MB, 1 MB for SVG and ICO, or 10 MB for ICNS");
   }
 });

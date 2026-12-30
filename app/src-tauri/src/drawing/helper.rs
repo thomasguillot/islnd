@@ -25,8 +25,8 @@ use objc2_app_kit::{
     NSColorSpace, NSDeviceRGBColorSpace, NSGraphicsContext, NSImage,
 };
 use objc2_foundation::{
-    NSDictionary, NSError, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
-    NSSize, NSString, ns_string,
+    NSArray, NSDictionary, NSError, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRect,
+    NSRunLoop, NSSize, NSString, ns_string,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKWebView,
@@ -34,7 +34,7 @@ use objc2_web_kit::{
 };
 
 use super::{
-    DRAW, LONGEST_SIDE, PICTURE_LIMIT, READY, TOTAL_LIMIT,
+    DRAW, ICNS_LIMIT, LONGEST_SIDE, READY, TOTAL_LIMIT, icns,
     sandbox::{Locked, lock_down},
     source,
 };
@@ -88,9 +88,9 @@ fn memory(process: &AtomicI32) -> u64 {
 
 fn draw(_: &Locked, width: u32, height: u32) -> Option<()> {
     let mut picture = Vec::new();
-    let limit = PICTURE_LIMIT as u64 + 1;
+    let limit = ICNS_LIMIT as u64 + 1;
     io::stdin().take(limit).read_to_end(&mut picture).ok()?;
-    if picture.is_empty() || source::is_too_large(&picture) {
+    if picture.is_empty() || source::is_too_large_to_draw(&picture) {
         return None;
     }
     // Pixels stay sharp unless there are more of them than there is room for.
@@ -100,6 +100,7 @@ fn draw(_: &Locked, width: u32, height: u32) -> Option<()> {
     } else {
         "pixelated"
     };
+    let is_icns = picture.starts_with(icns::MARK);
     let url = format!(
         "data:{};base64,{}",
         source::mime(&picture),
@@ -134,6 +135,14 @@ fn draw(_: &Locked, width: u32, height: u32) -> Option<()> {
             return None;
         }
         let _: () = msg_send![&config, _setDrawsBackground: false];
+        if is_icns {
+            // Not documented either. WebKit decodes this kind for nobody who doesn't ask for it.
+            if !config.respondsToSelector(sel!(_setAdditionalSupportedImageTypes:)) {
+                return None;
+            }
+            let types = NSArray::from_slice(&[ns_string!("com.apple.icns")]);
+            let _: () = msg_send![&config, _setAdditionalSupportedImageTypes: &*types];
+        }
         let frame = NSRect::new(NSPoint::ZERO, NSSize::new(width.into(), height.into()));
         let view = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, &config);
         view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));

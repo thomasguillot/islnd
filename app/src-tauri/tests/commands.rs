@@ -1247,11 +1247,12 @@ fn a_chosen_picture_comes_back_without_its_path() {
     };
 
     assert_eq!(f.ok("choose_picture", json!({})), Value::Null);
-    let kinds: [&[u8]; 4] = [
+    let kinds: [&[u8]; 5] = [
         &png(32),
         &[0xFF, 0xD8, 0xFF, 0xE0],
         b"RIFF\0\0\0\0WEBPVP8 ",
         b"<?xml version=\"1.0\"?>\n<svg></svg>",
+        b"icns\0\0\0\x08",
     ];
     for bytes in kinds {
         // The name is wrong on purpose: the contents decide.
@@ -1270,6 +1271,14 @@ fn a_chosen_picture_comes_back_without_its_path() {
     large.resize(3 * 1024 * 1024 + 1, 0);
     assert_eq!(
         choose("b.png", &large).unwrap_err()["code"],
+        "picture_too_large"
+    );
+    let mut icon = b"icns".to_vec();
+    icon.resize(10 << 20, 0);
+    assert!(choose("c.icns", &icon).is_ok());
+    icon.push(0);
+    assert_eq!(
+        choose("c.icns", &icon).unwrap_err()["code"],
         "picture_too_large"
     );
 
@@ -1621,7 +1630,13 @@ fn a_dropped_picture_is_read_like_a_chosen_one() {
     let script =
         b"<svg xmlns='http://www.w3.org/2000/svg'><script href='http://127.0.0.1/x'/></svg>";
 
-    for drawn in [&png(64)[..], b"<svg></svg>", b"\0\0\x01\0\x01\0", script] {
+    for drawn in [
+        &png(64)[..],
+        b"<svg></svg>",
+        b"\0\0\x01\0\x01\0",
+        b"icns",
+        script,
+    ] {
         let url = read(drawn).unwrap();
         assert!(url.as_str().unwrap().starts_with("data:image/png;base64,"));
         assert_eq!(data_url_bytes(&url), png(824));
@@ -1630,8 +1645,13 @@ fn a_dropped_picture_is_read_like_a_chosen_one() {
 
     f.mac.drawn.lock().unwrap().clear();
     let mut large = b"<svg>".to_vec();
-    large.resize((3 << 20) + 1, b' ');
+    large.resize((1 << 20) + 1, b' ');
     assert_eq!(read(&large).unwrap_err()["code"], "picture_too_large");
+    for mark in [&b"GIF89a"[..], b"icns"] {
+        let mut vast = mark.to_vec();
+        vast.resize((10 << 20) + 9, 0);
+        assert_eq!(read(&vast).unwrap_err()["code"], "picture_too_large");
+    }
     for broken in [&b""[..], b"GIF89a", b"plain text"] {
         assert_eq!(read(broken).unwrap_err()["code"], "picture_unsupported");
     }

@@ -4,10 +4,10 @@ use quick_xml::{
     events::{BytesStart, Event},
 };
 
-use super::{LONGEST_SIDE, PICTURE_LIMIT};
+use super::{ICNS_LIMIT, LONGEST_SIDE, PICTURE_LIMIT, icns};
 
 pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
-pub const ICO: &[u8] = &[0, 0, 1, 0];
+const ICO: &[u8] = &[0, 0, 1, 0];
 
 const MOST_STRETCHED: f64 = 20.0;
 // More than this isn't worth decoding.
@@ -22,12 +22,30 @@ pub struct Source {
     pub height: u32,
 }
 
+/// Whether it is of a kind that can be drawn, going by its contents.
+pub fn can_be_drawn(picture: &[u8]) -> bool {
+    bitmap(picture).is_some()
+        || picture.starts_with(ICO)
+        || picture.starts_with(icns::MARK)
+        || is_svg(picture)
+}
+
 pub fn is_too_large(picture: &[u8]) -> bool {
+    exceeds(picture, PICTURE_LIMIT)
+}
+
+/// As above, for what `read` gave: a bitmap may have come out of an ICNS.
+pub fn is_too_large_to_draw(picture: &[u8]) -> bool {
+    exceeds(picture, ICNS_LIMIT)
+}
+
+fn exceeds(picture: &[u8], bitmap_limit: usize) -> bool {
     match bitmap(picture) {
         Some((_, sides)) => {
             let (width, height) = sides.unwrap_or_default();
-            picture.len() > PICTURE_LIMIT || width.max(height) > PIXEL_LIMIT
+            picture.len() > bitmap_limit || width.max(height) > PIXEL_LIMIT
         }
+        None if picture.starts_with(icns::MARK) => picture.len() > ICNS_LIMIT,
         None => picture.len() > DRAWING_LIMIT,
     }
 }
@@ -39,30 +57,41 @@ pub fn mime(picture: &[u8]) -> &'static str {
         Some((ImageKind::Webp, _)) => "image/webp",
         Some(_) => "image/png",
         None if picture.starts_with(ICO) => "image/x-icon",
+        None if picture.starts_with(icns::MARK) => "image/x-icns",
         None => "image/svg+xml",
     }
 }
 
-/// An SVG fills the longest side. An ICO gives its largest image. That and every other picture is
-/// only ever made smaller.
-pub fn read(picture: &[u8]) -> Option<Source> {
-    let longest = f64::from(LONGEST_SIDE);
-    let shrunk = |(width, height): (u32, u32)| {
-        let scale = (longest / f64::from(width.max(height))).min(1.0);
-        ((width.into(), height.into()), scale)
-    };
-    let (bytes, (width, height), scale) = if let Some((_, sides)) = bitmap(picture) {
-        let (sides, scale) = shrunk(sides?);
-        (picture.to_owned(), sides, scale)
+/// What to draw, and what to try if that fails, which only an ICNS has. An SVG fills the longest
+/// side. An ICO or ICNS gives its largest image. That and every other picture is only ever made
+/// smaller.
+pub fn read(picture: &[u8]) -> Vec<Source> {
+    let images = if let Some((_, sides)) = bitmap(picture) {
+        sides
+            .map(|sides| (picture.to_owned(), sides))
+            .into_iter()
+            .collect()
     } else if picture.starts_with(ICO) {
-        let (image, sides) = largest(picture)?;
-        let (sides, scale) = shrunk(sides);
-        (image, sides, scale)
+        largest(picture).into_iter().collect()
+    } else if picture.starts_with(icns::MARK) {
+        icns::largest(picture)
     } else {
-        let (width, height) = svg_size(picture)?;
-        let scale = longest / width.max(height);
-        (picture.to_owned(), (width, height), scale)
+        let drawing = svg_size(picture).and_then(|sides| {
+            let scale = f64::from(LONGEST_SIDE) / sides.0.max(sides.1);
+            scaled(picture.to_owned(), sides, scale)
+        });
+        return drawing.into_iter().collect();
     };
+    images
+        .into_iter()
+        .filter_map(|(image, (width, height))| {
+            let scale = f64::from(LONGEST_SIDE) / f64::from(width.max(height));
+            scaled(image, (width.into(), height.into()), scale.min(1.0))
+        })
+        .collect()
+}
+
+fn scaled(bytes: Vec<u8>, (width, height): (f64, f64), scale: f64) -> Option<Source> {
     let usable = |side: f64| side > 0.0 && side.is_finite();
     let stretched = width.max(height) / width.min(height);
     if !usable(width) || !usable(height) || stretched > MOST_STRETCHED {
@@ -88,11 +117,7 @@ fn largest(ico: &[u8]) -> Option<(Vec<u8>, (u32, u32))> {
             let image = ico.get(start..start.checked_add(little(entry, 8)? as usize)?)?;
             Some((entry, image, sides(image)?))
         })
-        .filter(|(_, _, (width, height))| {
-            [width, height]
-                .iter()
-                .all(|side| (1..=PIXEL_LIMIT).contains(*side))
-        })
+        .filter(|(_, _, sides)| are_usable(*sides))
         .max_by_key(|(_, image, (width, height))| (width * height, image.len()))?;
     if image.starts_with(PNG) {
         return Some((image.to_owned(), (width, height)));
@@ -102,6 +127,12 @@ fn largest(ico: &[u8]) -> Option<(Vec<u8>, (u32, u32))> {
     alone.extend(22_u32.to_le_bytes());
     alone.extend(image);
     Some((alone, (width, height)))
+}
+
+pub fn are_usable((width, height): (u32, u32)) -> bool {
+    [width, height]
+        .iter()
+        .all(|side| (1..=PIXEL_LIMIT).contains(side))
 }
 
 // The image's own word, as the list in front is often wrong. A bitmap counts its mask as well.
@@ -120,6 +151,19 @@ pub fn png_sides(png: &[u8]) -> Option<(u32, u32)> {
 
 fn little(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(*bytes.get(at..)?.first_chunk()?))
+}
+
+fn is_svg(bytes: &[u8]) -> bool {
+    let start = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let start = start.trim_ascii_start();
+    let is_markup = start.starts_with(b"<?xml")
+        || start.starts_with(b"<!--")
+        || start.starts_with(b"<!DOCTYPE svg")
+        || start.starts_with(b"<svg");
+    is_markup
+        && start[..start.len().min(4096)]
+            .windows(4)
+            .any(|w| w == b"<svg")
 }
 
 // From what its first element says.
@@ -161,7 +205,9 @@ mod tests {
     use super::read;
 
     fn size(picture: &[u8]) -> Option<(u32, u32)> {
-        read(picture).map(|source| (source.width, source.height))
+        read(picture)
+            .first()
+            .map(|source| (source.width, source.height))
     }
 
     fn of(attributes: &str) -> Option<(u32, u32)> {
@@ -170,20 +216,20 @@ mod tests {
 
     #[test]
     fn the_size_keeps_the_proportions() {
-        assert_eq!(of("viewBox='0 0 100 50'"), Some((824, 412)));
-        assert_eq!(of("viewBox=' -5,-5\n10 , 20 '"), Some((412, 824)));
-        assert_eq!(of("width='50px' height='100'"), Some((412, 824)));
-        assert_eq!(of("width='1000000' height='1000000'"), Some((824, 824)));
+        assert_eq!(of("viewBox='0 0 100 50'"), Some((1024, 512)));
+        assert_eq!(of("viewBox=' -5,-5\n10 , 20 '"), Some((512, 1024)));
+        assert_eq!(of("width='50px' height='100'"), Some((512, 1024)));
+        assert_eq!(of("width='1000000' height='1000000'"), Some((1024, 1024)));
         // Without both sides the view box decides, as it does in a browser.
         for sides in ["width='9'", "width='1in' height='1in'", "width='auto'"] {
             let attributes = format!("{sides} viewBox='0 0 100 50'");
-            assert_eq!(of(&attributes), Some((824, 412)), "{sides}");
+            assert_eq!(of(&attributes), Some((1024, 512)), "{sides}");
         }
     }
 
     #[test]
     fn an_svg_without_usable_proportions_is_refused() {
-        assert_eq!(of("viewBox='0 0 200 10'"), Some((824, 41)));
+        assert_eq!(of("viewBox='0 0 200 10'"), Some((1024, 51)));
         for attributes in [
             "",
             "width='9'",

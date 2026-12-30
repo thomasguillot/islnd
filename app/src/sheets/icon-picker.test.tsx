@@ -1,11 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { svgDataUrl, tileSvg } from "@islnd/ui";
 import { colorFor } from "../icon/choice";
 import { anApp } from "../test/apps";
 import { backend, isOn, library, renderPage, resetBackend } from "../test/page";
 import { passTime } from "../test/time";
 import { aPicture } from "../test/pictures";
+
+beforeAll(() => import("./app/IconSheet"));
 
 beforeEach(() => {
   resetBackend(anApp("Gmail"));
@@ -519,6 +521,8 @@ describe("a picture", () => {
     ["drop", "an SVG", "image/svg+xml", "<svg><script>alert(1)</script></svg>"],
     ["paste", "an SVG", "image/svg+xml", "<svg/>"],
     ["drop", "an ICO", "image/x-icon", "ico"],
+    ["drop", "an ICNS", "image/icns", "icns"],
+    ["paste", "an ICNS", "", "icns"],
     ["paste", "a file without a type", "", "<svg/>"],
   ])("comes from a %s of %s, read by the maker", async (how, _, type, contents) => {
     const { user } = await start();
@@ -534,7 +538,7 @@ describe("a picture", () => {
     const { user } = await start();
     await user.click(kind("Picture"));
     const large = file();
-    Object.defineProperty(large, "size", { value: 3 * 1024 * 1024 + 1 });
+    Object.defineProperty(large, "size", { value: 10 * 1024 * 1024 + 1 });
     give("drop", large);
     expect((await sheet().findByRole("alert")).textContent).toContain("too large");
     expect(backend.readPicture).not.toHaveBeenCalled();

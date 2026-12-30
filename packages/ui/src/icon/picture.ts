@@ -3,7 +3,8 @@ import { readRaster, type Size } from "./raster";
 
 export type Picture = Size & { dataUrl: string };
 
-const largestFile = 3 * 1024 * 1024;
+// Enough for 1024 px of an icon, even as noise.
+const largestFile = 6 * 1024 * 1024;
 const longestRatio = 20;
 
 function decode(body: string): Uint8Array {
