@@ -99,6 +99,39 @@ describe("an open app", () => {
     expect(backend.changeApp).not.toHaveBeenCalled();
   });
 
+  test("that quits after all, once confirmed in its page, stops being said not to", async () => {
+    backend.quitApp.mockRejectedValueOnce({ code: "still_open", detail: null });
+    const { user } = await start({ open: true });
+    await user.type(field("Name"), "!");
+    await later();
+    await user.click(button("Quit and save"));
+    await sheet().findByRole("alert");
+    await act(async () => appsRefreshed());
+    expect(sheet().getByRole("alert").textContent).toContain("didn't quit");
+
+    library.apps = [{ ...library.apps[0]!, open: false }];
+    await act(async () => appsRefreshed());
+    expect(sheet().queryByRole("alert")).toBeNull();
+    expect(field("Name").value).toBe("Gmail!");
+    await later();
+    await user.click(button("Save"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(backend.quitApp).toHaveBeenCalledOnce();
+  });
+
+  test("that quits after all is no longer said not to in the question either", async () => {
+    backend.quitApp.mockRejectedValueOnce({ code: "still_open", detail: null });
+    const { user } = await start({ open: true });
+    await user.click(button("Delete app…"));
+    const question = within(screen.getByRole("dialog", { name: "Delete Gmail?" }));
+    await user.click(question.getByRole("button", { name: "Quit and delete" }));
+    await question.findByRole("alert");
+    library.apps = [{ ...library.apps[0]!, open: false }];
+    await act(async () => appsRefreshed());
+    expect(question.queryByRole("alert")).toBeNull();
+    expect(question.getByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+
   test("a press meant for Save never quits an app that turns out to be open", async () => {
     backend.changeApp.mockRejectedValue({ code: "app_open", detail: null });
     const { user } = await start();
