@@ -120,6 +120,10 @@ export function paintOptions(
       if (front) drawSvg(front, el, selectedColor, x, y, r.width, r.height, redraw)
       return
     }
+    if (el instanceof HTMLImageElement) {
+      for (const ctx of [back, front]) if (ctx) drawDom(ctx, el, { origin: o, onStale: redraw })
+      return
+    }
     if (back && st.display !== 'contents' && r.width > 1 && r.height > 1) {
       // (Read on every frame of a lens that moves: a style is asked for only what it takes to know that nothing shows.)
       const fill = st.backgroundColor

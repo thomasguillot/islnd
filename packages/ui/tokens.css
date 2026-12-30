@@ -23,6 +23,7 @@
   --glass-track: #e6e4e0;
   --glass-chosen: #ffffff;
   --glass-hover: #1c1b1914;
+  --glass-dim: #1c1b191a;
   --glass-shadow: 0 16px 36px #00000014, 0 28px 70px #00000033;
   --glass-bead: linear-gradient(145deg, #ffffff73, #ffffff00 45%, #00000000 60%, #0000002e);
 
@@ -96,6 +97,7 @@
     --glass-track: #33312e;
     --glass-chosen: #55524d;
     --glass-hover: #ffffff1f;
+    --glass-dim: #0000004d;
     --glass-shadow: 0 16px 36px #0000003d, 0 28px 70px #00000066;
 
     --row: #2b2a28;

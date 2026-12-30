@@ -331,12 +331,13 @@ test("another icon clears what went wrong, and focus comes back to Change icon",
   await user.click(button("Make app"));
   await sheet().findByRole("alert");
   await user.click(button("Change icon"));
-  await user.click(await sheet().findByRole("button", { name: "Back" }));
+  await screen.findByRole("dialog", { name: "Change icon" });
+  await user.keyboard("{Escape}");
   expect(document.activeElement).toBe(button("Change icon"));
   expect(sheet().getByRole("alert")).toBeTruthy();
   await user.click(button("Change icon"));
-  await user.click(await sheet().findByRole("radio", { name: "Symbol" }));
-  await user.click(button("Back"));
+  await user.click(await screen.findByRole("radio", { name: "Symbol" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
   expect(sheet().queryByRole("alert")).toBeNull();
   expect(document.activeElement).toBe(button("Change icon"));
 });
@@ -465,8 +466,8 @@ describe("a site that can't be reached", () => {
     await waitFor(() => expect(line()).toBeTruthy());
     backend.lookUpSite.mockResolvedValue({ ...nothing, answered: true });
     await user.click(button("Change icon"));
-    await user.click(await sheet().findByRole("button", { name: "Look again" }));
-    await user.click(sheet().getByRole("button", { name: "Back" }));
+    await user.click(await screen.findByRole("button", { name: "Look again" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(line()).toBeNull();
   });
 

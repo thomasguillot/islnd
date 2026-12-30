@@ -1,4 +1,4 @@
-// jsdom can't show where WebKit really puts focus, or what a held key does there. Run with: pnpm check:focus
+// jsdom can't show where WebKit really puts focus, what a held key does there, or what the glass draws. Run with: pnpm check:focus
 import { fileURLToPath } from "node:url";
 import { webkit } from "playwright-core";
 import { createServer } from "vite";
@@ -153,12 +153,67 @@ for (const [size, scene] of [["", "scene=refused"], [" with large text", "scene=
     }
   }, { viewport: { width: 720, height: 520 }, read });
 }
-await check("icon picked", "scene=4", "Change icon", async ({ button, settings, press }) => {
+const pickIcon = async ({ page, button, settings }) => {
   await settings("Gmail");
   await button("Change icon").click();
-  await button("Back").waitFor();
-  await press("Escape");
+  await page.getByRole("dialog", { name: "Change icon" }).waitFor();
+  await page.waitForTimeout(settle);
+};
+await check("icon sheet opened", "scene=4", "Site", pickIcon);
+await check("icon sheet left with Escape", "scene=4", "Change icon", async (tools) => {
+  await pickIcon(tools);
+  await tools.press("Escape");
 });
+await check("icon sheet left with Cancel", "scene=4", "Change icon", async (tools) => {
+  await pickIcon(tools);
+  await tools.page.getByRole("dialog", { name: "Change icon" }).getByRole("button", { name: "Cancel" }).click();
+});
+await check("icon saved with Return", "scene=4", "Change icon", async (tools) => {
+  await pickIcon(tools);
+  await tools.page.getByRole("radio", { name: "Letter", exact: true }).click();
+  await tools.page.getByLabel("Letter", { exact: true }).last().focus();
+  await tools.press("Enter");
+});
+await check("both sheets left with Escape", "scene=4", "Options for Gmail", async (tools) => {
+  await pickIcon(tools);
+  await tools.press("Escape");
+  await tools.page.waitForTimeout(settle);
+  await tools.press("Escape");
+});
+await check("focus stays in the icon sheet", "scene=4", "none outside", async (tools) => {
+  await pickIcon(tools);
+  await tools.page.evaluate(() => {
+    window.outside = [];
+    document.addEventListener("focusin", ({ target }) => {
+      const sheet = target.closest("[role=dialog]")?.getAttribute("aria-label");
+      if (sheet !== "Change icon") window.outside.push(sheet ?? target.tagName);
+    });
+  });
+  for (let at = 0; at < 8; at += 1) await tools.press("Tab");
+}, { read: () => window.outside.join(", ") || "none outside" });
+
+await check("icon under the pressed glass", "scene=4", "still there", async (tools) => {
+  await pickIcon(tools);
+  const { page } = tools;
+  const { x, y, width, height } = await page.getByTestId("kind-letter").boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(settle);
+  const picture = await page.screenshot({ clip: { x, y, width, height } });
+  await page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [image.width, image.height];
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    let colored = 0;
+    for (let at = 0; at < pixels.length; at += 4) colored += Math.max(...pixels.slice(at, at + 3)) - Math.min(...pixels.slice(at, at + 3)) > 60;
+    window.isIconThere = document.querySelector("[data-glass-moving], [data-glass-traveling]") && colored > pixels.length / 16;
+  }, picture.toString("base64"));
+}, { read: () => (window.isIconThere ? "still there" : "gone") });
 
 await check("menu left with Tab", "scene=4", "Options for Gmail", async ({ page, button, press }) => {
   await button("Options for Gmail").focus();
@@ -214,17 +269,20 @@ const noteFrames = () => {
     for (const element of document.querySelectorAll("[role=dialog], [role=menu], [role=dialog] button")) {
       const { left, top, width, height } = element.getBoundingClientRect();
       const { opacity, scale, translate } = getComputedStyle(element);
-      seen.add(`${element.getAttribute("aria-label") ?? element.labels?.[0]?.innerText ?? element.innerText} ${[left, top, width, height].map(Math.round)} ${opacity} ${scale} ${translate}`);
+      const sheet = element.matches("button") ? element.closest("[role=dialog]").getAttribute("aria-label") : "sheet";
+      seen.add(`${sheet}: ${element.getAttribute("aria-label") ?? element.labels?.[0]?.innerText ?? element.innerText} ${[left, top, width, height].map(Math.round)} ${opacity} ${scale} ${translate}`);
     }
     requestAnimationFrame(note);
   };
   note();
 };
-await check("sheet and switch with Reduce motion", "scene=4", "each in one place", async ({ page, settings }) => {
+await check("sheet and switch with Reduce motion", "scene=4", "each in one place", async ({ page, button, settings }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(noteFrames);
   await settings("Gmail");
   await page.getByRole("switch", { name: "Tabs" }).click();
+  await button("Change icon").click();
+  await page.getByRole("dialog", { name: "Change icon" }).waitFor();
 }, {
   read: () => {
     const places = {};

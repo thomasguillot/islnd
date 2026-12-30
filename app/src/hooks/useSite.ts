@@ -35,8 +35,16 @@ export function useSite() {
     setLooked({ address, isLooking: false, ...found });
   }, []);
 
+  const goBack = useCallback(
+    (before: Looked | null) => {
+      stop();
+      setLooked(before);
+    },
+    [stop],
+  );
+
   useEffect(() => stop, [stop]);
-  return { looked, look, stop };
+  return { looked, look, stop, goBack };
 }
 
 export type SiteLook = ReturnType<typeof useSite>;

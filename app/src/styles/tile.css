@@ -21,6 +21,18 @@
   height: 124.272%;
 }
 
+.plus {
+  position: absolute;
+  inset: 0;
+  width: 2.625rem;
+  height: 2.625rem;
+  margin: auto;
+  fill: none;
+  stroke: var(--sub);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
 .is-default .drawing::before {
   content: "";
   position: absolute;

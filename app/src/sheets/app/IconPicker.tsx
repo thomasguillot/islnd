@@ -1,8 +1,7 @@
 import { Button } from "@islnd/glass";
 import { isCustomColor } from "@islnd/ui";
 import { findSymbol } from "@islnd/ui/symbols";
-import { CaretLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { choosePicture, type Failure } from "../../bindings";
 import type { AppDraft } from "../../hooks/useAppDraft";
@@ -16,12 +15,11 @@ import { PicturePanel } from "./PicturePanel";
 import { SitePanel } from "./SitePanel";
 import { SymbolPanel } from "./SymbolPanel";
 
-type Props = { draft: AppDraft; onPick: (choice: IconChoice) => void; onBack: () => void };
+type Props = { draft: AppDraft; onPick: (choice: IconChoice) => void; onCancel: () => void; onSave: () => void };
 
-/** The second page of the sheet. It is loaded when it is needed, with all the symbols. */
-export default function IconPicker({ draft, onPick, onBack }: Props) {
+export function IconPicker({ draft, onPick, onCancel, onSave }: Props) {
   const { t } = useTranslation();
-  const page = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLFormElement>(null);
   const [isTaking, setTaking] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const { choice, sources, icon } = draft;
@@ -95,17 +93,21 @@ export default function IconPicker({ draft, onPick, onBack }: Props) {
     event.dataTransfer.dropEffect = "copy";
   }
 
+  /** Return in the search is meant for the symbols. It must not save the one from before. */
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === "Enter" && (event.target as HTMLInputElement).type === "search") event.preventDefault();
+  }
+
   return (
-    <div
+    <form
       ref={page}
       className="picker"
+      noValidate
+      onSubmit={(event) => event.preventDefault()}
+      onKeyDown={onKeyDown}
       onDragOver={onDragOver}
       onDrop={(event) => takeFile(event, event.dataTransfer.files)}
     >
-      <Button isSmall className="back" onClick={onBack}>
-        <CaretLeft aria-hidden />
-        {t("icon.back")}
-      </Button>
       <div className="picker-body">
         <AppIcon draft={draft} />
         <div className="picker-choices">
@@ -136,6 +138,12 @@ export default function IconPicker({ draft, onPick, onBack }: Props) {
           )}
         </div>
       </div>
-    </div>
+      <div className="actions">
+        <Button onClick={onCancel}>{t("actions.cancel")}</Button>
+        <Button type="submit" kind="main" aria-disabled={isTaking} onClick={() => !isTaking && onSave()}>
+          {t("sheet.save")}
+        </Button>
+      </div>
+    </form>
   );
 }

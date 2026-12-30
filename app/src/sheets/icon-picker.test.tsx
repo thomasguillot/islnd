@@ -13,7 +13,8 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(220);
 });
 
-const sheet = () => within(screen.getByRole("dialog"));
+const sheet = () => within(screen.getAllByRole("dialog").at(-1)!);
+const picker = () => screen.findByRole("dialog", { name: "Change icon" });
 const kind = (name: string) => sheet().getByRole("radio", { name });
 const color = (name: string) => sheet().getByRole("radio", { name });
 const from = () => sheet().getByTestId("app-icon").getAttribute("data-from");
@@ -27,26 +28,101 @@ async function start() {
   await user.type(sheet().getByRole("combobox"), "example.com{Enter}");
   passTime(600);
   await user.click(sheet().getByRole("button", { name: "Change icon" }));
-  await sheet().findByRole("button", { name: "Back" });
+  await picker();
   return { user };
 }
 
 async function make(user: Awaited<ReturnType<typeof start>>["user"]) {
-  await user.click(sheet().getByRole("button", { name: "Back" }));
+  await user.click(sheet().getByRole("button", { name: "Save" }));
   await user.click(sheet().getByRole("button", { name: "Make app" }));
   await waitFor(() => expect(backend.makeApp).toHaveBeenCalled());
   return backend.makeApp.mock.calls.at(-1)![0];
 }
 
-test("Back goes to the form, with focus on Change icon, and so does Escape", async () => {
-  const { user } = await start();
-  for (const leave of [() => user.click(sheet().getByRole("button", { name: "Back" })), () => user.keyboard("{Escape}")]) {
-    await leave();
+describe("the sheet on the sheet", () => {
+  const isInert = (element: HTMLElement | null): boolean => element !== null && (Boolean(element.inert) || isInert(element.parentElement));
+  const iconBelow = () => screen.getAllByTestId("app-icon")[0]!.querySelector("img")!.src;
+
+  test("opens on the app's own, which keeps what was typed", async () => {
+    const { user } = await start();
+    await user.click(sheet().getByRole("button", { name: "Cancel" }));
+    const name = sheet().getByRole<HTMLInputElement>("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Pomelo");
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await picker();
+    expect(name.isConnected).toBe(true);
+    expect(name.value).toBe("Pomelo");
+    expect(isInert(name)).toBe(true);
+    await user.keyboard("{Escape}");
+    expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Name" })).toBe(name);
+    expect(isInert(name)).toBe(false);
+  });
+
+  test.each(["Cancel", "Escape"])("%s drops the changes and closes only this one, with focus on Change icon", async (how) => {
+    const { user } = await start();
+    const before = iconBelow();
+    await user.click(kind("Letter"));
+    await user.click(color("Pink"));
+    expect(drawing()).not.toBe(before);
+    expect(iconBelow()).toBe(before);
+    if (how === "Escape") await user.keyboard("{Escape}");
+    else await user.click(sheet().getByRole("button", { name: "Cancel" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(drawing()).toBe(before);
     const change = sheet().getByRole("button", { name: "Change icon" });
     expect(document.activeElement).toBe(change);
     await user.click(change);
-    await sheet().findByRole("button", { name: "Back" });
-  }
+    await picker();
+    expect(drawing()).toBe(before);
+  });
+
+  test("Save gives the icon to the sheet below, which makes the app", async () => {
+    const { user } = await start();
+    await user.click(kind("Letter"));
+    await user.click(color("Pink"));
+    const wanted = drawing();
+    await user.click(sheet().getByRole("button", { name: "Save" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(drawing()).toBe(wanted);
+    expect(document.activeElement).toBe(sheet().getByRole("button", { name: "Change icon" }));
+    expect(backend.makeApp).not.toHaveBeenCalled();
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await picker();
+    expect(color("Pink")).toHaveProperty("checked", true);
+  });
+
+  test("Return in the search doesn't save", async () => {
+    const { user } = await start();
+    await user.click(kind("Symbol"));
+    await user.type(sheet().getByRole("searchbox"), "mail{Enter}");
+    expect(await picker()).toBeTruthy();
+  });
+
+  test("Save waits for a picture that is on its way", async () => {
+    const { user } = await start();
+    await user.click(kind("Picture"));
+    let answer!: (picture: string) => void;
+    backend.choosePicture.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
+    await user.click(sheet().getByRole("button", { name: "Save" }));
+    expect(await picker()).toBeTruthy();
+    await act(async () => answer(aPicture));
+    await user.click(sheet().getByRole("button", { name: "Save" }));
+    expect(from()).toBe("picture");
+  });
+
+  test("Cancel also takes back what the site answered meanwhile", async () => {
+    const { user } = await start();
+    await user.click(kind("Site"));
+    const before = iconBelow();
+    backend.lookUpSite.mockResolvedValueOnce({ url: "", name: "Example", icon: { dataUrl: aPicture, kind: "png" }, answered: true });
+    await user.click(sheet().getByRole("button", { name: "Look again" }));
+    await waitFor(() => expect(from()).toBe("site"));
+    await user.click(sheet().getByRole("button", { name: "Cancel" }));
+    expect(drawing()).toBe(before);
+    expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Name" }).value).toBe("example.com");
+  });
 });
 
 describe("a symbol", () => {
@@ -484,7 +560,7 @@ test("an app keeps its icon until another one is chosen", async () => {
   await user.click(await screen.findByRole("button", { name: "Options for Mail" }));
   await user.click(screen.getByRole("menuitem", { name: "Settings…" }));
   await user.click(await sheet().findByRole("button", { name: "Change icon" }));
-  await sheet().findByRole("button", { name: "Back" });
+  await picker();
   expect(isOn(kind("Letter"))).toBe(true);
   expect(color("Teal")).toHaveProperty("checked", true);
   await user.click(color("Red"));
@@ -492,7 +568,7 @@ test("an app keeps its icon until another one is chosen", async () => {
   await user.click(color("Teal"));
   expect(from()).toBe("kept");
   await user.click(color("Red"));
-  await user.click(sheet().getByRole("button", { name: "Back" }));
+  await user.click(sheet().getByRole("button", { name: "Save" }));
   await user.click(sheet().getByRole("button", { name: "Save" }));
   await waitFor(() => expect(backend.changeApp).toHaveBeenCalledOnce());
   expect(backend.changeApp.mock.calls[0]![1].iconDesign).toMatchObject({ kind: "letter", color: "red" });
@@ -502,13 +578,13 @@ describe("the Letter choice", () => {
   const letterOf = () => decodeURIComponent(sheet().getByTestId("kind-letter").querySelector("img")!.src);
   const drawn = (letter: string, picked: string) =>
     decodeURIComponent(svgDataUrl(tileSvg({ kind: "letter", letter, color: picked as "red" }, "default", 512)));
-  const back = (user: Awaited<ReturnType<typeof start>>["user"]) => user.click(sheet().getByRole("button", { name: "Back" }));
+  const save = (user: Awaited<ReturnType<typeof start>>["user"]) => user.click(sheet().getByRole("button", { name: "Save" }));
 
   async function rename(user: Awaited<ReturnType<typeof start>>["user"], name: string) {
-    await back(user);
+    await save(user);
     fireEvent.input(sheet().getByRole("textbox", { name: "Name" }), { target: { value: name } });
     await user.click(sheet().getByRole("button", { name: "Change icon" }));
-    await sheet().findByRole("button", { name: "Back" });
+    await picker();
   }
 
   test.each([
@@ -545,7 +621,7 @@ describe("the Letter choice", () => {
 
   test("the large icon follows the name while it is typed", async () => {
     const { user } = await start();
-    await back(user);
+    await save(user);
     const name = sheet().getByRole("textbox", { name: "Name" });
     await user.clear(name);
     await user.type(name, "P");
