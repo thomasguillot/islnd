@@ -4,7 +4,7 @@ import { apca, fade, toRgb, wcag } from "./contrast.fixture";
 
 const css = readFileSync(new URL("../tokens.css", import.meta.url), "utf8");
 const [light = "", dark = ""] = css.split("@media (prefers-color-scheme: dark)");
-const translucent = ["pill-light", "pill-shadow"];
+const translucent = ["pill-light", "pill-shadow", "glass-hover", "glass-shadow", "glass-bead"];
 const setByScripts = ["--progress"];
 const isPlain = /^(?:-?[\d.]+(?:px|rem|em|%)?|"[^#]*|-apple-system.*)$/;
 
@@ -63,6 +63,10 @@ const pairs: [front: string, ground: string, use: keyof typeof uses][] = [
   ["row-bad", "row", "text"],
   ["row-edge", "row", "shape"],
   ["edge", "row", "grayed"],
+  ["glass-bad", "bg", "text"],
+  ["glass-edge", "bg", "shape"],
+  ["ink", "glass-track", "text"],
+  ["ink", "glass-chosen", "text"],
 ];
 const decorative = ["line", "track-edge"];
 

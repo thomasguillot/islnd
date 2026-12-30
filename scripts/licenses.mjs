@@ -132,6 +132,14 @@ export function textsFor(found, shared) {
   throw new Error(`${found.name} ${found.version}: no license text for ${found.license || "(no license)"}`);
 }
 
+/** What packages/glass was copied from, and what that in turn was made from. */
+const glass = [
+  ["Liquid Glass UI (MIT)", "packages/glass/LICENSE"],
+  ["Liquid Glass by moerat and Glass HQ (MIT)", "packages/glass/licenses/moerat-liquid-glass.txt"],
+  ["Glisse (MIT)", "packages/glass/licenses/glisse.txt"],
+  ["Liquid Glass Studio (MIT)", "packages/glass/licenses/liquid-glass-studio.txt"],
+];
+
 export function document(root) {
   const packages = gather(root);
   const mozilla = packages.flatMap(ownFiles).find((text) => /^Mozilla Public License,? [Vv]ersion 2\.0/.test(text));
@@ -161,6 +169,7 @@ islnd and the apps it makes include:
 
   Phosphor Icons ${phosphor} (MIT)
   Google Sans Flex (OFL-1.1)
+${glass.map(([name]) => `  ${name}`).join("\n")}
 
 npm packages:
 
@@ -191,6 +200,8 @@ ${line}
 Google Sans Flex (OFL-1.1)
 
 ${shipped("packages/ui/licenses/google-sans-flex.txt")}
+
+${glass.map(([name, file]) => `${line}\n\n${name}\n\n${shipped(file)}`).join("\n\n")}
 
 ${[...users].map(([text, by]) => `${line}\n\nUsed by ${by.join(", ")}:\n\n${text}`).join("\n\n")}
 `;

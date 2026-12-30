@@ -54,6 +54,8 @@ for file in \
   assets/presets/gmail.icns assets/presets/gmail-classic.icns \
   assets/presets/docs.icns assets/presets/docs-classic.icns \
   LICENSE packages/ui/licenses/phosphor.txt packages/ui/licenses/google-sans-flex.txt \
+  packages/glass/LICENSE packages/glass/licenses/moerat-liquid-glass.txt \
+  packages/glass/licenses/glisse.txt packages/glass/licenses/liquid-glass-studio.txt \
   scripts/build-template.sh scripts/licenses.mjs scripts/check-registry.mjs; do
   [ -f "$root/$file" ] || fail "$root/$file is missing."
 done

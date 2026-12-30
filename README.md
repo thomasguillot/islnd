@@ -15,6 +15,7 @@ It runs on macOS 13 or later, on Apple silicon.
   website's name and icon, and `crates/islnd-make` is a command line tool that
   makes apps.
 - `packages/ui` holds the colors, type and icon artwork.
+- `packages/glass` holds the glass buttons, switches, fields, menus and sheets.
 
 ## What you need
 
@@ -68,4 +69,5 @@ pnpm --dir app exec playwright-core install webkit
 
 MIT, see [LICENSE](LICENSE). The app uses [Phosphor icons](https://phosphoricons.com)
 (MIT) and [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
-(SIL Open Font License). About islnd lists everything else it includes.
+(SIL Open Font License), and the glass components of
+[Liquid Glass UI](https://github.com/bilalgursen/liquid-glass) (MIT). About islnd lists everything else it includes.
