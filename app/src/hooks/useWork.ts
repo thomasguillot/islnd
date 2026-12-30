@@ -21,15 +21,15 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
   const [isBusy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const running = useRef(false);
-  const [hasQuit, setHasQuit] = useState(false);
+  // It was asked to quit for this change, and then did. Opening it by hand starts that over.
+  const [quit, setQuit] = useState<"no" | "asked" | "done">("no");
   const [wasRunning, setWasRunning] = useState(isRunning);
   // It may quit later, once a page of its own has been answered.
   if (wasRunning !== isRunning) {
     setWasRunning(isRunning);
-    if (!isRunning && failure?.code === "still_open") {
-      setFailure(null);
-      setHasQuit(true);
-    }
+    if (!isRunning && failure?.code === "still_open") setFailure(null);
+    if (isRunning) setQuit("no");
+    else if (quit === "asked") setQuit("done");
   }
   const isSlow = useSlow(isBusy);
   const mustQuit = isOpen || failure?.code === "app_open" || failure?.code === "still_open";
@@ -41,10 +41,11 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
     setBusy(true);
     try {
       if (mustQuit) {
+        setQuit("asked");
         await quitApp(id);
-        setHasQuit(true);
+        setQuit("done");
       }
-      await inTurn(id, () => change(hasQuit || mustQuit));
+      await inTurn(id, () => change(quit === "done" || mustQuit));
     } catch (error) {
       setFailure(error as Failure);
     } finally {
@@ -58,7 +59,7 @@ export function useWork({ id, isOpen, isRunning = isOpen, step, change }: Option
     isBusy,
     isSlow,
     mustQuit,
-    hasQuit,
+    hasQuit: quit === "done",
     failure: isBusy ? null : failure,
     forgetFailure: () => setFailure(null),
   };

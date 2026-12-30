@@ -110,6 +110,53 @@ test("it opens again when what couldn't be saved is discarded", async () => {
   await waitFor(() => expect(backend.openApp).toHaveBeenCalledExactlyOnceWith("gmail"));
 });
 
+test("it stays closed when the person opened and quit it again meanwhile", async () => {
+  const user = await start();
+  const seenAs = async (open: boolean) => {
+    library.apps = [anApp("Gmail", { open }), anApp("Work Docs")];
+    await act(async () => appsRefreshed());
+  };
+  backend.changeApp.mockRejectedValueOnce({ code: "unexpected", detail: null });
+  await ask("gmail");
+  await rename(user, "Gmail", "Mail");
+  library.apps = [anApp("Gmail"), anApp("Work Docs")];
+  await user.click(screen.getByRole("button", { name: "Quit and save" }));
+  await screen.findByRole("alert");
+  await seenAs(true);
+  await seenAs(false);
+  await settled();
+  await user.click(within(settingsOf("Gmail")!).getByRole("button", { name: "Cancel" }));
+  await user.click(await screen.findByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.openApp).not.toHaveBeenCalled();
+});
+
+test("it opens again when it quit late, after more was changed", async () => {
+  const user = await start();
+  backend.quitApp.mockRejectedValueOnce({ code: "still_open", detail: null });
+  await ask("gmail");
+  await rename(user, "Gmail", "Mail");
+  await user.click(screen.getByRole("button", { name: "Quit and save" }));
+  await screen.findByRole("alert");
+  await user.type(nameIn("Gmail"), "s");
+  library.apps = [anApp("Gmail"), anApp("Work Docs")];
+  await act(async () => appsRefreshed());
+  await settled();
+  await user.click(within(settingsOf("Gmail")!).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(backend.openApp).toHaveBeenCalledExactlyOnceWith("gmail"));
+});
+
+test("deleting the app gives focus to the one that took its place", async () => {
+  const user = await start();
+  await ask("gmail");
+  await settled();
+  await user.click(within(settingsOf("Gmail")!).getByRole("button", { name: "Delete app…" }));
+  await settled();
+  await user.click(within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: /^(Quit and delete|Delete)/ }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement?.textContent).toContain("Work Docs"));
+});
+
 test("leaving the settings of an app that never quit opens nothing", async () => {
   const user = await start();
   await ask("gmail");
