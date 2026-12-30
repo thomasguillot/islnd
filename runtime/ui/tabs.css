@@ -102,7 +102,7 @@ header:has(#download:not([hidden])) {
   font-weight: var(--weight-strong);
 }
 
-header:has([data-command="blocking"]:not([hidden])) {
+header:has([data-command="ask_about_blocking"]:not([hidden])) {
   --shield: 32px;
 }
 

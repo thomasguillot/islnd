@@ -131,7 +131,7 @@ impl Driver {
     pub fn has_shield(&self) -> bool {
         js(
             &self.toolbar,
-            "document.querySelector('[data-command=blocking]').hidden",
+            "document.querySelector('[data-command=ask_about_blocking]').hidden",
         ) == "false"
     }
 
@@ -207,7 +207,7 @@ impl Driver {
     }
 
     fn shield(&self) {
-        let named = "(b=>[b.ariaLabel,b.title,b.localName].join('|'))(document.querySelector('[data-command=blocking]'))";
+        let named = "(b=>[b.ariaLabel,b.title,b.localName].join('|'))(document.querySelector('[data-command=ask_about_blocking]'))";
         let label = "Ads and trackers are blocked";
         expect(
             "the shield says what it is",
@@ -223,15 +223,15 @@ impl Driver {
             }
         }
         let trail = trail.join(" ");
-        let in_order = trail.contains("new_tab blocking open_in_browser");
+        let in_order = trail.contains("new_tab ask_about_blocking open_in_browser");
         check("the Tab key reaches it", in_order, trail);
-        self.press_command("blocking");
+        self.press_command("ask_about_blocking");
         self.wait("the keyboard opens its question", || {
             self.sheet() == QUESTION
         });
         self.key("\u{1b}", 53, false);
         self.wait("Escape keeps blocking", || self.sheet().is_empty());
-        self.click_command("blocking");
+        self.click_command("ask_about_blocking");
         self.wait("so does the mouse", || self.sheet() == QUESTION);
         self.key("\r", 36, false);
         self.wait("and Return keeps blocking", || self.sheet().is_empty());
@@ -244,7 +244,7 @@ impl Driver {
     }
 
     pub fn turn_off(&self) {
-        self.click_command("blocking");
+        self.click_command("ask_about_blocking");
         self.until(|| self.sheet() == QUESTION);
         self.press_in_sheet("Turn Off for This App");
     }

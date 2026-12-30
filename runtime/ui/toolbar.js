@@ -49,7 +49,7 @@ download.addEventListener("mouseleave", () => renderDownload());
 download.addEventListener("focusout", () => setTimeout(renderDownload));
 
 const renderShield = (isBlocking) => {
-  const shield = button("blocking");
+  const shield = button("ask_about_blocking");
   const hadFocus = shield === document.activeElement;
   shield.hidden = !isBlocking;
   if (hadFocus && !isBlocking) focusButton("open_in_browser");

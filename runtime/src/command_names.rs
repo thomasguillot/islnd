@@ -8,7 +8,7 @@ pub const COMMANDS: [&str; 13] = [
     "select_tab",
     "close_tab",
     "show_download",
-    "blocking",
+    "ask_about_blocking",
     "open_in_browser",
     "open_address",
     "find",
