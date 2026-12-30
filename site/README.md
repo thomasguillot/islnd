@@ -82,4 +82,4 @@ Indexing is blocked for now. To allow it, set `indexable` to `true` in `src/site
 
 ## Licenses
 
-The licenses for the fonts and symbols are in `public/licenses`.
+The licenses for the fonts, the symbols, the glass and React are in `public/licenses`.
