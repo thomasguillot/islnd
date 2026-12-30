@@ -22,7 +22,7 @@ use super::{
     restart::stored,
 };
 
-const RULES: &str = include_str!("../../tests/fixtures/rules.json");
+pub const RULES: &str = include_str!("../../tests/fixtures/rules.json");
 const RULES_WITHOUT_ID: &str = include_str!("../../tests/fixtures/rules-without-id.json");
 const BLOCKS_ALL: &str = r#"[{"action":{"type":"block"},"trigger":{"url-filter":".*"}}]"#;
 const QUESTION: &str = "Ads and trackers are blocked in this app If a page doesn't work, turn this \
@@ -84,7 +84,7 @@ fn file_of(list: &str) -> PathBuf {
     files.find(is_it).expect("a compiled list")
 }
 
-fn name_lists(names: &[&str]) {
+pub fn name_lists(names: &[&str]) {
     let lists = names.iter().map(ToString::to_string).collect();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let checked = now.as_secs() + CHECKED.fetch_add(1, SeqCst);
@@ -102,7 +102,7 @@ fn calls_file() -> PathBuf {
     PathBuf::from(env::var_os("ISLND_PROGRAM").unwrap()).with_extension("calls")
 }
 
-fn calls() -> String {
+pub fn calls() -> String {
     fs::read_to_string(calls_file()).unwrap_or_default()
 }
 
@@ -117,7 +117,7 @@ fn many_rules() -> String {
 }
 
 impl Driver {
-    fn compile(&self, name: &'static str, json: String) {
+    pub fn compile(&self, name: &'static str, json: String) {
         let (send, receive) = channel();
         self.main(move |_| {
             islnd_rules::compile(&filters().compiled(), name, &json, move |done| {
@@ -128,7 +128,7 @@ impl Driver {
         assert_eq!(done, Ok(()));
     }
 
-    fn has_shield(&self) -> bool {
+    pub fn has_shield(&self) -> bool {
         js(
             &self.toolbar,
             "document.querySelector('[data-command=blocking]').hidden",
@@ -243,7 +243,7 @@ impl Driver {
         format!("{:?}", self.state().1.blocking_refused)
     }
 
-    fn turn_off(&self) {
+    pub fn turn_off(&self) {
         self.click_command("blocking");
         self.until(|| self.sheet() == QUESTION);
         self.press_in_sheet("Turn Off for This App");
@@ -422,16 +422,30 @@ impl Driver {
         name_lists(&["without-id"]);
         sleep(Duration::from_millis(500));
         let port = js(&self.site, "location.port");
-        self.go_to(&format!("http://shop.test:{port}/shop"), "Shop");
-        self.click(&self.site, "popup");
-        sleep(Duration::from_millis(1500));
-        expect(
-            "without its rule the identity site is blocked",
-            js(
-                &self.site,
-                "document.getElementById('state').textContent+' '+typeof signIn",
-            ),
-            "signed in by redirect undefined",
-        );
+        for (tabs, how, shop) in [
+            (true, "with tabs", "new-shop.test"),
+            (false, "without tabs", "newer-shop.test"),
+        ] {
+            self.set_tabs(tabs);
+            self.go_to(&format!("http://{shop}:{port}/shop"), "Shop");
+            self.click(&self.site, "popup");
+            self.click(&self.site, "unsized");
+            self.click(&self.site, "redirect");
+            sleep(Duration::from_millis(1500));
+            expect(
+                &format!("without its rule signing in fails {how}"),
+                format!(
+                    "{}, {} tabs, {} pop-ups",
+                    js(
+                        &self.site,
+                        "document.title+' '+state.textContent+' '+typeof signIn"
+                    ),
+                    self.tab_ids().len(),
+                    self.popups().len()
+                ),
+                "Shop signed out undefined, 1 tabs, 0 pop-ups",
+            );
+        }
+        self.set_tabs(true);
     }
 }

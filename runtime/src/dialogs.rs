@@ -109,7 +109,12 @@ pub fn prompt(
 }
 
 pub fn leave(site: u32, frame: &WKFrameInfo, done: Once<bool>) {
-    leave_page(site, asker(Some(frame)), move |leave| done.give(leave));
+    leave_page(site, asker(Some(frame)), move |leave| {
+        if !leave && !closing::is_asked(site) {
+            site::read_site(site, |site| site.attached.stay());
+        }
+        done.give(leave);
+    });
 }
 
 pub fn leave_page(site: u32, asker: String, done: impl FnOnce(bool) + 'static) {
