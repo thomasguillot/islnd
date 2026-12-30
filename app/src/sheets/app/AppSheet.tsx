@@ -1,17 +1,17 @@
 import { Pane } from "@islnd/glass";
 import type { Preset } from "@islnd/ui";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { shorten } from "../../address";
 import { changeApp, makeApp, type App, type BlockLists, type IconSet } from "../../bindings";
+import { useAddress } from "../../hooks/useAddress";
+import { useAnswer } from "../../hooks/useAnswer";
 import { useAppDraft } from "../../hooks/useAppDraft";
 import { useWork } from "../../hooks/useWork";
 import type { IconChoice } from "../../icon/choice";
 import { ClearSheet } from "../ClearSheet";
 import { DeleteSheet } from "../DeleteSheet";
 import { DiscardSheet } from "../DiscardSheet";
-import { Scroller } from "../Scroller";
-import { AddressStep } from "./AddressStep";
 import { AppForm } from "./AppForm";
 
 const IconSheet = lazy(() => import("./IconSheet"));
@@ -30,18 +30,25 @@ type Props = {
 
 export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, onDeleted, onClose }: Props) {
   const { t } = useTranslation();
-  const [page, setPage] = useState<"address" | "form">(app || preset ? "form" : "address");
   const [isPicking, setPicking] = useState(false);
   const [question, setQuestion] = useState<"discard" | "clear" | "delete" | null>(null);
   const draft = useAppDraft(app, preset, iconSet);
+  const address = useAddress(draft);
+  const answer = useAnswer(draft.site);
+  const latest = useRef(draft);
+
+  useLayoutEffect(() => {
+    latest.current = draft;
+  }, [draft]);
 
   const work = useWork({
     id: app?.id ?? "",
     isOpen: Boolean(app?.open) && draft.changesLooks,
     isRunning: Boolean(app?.open),
-    step: app ? undefined : page === "address" ? "address" : "form",
+    step: app ? undefined : String(address.returns),
     change: async () => {
-      const wanted = await draft.toSend();
+      if (draft.needsSite && !(await answer.wait())) return;
+      const wanted = await latest.current.toSend();
       draft.site.stop();
       try {
         const { id } = app ? await changeApp(app.id, wanted) : await makeApp(wanted);
@@ -55,12 +62,11 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, on
   });
 
   const wouldLose = draft.hasChanges || (!app && draft.address !== shorten(preset?.url ?? ""));
-  const leave = () => (wouldLose ? setQuestion("discard") : onClose());
 
-  function start(address: string) {
-    draft.edit({ address });
-    draft.lookUp(address);
-    setPage("form");
+  function leave() {
+    if (answer.isWaiting) answer.callOff();
+    else if (wouldLose) setQuestion("discard");
+    else onClose();
   }
 
   function pickIcon(choice: IconChoice) {
@@ -70,35 +76,26 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, on
 
   return (
     <Pane
-      className={page === "address" ? "sheet is-address" : "sheet is-app"}
+      className="sheet is-app"
       aria-label={app ? t("sheet.settings", { name: app.name }) : t("sheet.newApp")}
-      canClose={!work.isBusy}
+      canClose={!work.isBusy || answer.isWaiting}
       onClose={leave}
     >
-      {page === "address" && (
-        <Scroller className="sheet-all">
-          <AddressStep
-            address={draft.address}
-            onChange={(address) => draft.edit({ address })}
-            onStart={start}
-            onCancel={leave}
-          />
-        </Scroller>
-      )}
-      {page === "form" && (
-        <AppForm
-          app={app}
-          blockLists={blockLists}
-          draft={draft}
-          work={work}
-          isPicking={isPicking}
-          onChangeIcon={() => setPicking(true)}
-          onCancel={leave}
-          onUnchanged={onClose}
-          onClear={() => setQuestion("clear")}
-          onDelete={() => setQuestion("delete")}
-        />
-      )}
+      <AppForm
+        app={app}
+        isEmpty={!app && !preset}
+        blockLists={blockLists}
+        draft={draft}
+        address={address}
+        work={work}
+        isWaiting={answer.isWaiting}
+        isPicking={isPicking}
+        onChangeIcon={() => setPicking(true)}
+        onCancel={leave}
+        onUnchanged={onClose}
+        onClear={() => setQuestion("clear")}
+        onDelete={() => setQuestion("delete")}
+      />
       {isPicking && (
         <Suspense>
           <IconSheet draft={draft} onSave={pickIcon} onClose={() => setPicking(false)} />

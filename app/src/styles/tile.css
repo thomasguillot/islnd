@@ -70,3 +70,7 @@
 .app.has-problem .tile:not(.is-blank) .drawing {
   opacity: 0.45;
 }
+
+.app-icon .is-blank .drawing {
+  background: var(--glass-hover);
+}

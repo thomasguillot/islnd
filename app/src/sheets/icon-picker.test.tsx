@@ -132,8 +132,8 @@ test("Cancel doesn't bring back a question to the site that nobody waits for", a
   const { user } = renderPage();
   await user.click(await screen.findByRole("button", { name: "New app" }));
   backend.lookUpSite.mockReturnValue(new Promise(() => undefined));
-  await user.type(sheet().getByRole("combobox"), "example.com{Enter}");
-  const address = sheet().getByRole<HTMLInputElement>("textbox", { name: "Address" });
+  const address = sheet().getByRole<HTMLInputElement>("combobox", { name: "Address" });
+  await user.type(address, "example.com{Enter}");
   const goTo = (to: string) => fireEvent.input(address, { target: { value: to } });
   const lookAgain = () => sheet().getByRole("button", { name: "Look again" });
   goTo("mail.google.com");

@@ -4,4 +4,10 @@ export const saySoAfter = 1000;
 /** The least time a state is shown, so that it doesn't flash by. */
 export const shortest = 250;
 
+/**
+ * How long making an app may wait for the site's name and icon. The core gives a page 2.5 seconds
+ * and an icon one more.
+ */
+export const longestWait = 3500;
+
 export const pause = (time: number) => new Promise<void>((resolve) => setTimeout(resolve, time));

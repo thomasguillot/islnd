@@ -84,9 +84,7 @@
   "sheet": {
     "newApp": "New app",
     "settings": "Settings for {{name}}",
-    "typeAddress": "Type an address",
     "suggestions": "Suggestions",
-    "continue": "Continue",
     "name": "Name",
     "address": "Address",
     "unreached": "islnd couldn't reach this site.",
@@ -153,6 +151,7 @@
     "found": "This icon comes from {{host}}.",
     "kept": "This is the icon your app has now.",
     "none": "{{host}} has no icon islnd can use.",
+    "noAddress": "Type an address first, so islnd can ask the site for its icon.",
     "again": "Look again"
   },
   "colors": {
