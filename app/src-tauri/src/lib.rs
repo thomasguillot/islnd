@@ -12,6 +12,7 @@ mod maker;
 mod menu;
 mod only_one;
 mod picture;
+mod reach;
 mod updates;
 
 use std::{
@@ -34,6 +35,7 @@ pub use dto::Refreshed;
 pub use error::{ErrorCode, Failure};
 pub use filters::{Outcome, Problem, update, update_within, wakes};
 pub use maker::{Maker, Setup, System};
+pub use reach::Found;
 
 const QUIT_WAIT: Duration = Duration::from_secs(10);
 // How long quitting islnd waits for the changes to apps under way to end.

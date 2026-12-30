@@ -15,7 +15,7 @@ use block2::RcBlock;
 use islnd_core::{
     Error, Running, SystemRunning, SystemTrash, Trash, safari_user_agent, safari_version,
 };
-use islnd_site::{ImageKind, SiteInfo};
+use islnd_site::ImageKind;
 use objc2::{MainThreadMarker, runtime::AnyObject};
 use objc2_app_kit::{
     NSAboutPanelOptionCredits, NSAboutPanelOptionVersion, NSApplication,
@@ -33,7 +33,12 @@ use objc2_uniform_type_identifiers::UTTypeImage;
 use tauri::{AppHandle, Manager};
 use url::Url;
 
-use crate::{drawing, error::Failure, maker::System};
+use crate::{
+    drawing,
+    error::Failure,
+    maker::System,
+    reach::{self, Found},
+};
 
 pub struct Mac {
     pub app: AppHandle,
@@ -86,11 +91,13 @@ impl System for Mac {
             .is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
     }
 
-    fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
+    fn look_up(&self, url: &Url, stop: &AtomicBool) -> Found {
         let agent = safari_user_agent(safari_version().as_deref());
-        islnd_site::look_up(url, &agent, stop, |icon, stop| match icon.kind {
-            ImageKind::Svg | ImageKind::Ico => draw(&icon.bytes, stop).ok(),
-            _ => Some(icon.bytes),
+        reach::alongside(url, &agent, stop, || {
+            islnd_site::look_up(url, &agent, stop, |icon, stop| match icon.kind {
+                ImageKind::Svg | ImageKind::Ico => draw(&icon.bytes, stop).ok(),
+                _ => Some(icon.bytes),
+            })
         })
     }
 

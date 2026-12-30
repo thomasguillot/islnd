@@ -33,7 +33,7 @@ function lateSite() {
   let answer!: (site: Partial<Site>) => Promise<void>;
   backend.lookUpSite.mockReturnValueOnce(
     new Promise((resolve) => {
-      answer = (site) => act(async () => resolve({ url: "", name: null, icon: null, ...site }));
+      answer = (site) => act(async () => resolve({ url: "", name: null, icon: null, answered: true, ...site }));
     }),
   );
   return (site: Partial<Site>) => answer(site);
@@ -127,7 +127,7 @@ describe("the name and icon of the site", () => {
   });
 
   test.each([
-    ["nothing comes", () => backend.lookUpSite.mockResolvedValueOnce({ url: "", name: null, icon: null })],
+    ["nothing comes", () => backend.lookUpSite.mockResolvedValueOnce({ url: "", name: null, icon: null, answered: true })],
     ["the site can't be reached", () => backend.lookUpSite.mockRejectedValueOnce({ code: "unexpected", detail: null })],
   ])("are the host and its letter when %s", async (_, prepare) => {
     prepare();
@@ -422,5 +422,58 @@ describe("notifications and the unread count of a new app", () => {
       [true, false],
     ]);
     expect(await make(user)).toMatchObject({ notifications: false, unreadCount: false });
+  });
+});
+
+describe("a site that can't be reached", () => {
+  const nothing = { url: "", name: null, icon: null };
+  const line = () => sheet().queryByText("islnd couldn't reach this site.");
+
+  beforeEach(() => backend.lookUpSite.mockResolvedValue({ ...nothing, answered: false }));
+
+  test("is said quietly under the address, and the app can still be made", async () => {
+    const { user } = await startWith("exmaple.com");
+    await waitFor(() => expect(line()).toBeTruthy());
+    expect(line()!.closest("[role=status]")).toBeTruthy();
+    expect(sheet().queryByRole("alert")).toBeNull();
+    expect(field("Address").getAttribute("aria-invalid")).toBeNull();
+    const described = field("Address").getAttribute("aria-describedby")!;
+    expect(document.getElementById(described)!.textContent).toBe("islnd couldn't reach this site.");
+    await user.click(button("Make app"));
+    await waitFor(() => expect(backend.makeApp).toHaveBeenCalledOnce());
+  });
+
+  test("has its place for the line before there is anything to announce", async () => {
+    const answer = lateSite();
+    await startWith("exmaple.com");
+    const region = field("Address").closest(".field")!.querySelector("[role=status]")!;
+    expect(region.textContent).toBe("");
+    expect(field("Address").getAttribute("aria-describedby")).toBeNull();
+    await answer({ answered: false });
+    expect(region.textContent).toBe("islnd couldn't reach this site.");
+  });
+
+  test("is no longer said once the address is changed", async () => {
+    const { user } = await startWith("exmaple.com");
+    await waitFor(() => expect(line()).toBeTruthy());
+    await user.type(field("Address"), "m");
+    expect(line()).toBeNull();
+  });
+
+  test("is no longer said once it answers", async () => {
+    const { user } = await startWith("exmaple.com");
+    await waitFor(() => expect(line()).toBeTruthy());
+    backend.lookUpSite.mockResolvedValue({ ...nothing, answered: true });
+    await user.click(button("Change icon"));
+    await user.click(await sheet().findByRole("button", { name: "Look again" }));
+    await user.click(sheet().getByRole("button", { name: "Back" }));
+    expect(line()).toBeNull();
+  });
+
+  test("is not said of a site that answers", async () => {
+    backend.lookUpSite.mockResolvedValue({ ...nothing, answered: true });
+    await startWith("example.com");
+    await act(async () => undefined);
+    expect(line()).toBeNull();
   });
 });

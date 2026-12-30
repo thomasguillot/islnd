@@ -84,6 +84,7 @@
     "continue": "Continue",
     "name": "Name",
     "address": "Address",
+    "unreached": "islnd couldn't reach this site.",
     "changeIcon": "Change icon",
     "make": "Make app",
     "making": "Making…",

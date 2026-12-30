@@ -88,6 +88,7 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
             label={t("sheet.address")}
             value={draft.address}
             failure={at("address") ?? draft.looked?.failure}
+            note={app ? undefined : draft.looked?.isUnreached ? t("sheet.unreached") : ""}
             inputMode="url"
             readOnly={isBusy}
             onChange={(address) => edit({ address })}

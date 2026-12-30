@@ -31,7 +31,7 @@ export function resetBackend(...apps: SiteApp[]) {
   backend.clearAppData.mockResolvedValue(null);
   backend.openNotificationSettings.mockResolvedValue(null);
   backend.cancelLookUp.mockResolvedValue(null);
-  backend.lookUpSite.mockResolvedValue({ url: "", name: null, icon: null });
+  backend.lookUpSite.mockResolvedValue({ url: "", name: null, icon: null, answered: true });
   backend.readPicture.mockResolvedValue(aPicture);
   backend.appDetails.mockImplementation(async (id) => ({
     app: library.apps.find((app) => app.id === id)!,

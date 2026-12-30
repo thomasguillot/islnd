@@ -8,7 +8,7 @@ import { scenes, type Scene } from "./scenes";
 
 /**
  * Chosen in the address: scene, set (classic), slow (milliseconds for every change),
- * late (milliseconds until a site answers), site (none, logo, white or wide: what its icon is),
+ * late (milliseconds until a site answers), site (none, logo, white or wide: what its icon is, or away: it can't be reached),
  * solid (as with "Reduce transparency"), fail (command:code, separated by commas; each fails once, or always with a trailing !).
  */
 const wanted = new URLSearchParams(location.search);
@@ -108,7 +108,9 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
   look_up_site: ({ url }) => {
     const look = wanted.get("site") ?? "square";
     const name = look === "none" ? null : "Example Site";
-    return { url, name, icon: look === "none" ? null : { dataUrl: siteIcon(look), kind: "png" } };
+    const isAway = look === "away";
+    const icon = look === "none" || isAway ? null : { dataUrl: siteIcon(look), kind: "png" };
+    return { url, name: isAway ? null : name, icon, answered: !isAway };
   },
   cancel_look_up: () => null,
   make_app: async ({ draft }) => {

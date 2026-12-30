@@ -122,6 +122,8 @@ export interface Site {
   url: string;
   name: string | null;
   icon: { dataUrl: string; kind: "png" | "jpeg" | "webp" } | null;
+  /** False when the site couldn't be reached. */
+  answered: boolean;
 }
 
 export interface Details {

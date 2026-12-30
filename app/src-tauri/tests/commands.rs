@@ -11,7 +11,9 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use islnd_app::{COMMANDS, ErrorCode, Failure, Maker, Setup, System, builder, context, wakes};
+use islnd_app::{
+    COMMANDS, ErrorCode, Failure, Found, Maker, Setup, System, builder, context, wakes,
+};
 use islnd_core::{
     AppId, Detected, Error, Paths, Running, SessionState, SiteData, Trash, known, lock_app,
 };
@@ -91,7 +93,7 @@ impl System for Fake {
     }
 
     // A host that starts with "slow" answers only once it is told to stop.
-    fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
+    fn look_up(&self, url: &Url, stop: &AtomicBool) -> Found {
         self.0.look_ups.fetch_add(1, Ordering::SeqCst);
         if url.host_str().is_some_and(|host| host.starts_with("slow")) {
             let until = Instant::now() + Duration::from_secs(10);
@@ -100,7 +102,7 @@ impl System for Fake {
             }
             self.0.stopped.fetch_add(1, Ordering::SeqCst);
         }
-        SiteInfo {
+        let site = SiteInfo {
             name: Some("Example".into()),
             icon: Some(SiteIcon {
                 bytes: vec![0],
@@ -111,6 +113,10 @@ impl System for Fake {
                 },
                 pixels: None,
             }),
+        };
+        Found {
+            site,
+            answered: url.host_str() != Some("away.example.com"),
         }
     }
 
@@ -1062,8 +1068,11 @@ fn a_site_is_looked_up() {
             "url": "https://example.com/",
             "name": "Example",
             "icon": { "dataUrl": "data:image/png;base64,AA==", "kind": "png" },
+            "answered": true,
         })
     );
+    let away = f.ok("look_up_site", json!({ "url": "away.example.com" }));
+    assert_eq!(away["answered"], false);
     // Drawing is done by then, so what the page can't use is never passed on.
     for url in ["svg.example.com", "ico.example.com"] {
         let site = f.ok("look_up_site", json!({ "url": url }));
@@ -1071,7 +1080,7 @@ fn a_site_is_looked_up() {
     }
     let bad = json!({ "url": "not an address" });
     assert_eq!(f.code("look_up_site", bad), "address_invalid");
-    assert_eq!(f.mac.look_ups.load(Ordering::SeqCst), 3);
+    assert_eq!(f.mac.look_ups.load(Ordering::SeqCst), 4);
 }
 
 #[test]

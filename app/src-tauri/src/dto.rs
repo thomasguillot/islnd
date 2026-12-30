@@ -111,6 +111,8 @@ pub struct Site {
     pub url: String,
     pub name: Option<String>,
     pub icon: Option<SiteImage>,
+    /// False when the site couldn't be reached.
+    pub answered: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -227,6 +229,7 @@ mod tests {
                 url: "https://example.com/".into(),
                 name: Some("Example".into()),
                 icon: Some(icon),
+                answered: true,
             },
         );
         same(

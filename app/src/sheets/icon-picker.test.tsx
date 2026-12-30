@@ -281,7 +281,7 @@ describe("the site's icon", () => {
     await user.click(kind("Site"));
     expect(await sheet().findByText(/no icon islnd can use/)).toBeTruthy();
     expect(from()).toBe("letter");
-    backend.lookUpSite.mockResolvedValueOnce({ url: "", name: "Example", icon: { dataUrl: aPicture, kind: "png" } });
+    backend.lookUpSite.mockResolvedValueOnce({ url: "", name: "Example", icon: { dataUrl: aPicture, kind: "png" }, answered: true });
     await user.click(sheet().getByRole("button", { name: "Look again" }));
     await waitFor(() => expect(from()).toBe("site"));
   });
