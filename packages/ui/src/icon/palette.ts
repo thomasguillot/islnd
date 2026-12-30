@@ -10,6 +10,11 @@ export type TileColor =
   | "graphite"
   | "white";
 
+export type HexColor = `#${string}`;
+
+/** One of the ten, or one of the person's own as #rrggbb. */
+export type Color = TileColor | HexColor;
+
 export type Palette = {
   tile: [string, string, string];
   glow: [string, string, string];
@@ -107,4 +112,5 @@ export const palettes: Record<TileColor, Palette> = {
 export const tileColors = Object.keys(palettes) as TileColor[];
 
 /** The flat color that stands for a tile where only a sample is shown. */
-export const sampleOf = (color: TileColor) => palettes[color].tile[1];
+export const sampleOf = (color: Color) =>
+  Object.hasOwn(palettes, color) ? palettes[color as TileColor].tile[1] : color;

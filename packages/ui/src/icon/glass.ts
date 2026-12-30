@@ -1,5 +1,6 @@
 import { isSmall, type IconSet } from "./grid";
-import { palettes, type Palette, type TileColor } from "./palette";
+import { paletteFor } from "./custom";
+import type { Color, Palette } from "./palette";
 import { blur, border, ground, round, stop, svgDocument, tileClip } from "./tile-parts";
 
 export type Placement = { x: number; y: number; scale: number };
@@ -11,8 +12,8 @@ function paperGradient(paper: Palette["paper"], at?: Placement): string {
   return `<linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="${across(14)}" y1="${down(0)}" x2="${across(86)}" y2="${down(100)}">${stop(0, paper[0])}${stop(1, paper[1], 0.97)}</linearGradient>`;
 }
 
-export function drawGlass(mark: Mark, color: TileColor, set: IconSet, pixels: number): string {
-  const palette = Object.hasOwn(palettes, color) ? palettes[color] : palettes.graphite;
+export function drawGlass(mark: Mark, color: Color, set: IconSet, pixels: number): string {
+  const palette = paletteFor(color);
   const small = isSmall(pixels);
   const base = ground(palette);
   const { defs, under, over } = border(palette, set, pixels);
