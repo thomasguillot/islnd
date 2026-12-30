@@ -92,7 +92,9 @@ impl Driver {
             ("nor what can't be seen", &["behind", "covered"]),
             (
                 "nor what only mentions cookies or asks for something else",
-                &["invite", "council", "health", "files", "draft"],
+                &[
+                    "invite", "council", "health", "files", "draft", "issues", "foreign",
+                ],
             ),
             (
                 "nor what people wrote or scripts take for an order",
