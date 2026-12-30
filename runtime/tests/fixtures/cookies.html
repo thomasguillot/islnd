@@ -268,6 +268,14 @@
     draft() {
       asks("Privacy policy, draft 3: 12 suggestions", "Reject all", "Accept all");
     },
+    issues() {
+      asks("Issue tracker: 4 changes from Anna are waiting", "Reject all", "Accept all");
+      document.querySelector(".no").id = "rcc-decline-button";
+    },
+    foreign() {
+      asks("The new recipe for cookies: 4 changes from Anna", "Reject all", "Accept all");
+      document.querySelector(".no").id = "cb-RejectAll";
+    },
     treatment() {
       document.body.innerHTML = `<div id="root"><h1>Consent form</h1><div class="Card__root" id="onetrust-banner-sdk">
         Do you consent to the treatment and to cookies? ${"We explain it here. ".repeat(20)}${reject()}</div></div>`;
@@ -340,14 +348,25 @@
     large() {
       kinds.many(50, 200);
     },
+    thousands() {
+      const rows = '<p>row <b class="count">1</b> text <span>x</span></p>'.repeat(8000);
+      kinds.measured(`${"<div>".repeat(12)}${rows}${"<button>Decline</button>".repeat(3)}${"</div>".repeat(12)}`);
+      setInterval(() => (document.querySelector(".count").textContent = Math.random()), 30);
+    },
     many(count, size) {
       const row = `<section>From someone ${"<i><b>x</b></i>".repeat(size)}<button>Approve</button><button>Decline</button></section>`;
-      document.body.insertAdjacentHTML("beforeend", `<div id="root">${row.repeat(count)}</div>`);
+      kinds.measured(row.repeat(count));
+    },
+    measured(inside) {
+      document.body.insertAdjacentHTML("beforeend", `<div id="root">${inside}</div>`);
       let last = performance.now();
       let longest = 0;
+      let loaded = Infinity;
+      addEventListener("load", () => (loaded = performance.now()));
       const beat = () => {
         const now = performance.now();
-        if (document.readyState === "complete") longest = Math.max(longest, now - last);
+        // The first layout takes its time with or without us.
+        if (now - loaded > 1000) longest = Math.max(longest, now - last);
         last = now;
         setTimeout(beat, 0);
       };

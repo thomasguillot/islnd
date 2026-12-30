@@ -73,7 +73,7 @@ const isInReach = (place) => place.length <= 2 && !/iframe/i.test(place[0]);
 const bare = (selector) => selector.replace(/:(not|has)\((?:[^()]|\([^()]*\))*\)/g, "");
 /** IDs that any page or app may have, and that say nothing about what is in them. */
 const COMMON_ID =
-  /#(app|root|__next|__nuxt|main|content|container|wrapper|modal|dialog|popup|popin|notice|notification|banner|bar|aviso|colorbox|toast-container|notification-banner-container|bannerContent|shadowHost|opt-in|reject-all|rejectAll)(?![\w-])/gi;
+  /#(app|root|__next|__nuxt|main|content|container|wrapper|modal|dialog|popup|popin|notice|notification|banner|bar|aviso|colorbox|toast-container|notification-banner-container|bannerContent|shadowHost|opt-in|reject-all|rejectAll|rejectAllButton|cb-RejectAll|continueWithoutAccepting|deny_full_submit_1)(?![\w-])/gi;
 const ABOUT_COOKIES =
   /cook[iy]|consent|gdpr|rgpd|rodo|dsgvo|lgpd|ccpa|cpra|cmp|privacy|datenschutz|dataprotection|tracking|kakor|kakev|galet|ciastecz|kvkk/i;
 /** Makers of banners whose class names hold their own name. */

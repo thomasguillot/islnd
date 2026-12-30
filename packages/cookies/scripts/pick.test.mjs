@@ -57,6 +57,10 @@ test.each([
   [".no", 0],
   ["#root > div.fixed", 0],
   ["#modal .btn", 0],
+  ["#rejectAllButton", 0],
+  ["#cb-RejectAll", 0],
+  ["#continueWithoutAccepting", 0],
+  ["#deny_full_submit_1", 0],
   ["div:has(a[href*=cookie])", 0],
 ])("%s is worth %i as the name of a banner", (selector, worth) => {
   expect(telling(selector)).toBe(worth);

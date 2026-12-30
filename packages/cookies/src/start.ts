@@ -1,5 +1,5 @@
-import { bannerOf, isAnswerable, isNearCookies } from "./banner";
-import { BUTTONS, isPressable, mayReject } from "./button";
+import { bannerOf, isAnswerable } from "./banner";
+import { BUTTONS, isKnownOther, isPressable, mayReject } from "./button";
 import { formOf } from "./elements";
 import { isSignIn } from "./places";
 
@@ -44,6 +44,7 @@ function isMeant(button: Element, [host, buttons]: Rule): boolean {
   return button.matches(buttons) || button.querySelector(buttons) !== null;
 }
 
+/** Asks for the rules that mean this button first, as reading what is around it takes long on a large page. */
 const canBeRejected = (button: Element) =>
   rules().some((rule) => {
     if (!isMeant(button, rule)) return false;
@@ -58,16 +59,18 @@ const canBeRejected = (button: Element) =>
 type Found = { button: Element | null; isDone: boolean; isHopeless: boolean };
 
 function find(): Found {
-  const until = performance.now() + LOOK_AT_MOST;
   const roots: (Document | ShadowRoot)[] = [document];
   if (hosts) for (const { shadowRoot } of document.querySelectorAll(hosts)) if (shadowRoot) roots.push(shadowRoot);
   const rejecting: Element[] = [];
-  for (const button of roots.flatMap((root) => [...root.querySelectorAll(BUTTONS)])) {
+  const buttons = roots.flatMap((root) => [...root.querySelectorAll(BUTTONS)]);
+  const until = performance.now() + LOOK_AT_MOST;
+  for (const button of buttons) {
+    if (isKnownOther(button)) continue;
     if (performance.now() > until) return { button: null, isDone: false, isHopeless: false };
     if (mayReject(button)) rejecting.push(button);
     if (rejecting.length > MOST_BUTTONS) return { button: null, isDone: true, isHopeless: true };
   }
-  const button = rejecting.find((one) => isPressable(one) && isNearCookies(one) && canBeRejected(one)) ?? null;
+  const button = rejecting.find((one) => isPressable(one) && canBeRejected(one)) ?? null;
   return { button, isDone: true, isHopeless: false };
 }
 

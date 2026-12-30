@@ -45,6 +45,8 @@ test("a banner is about cookies, trackers, consent or privacy", () => {
   }
   expect(isAboutCookies("Privacy", true)).toBe(false);
   expect(isAboutCookies("Our cookies", true)).toBe(true);
+  expect(isAboutCookies("Issue tracker", true)).toBe(false);
+  expect(isAboutCookies("Our partners use trackers", false)).toBe(true);
 });
 
 test("a price or a subscription is noticed", () => {

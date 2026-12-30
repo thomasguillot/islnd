@@ -24,7 +24,9 @@ function floats(element: Element): boolean {
 /** First or last in the page, or along its whole top edge, with more than itself in the page. */
 function isAtEdge(element: Element): boolean {
   if (text(document.body).length <= text(element).length + BESIDE) return false;
-  const { top, width } = boxOf(element);
+  const { top, width, height } = boxOf(element);
+  // An empty box at the top is only what a banner elsewhere hangs in.
+  if (height === 0) return false;
   if (Math.abs(top + scrollY) <= 8 && width >= innerWidth * 0.9) return true;
   if (parentOf(element) !== document.body) return false;
   const shown = [...document.body.children].filter((one) => boxOf(one).height > 0 && text(one).trim() !== "");
@@ -48,13 +50,6 @@ function apart(banner: Element, button: Element): Element | null {
 }
 
 const isWholePage = (element: Element) => element === document.body || element === document.documentElement;
-
-/** Whether anything around the button is about cookies, before any rule is asked. */
-export const isNearCookies = (button: Element) =>
-  [...around(button)].some((one) => {
-    const words = text(one);
-    return words.length <= LONGEST && isAboutCookies(words, false);
-  });
 
 /** The banner this button is in: what the rule names, or else the nearest that is about cookies, if it may be. */
 export function bannerOf(button: Element, named: string, mayClimb: boolean): Element | null {

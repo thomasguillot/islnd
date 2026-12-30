@@ -59,8 +59,9 @@ const sites = {
     <rpl-modal-card>Reddit uses cookies <button class="button-secondary">Reject Optional Cookies</button>
     <button class="button-primary">Accept All</button></rpl-modal-card></div>`,
   "https://www.ikea.com/": `<ikea-cookie-consent style="position: fixed; inset: 0"><template shadowrootmode="open">
-    <section id="consent-banner" style="position: absolute; bottom: 0">
-    Nos cookies <button id="consent-banner-close">Continuer sans accepter</button></section></template></ikea-cookie-consent>`,
+    <div><section id="consent-banner" style="position: absolute; bottom: 0">
+    Nos cookies <button id="consent-banner-close">Continuer sans accepter</button></section></div></template></ikea-cookie-consent>
+    <p>${"The page goes on. ".repeat(200)}</p>`,
   "https://github.com/": `<header style="height: 60px">Menu</header><div id="wcpConsentBannerCtrl" style="${fixed}">Optional cookies
     <div><button>Accept</button><button>Reject</button></div></div>`,
 };
@@ -144,7 +145,7 @@ const checks = [
     ["what says something else isn't pressed", "lie", "login", "remove", "changes", "subscribe", "name", "icon", "file"],
     ["nor what costs money", "wall"],
     ["nor what can't be seen or pressed", "hidden", "behind", "clear", "outside", "covered"],
-    ["nor what isn't about cookies", "review", "tool", "invite", "council", "health", "files", "draft"],
+    ["nor what isn't about cookies", "review", "tool", "invite", "council", "health", "files", "draft", "issues", "foreign"],
     ["nor what is in the middle of a page, or all of it", "post", "treatment"],
     ["nor what stands for something else", "label", "publish", "labeled", "link", "slotted", "drawn", "base"],
     ["nor what is in a form that goes on around it", "compose"],
@@ -167,7 +168,7 @@ await Promise.all(
 );
 
 // Alone, as they measure time.
-for (const kind of ["rows", "large"]) if (only.length === 0 || only.includes(kind)) await checkRows(kind);
+for (const kind of ["rows", "large", "thousands"]) if (only.length === 0 || only.includes(kind)) await checkRows(kind);
 
 if (only.length === 0) {
   const tab = await browser.newPage();

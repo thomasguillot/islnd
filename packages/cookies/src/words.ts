@@ -122,9 +122,10 @@ const HIDDEN = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/;
 export const isRejection = (text: string) => !HIDDEN.test(text) && rejects.test(plain(text));
 
 const COOKIES =
-  /cookie|kakor|informasjonskapsl|evaste|ciasteczk|\btrackers?\b|\btraceurs?\b|\brastreadores\b/;
+  /cookie|kakor|informasjonskapsl|evaste|ciasteczk|\btraceurs?\b|\brastreadores\b/;
+/** Also means other things, as an issue tracker does. */
 const PRIVACY =
-  /\bconsent|einwilligung|zustimmung|consentimi?ento|consenso|toestemming|\bzgod[aeyn]|samtyck|samtykke|suostumu|souhlas|privacy|vie privee|datenschutz|privacidade?\b|riservatezza|integritet|personvern|privatliv|yksityisyy|tietosuoj|soukromi|prywatnosc|donnees personnelles/;
+  /\btrackers?\b|\bconsent|einwilligung|zustimmung|consentimi?ento|consenso|toestemming|\bzgod[aeyn]|samtyck|samtykke|suostumu|souhlas|privacy|vie privee|datenschutz|privacidade?\b|riservatezza|integritet|personvern|privatliv|yksityisyy|tietosuoj|soukromi|prywatnosc|donnees personnelles/;
 
 /** Whether a text is about cookies. Privacy alone is only enough if not `isStrict`. */
 export function isAboutCookies(text: string, isStrict: boolean): boolean {

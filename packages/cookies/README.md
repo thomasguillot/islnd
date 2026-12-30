@@ -37,8 +37,8 @@ be true:
   banner.
 - The banner is set apart from the page: it floats, is an open dialog, is the first or last
   of several things in the page, or runs along its top edge.
-- What is set apart speaks of cookies or trackers itself, not only in its buttons and links,
-  and not of a price or a subscription. Consent or privacy will do where the rule is for one
+- What is set apart speaks of cookies itself, not only in its buttons and links, and not of
+  a price or a subscription. Trackers, consent or privacy will do where the rule is for one
   site, or knows the banner by an ID or a name that says cookies or consent.
 - It isn't in an article, a feed or a list in the page's main part, where people read what
   others wrote.

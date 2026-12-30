@@ -22,12 +22,18 @@ function heard(button: Element): string[] {
 
 const others = new WeakMap<Element, string>();
 
-/** False for nearly every button there is, and quick for one that says the same as the last time. */
+const quick = (button: Element) => (isInput(button) ? button.value : (button.textContent ?? ""));
+
+/** Whether it said something else the last time, and says the same now. */
+export function isKnownOther(button: Element): boolean {
+  const text = quick(button);
+  return text.length > 200 || others.get(button) === text;
+}
+
+/** False for nearly every button there is. */
 export function mayReject(button: Element): boolean {
-  const text = isInput(button) ? button.value : (button.textContent ?? "");
-  if (text.length > 200 || others.get(button) === text) return false;
   if (isRejection(visible(button))) return true;
-  others.set(button, text);
+  others.set(button, quick(button));
   return false;
 }
 
