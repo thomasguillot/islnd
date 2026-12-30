@@ -112,6 +112,7 @@ type Args = { id: string; url: string; draft: Draft; picture: string };
 
 const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
   look_up_site: ({ url }) => {
+    document.documentElement.dataset.asked = url;
     const look = wanted.get("site") ?? "square";
     const name = look === "none" ? null : "Example Site";
     const isAway = look === "away";

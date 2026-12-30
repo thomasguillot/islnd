@@ -304,6 +304,41 @@ await check("app made right after typing", "scene=4&late=900", "Example Site", a
   await button("Make app").click();
   await page.getByRole("dialog").waitFor({ state: "detached" });
 });
+const focusAndLookUps = () => {
+  const focused = document.activeElement;
+  return `${focused.labels?.[0]?.innerText ?? focused.innerText.trim()}, asked ${document.documentElement.dataset.asked ?? "no site"}`;
+};
+await check("an address left with a click on Cancel, then kept", "scene=4&late=0", "Address, asked no site", async ({ page, button }) => {
+  await button("New app").click();
+  await page.waitForTimeout(settle);
+  await page.keyboard.type("example.com");
+  await button("Cancel").click();
+  await page.waitForTimeout(settle);
+  await button("Keep editing").click();
+}, { read: focusAndLookUps });
+await check("an address left with a click elsewhere", "scene=4&late=0", "Name, asked example.com", async ({ page, button }) => {
+  await button("New app").click();
+  await page.waitForTimeout(settle);
+  await page.keyboard.type("example.com");
+  await page.getByLabel("Name", { exact: true }).click();
+}, { read: focusAndLookUps });
+for (const text of [100, 150, 200]) {
+  await check(`what is wrong with the address, with text at ${text}%`, `scene=4&text=${text}`, "clear of Name", async ({ page, button, press }) => {
+    await button("New app").click();
+    await page.waitForTimeout(settle);
+    await page.keyboard.type("two words");
+    await press("Enter");
+    await page.getByRole("alert").waitFor();
+  }, {
+    viewport: { width: 720, height: 520 },
+    read: () => {
+      const { bottom } = document.querySelector(".address [role=alert]").getBoundingClientRect();
+      const name = [...document.querySelectorAll("[role=dialog] label")].find((label) => label.innerText === "Name");
+      const gap = name.getBoundingClientRect().top - bottom;
+      return gap >= 12 ? "clear of Name" : `${Math.round(gap)} px from Name`;
+    },
+  });
+}
 await check("making called off with Escape", "scene=4&late=60000", "the sheet, ready again", async ({ page, button, press }) => {
   await button("New app").click();
   await page.keyboard.type("example.com");
