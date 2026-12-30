@@ -7,7 +7,7 @@ use std::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -15,7 +15,8 @@ use islnd_app::{
     COMMANDS, ErrorCode, Failure, Found, Maker, Setup, System, builder, context, wakes,
 };
 use islnd_core::{
-    AppId, Detected, Error, Paths, Running, SessionState, SiteData, Trash, known, lock_app,
+    AppId, Current, Detected, Error, Filters, Paths, Running, SessionState, SiteData, Trash, known,
+    lock_app,
 };
 use islnd_site::{ImageKind, SiteIcon, SiteInfo};
 use serde_json::{Value, json};
@@ -349,7 +350,52 @@ fn an_empty_list_says_which_icons_to_draw() {
     let f = fixture();
     assert_eq!(
         f.ok("list_apps", json!({})),
-        json!({ "iconSet": "default", "apps": [] })
+        json!({
+            "iconSet": "default",
+            "apps": [],
+            "blockLists": { "updated": null, "failing": false },
+        })
+    );
+}
+
+#[test]
+fn the_list_says_when_the_block_lists_were_updated() {
+    const DAY: u64 = 24 * 60 * 60;
+    let f = fixture();
+    let lists = || f.ok("list_apps", json!({}))["blockLists"].clone();
+    assert_eq!(lists(), json!({ "updated": null, "failing": false }));
+
+    let filters = Filters::new(&f.paths());
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let updated = |checked| {
+        let current = Current {
+            schema: 1,
+            checked,
+            lists: vec!["easylist-1-a".into()],
+            hashes: Default::default(),
+        };
+        filters.save(&current).unwrap();
+        filters.note_try(checked).unwrap();
+    };
+    updated(now - 2 * DAY);
+    assert_eq!(
+        lists(),
+        json!({ "updated": now - 2 * DAY, "failing": false })
+    );
+    // A try that didn't work, not long after one that did.
+    filters.note_try(now).unwrap();
+    assert_eq!(lists()["failing"], false);
+
+    updated(now - 22 * DAY);
+    // Nothing was tried since, as no app blocked anything.
+    assert_eq!(lists()["failing"], false);
+    filters.note_try(now).unwrap();
+    assert_eq!(
+        lists(),
+        json!({ "updated": now - 22 * DAY, "failing": true })
     );
 }
 

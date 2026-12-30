@@ -82,7 +82,8 @@ export const shapes = {
         "icon": "data:image/png;base64,AA==",
         "waitingForUpdate": true
       }
-    ]
+    ],
+    "blockLists": { "updated": 1, "failing": true }
   },
   "details": {
     "app": {

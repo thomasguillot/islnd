@@ -43,7 +43,7 @@ describe("the grid", () => {
     });
     backend.listApps.mockImplementation(async () => {
       order.push("list");
-      return { iconSet: "default", apps: [] };
+      return { iconSet: "default", ...library, apps: [] };
     });
     renderPage();
     await waitFor(() => expect(order).toEqual(["listen", "list"]));
@@ -119,7 +119,7 @@ describe("refreshing", () => {
     library.apps = [anApp("New")];
     fireEvent.focus(window);
     await icon("New");
-    await act(async () => answerLate({ iconSet: "default", apps: [anApp("Old")] }));
+    await act(async () => answerLate({ iconSet: "default", ...library, apps: [anApp("Old")] }));
     expect(screen.queryByRole("button", { name: "Old" })).toBeNull();
   });
 

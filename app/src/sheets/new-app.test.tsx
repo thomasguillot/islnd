@@ -220,10 +220,10 @@ describe("making the app", () => {
     backend.listApps.mockImplementationOnce(async () => {
       await Promise.resolve();
       backend.listApps.mockImplementationOnce(
-        () => new Promise((resolve) => setTimeout(resolve, 20, { iconSet: "default", apps: library.apps })),
+        () => new Promise((resolve) => setTimeout(resolve, 20, { iconSet: "default", ...library })),
       );
       fireEvent.focus(window);
-      return { iconSet: "default", apps: [] };
+      return { iconSet: "default", ...library, apps: [] };
     });
     await user.click(button("Make app"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

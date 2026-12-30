@@ -8,21 +8,23 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use islnd_core::{
-    AppId, AppRecord, Error, IconSource, Installed, Paths, Running, SessionState, SiteData, Store,
-    Template, Trash, blocks, change, clear_data, create, delete, installed, installed_all,
-    installed_version, known, lock_app, parse_address, parse_name, presets, repair, set_blocking,
-    unrecorded,
+    AppId, AppRecord, Error, Filters, IconSource, Installed, Paths, Running, SessionState,
+    SiteData, Store, Template, Trash, blocks, change, clear_data, create, delete, installed,
+    installed_all, installed_version, known, lock_app, parse_address, parse_name, presets, repair,
+    set_blocking, unrecorded,
 };
 use tempfile::NamedTempFile;
 use url::Url;
 
 use crate::{
     changes::{Change, Changes},
-    dto::{App, Deleted, Details, Detected, Draft, DraftIcon, Library, Set, Site, Status},
+    dto::{
+        App, BlockLists, Deleted, Details, Detected, Draft, DraftIcon, Library, Set, Site, Status,
+    },
     error::{ErrorCode, Failure},
     icons::{self, Icons},
     locked,
@@ -35,6 +37,8 @@ const TOKEN_LIMIT: usize = 128;
 const NOTIFICATION_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
 pub(crate) const QUIT_CHECK: Duration = Duration::from_millis(100);
+// In seconds.
+const OLD_LISTS: u64 = 3 * 7 * 24 * 60 * 60;
 
 /// What the maker asks of the Mac, so that tests can stand in for it.
 pub trait System: Running + Trash + Send + Sync {
@@ -143,6 +147,7 @@ impl Maker {
         Ok(Library {
             icon_set: self.icon_set(),
             apps,
+            block_lists: block_lists(&Filters::new(paths)),
         })
     }
 
@@ -471,6 +476,17 @@ impl Maker {
     fn for_page(&self, picture: &[u8]) -> Result<String, Failure> {
         picture::for_page(picture, |picture| self.system.draw_picture(picture))
     }
+}
+
+fn block_lists(filters: &Filters) -> BlockLists {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = now.map_or(0, |since| since.as_secs());
+    let updated = filters.current().map(|current| current.checked);
+    let failing = updated.is_some_and(|updated| {
+        now.saturating_sub(updated) > OLD_LISTS
+            && filters.tried().is_some_and(|tried| tried > updated)
+    });
+    BlockLists { updated, failing }
 }
 
 // Only a certain "not there": a file that can't be looked at still counts.

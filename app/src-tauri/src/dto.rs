@@ -95,6 +95,15 @@ pub struct App {
 pub struct Library {
     pub icon_set: Set,
     pub apps: Vec<App>,
+    pub block_lists: BlockLists,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct BlockLists {
+    /// Seconds since 1970. None until the lists have arrived.
+    pub updated: Option<u64>,
+    /// They are old, and trying since hasn't helped.
+    pub failing: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -208,6 +217,10 @@ mod tests {
             Library {
                 icon_set: Set::Default,
                 apps: vec![app()],
+                block_lists: BlockLists {
+                    updated: Some(1),
+                    failing: true,
+                },
             },
         );
         same(

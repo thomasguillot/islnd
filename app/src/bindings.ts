@@ -116,6 +116,14 @@ export interface Library {
   /** The icon set to draw on this Mac. */
   iconSet: IconSet;
   apps: App[];
+  blockLists: BlockLists;
+}
+
+export interface BlockLists {
+  /** Seconds since 1970. Null until the lists have arrived. */
+  updated: number | null;
+  /** They are old, and trying since hasn't helped. */
+  failing: boolean;
 }
 
 export interface Site {
@@ -179,7 +187,8 @@ export const choosePicture = () => call<string | null>("choose_picture");
 export const readPicture = (picture: string) => call<string>("read_picture", { picture });
 
 /**
- * Sent after the update at startup, and again when an app that was open quits and is updated.
+ * Sent after the update at startup, again when an app that was open quits and is updated, and
+ * after each run for the block lists.
  * Listen before the first `listApps`, which starts the update.
  */
 export const onAppsRefreshed = (run: (report: Refreshed) => void): Promise<UnlistenFn> =>

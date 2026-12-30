@@ -1,9 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { App, Details } from "../bindings";
 import { anApp } from "../test/apps";
-import { backend, isOn, library, renderPage, resetBackend } from "../test/page";
+import { appsRefreshed, at, backend, isOn, library, renderPage, resetBackend } from "../test/page";
 
+beforeEach(() => void vi.setSystemTime(at(2026, 12, 30) * 1000));
+afterEach(() => void vi.useRealTimers());
 beforeEach(() => resetBackend(anApp("Gmail", { url: "https://mail.google.com/" }), anApp("Work Docs")));
 
 const sheet = () => within(screen.getByRole("dialog", { name: "Settings for Gmail" }));
@@ -11,7 +13,7 @@ const field = (name: string) => sheet().getByRole<HTMLInputElement>("textbox", {
 const button = (name: string) => sheet().getByRole("button", { name });
 const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 510)));
 
-async function start(app: Partial<App> = {}, details: Partial<Details> = {}) {
+async function start(app: Partial<App> = {}, details: Partial<Details> = {}, locale?: string) {
   library.apps = [anApp("Gmail", { url: "https://mail.google.com/", ...app }), anApp("Work Docs")];
   backend.appDetails.mockImplementation(async (id) => ({
     app: library.apps.find((one) => one.id === id)!,
@@ -20,7 +22,7 @@ async function start(app: Partial<App> = {}, details: Partial<Details> = {}) {
     iconDesign: null,
     ...details,
   }));
-  const { user } = renderPage();
+  const { user } = renderPage(undefined, locale);
   await user.click(await screen.findByRole("button", { name: "Options for Gmail" }));
   await user.click(screen.getByRole("menuitem", { name: "Settings…" }));
   await act(async () => undefined);
@@ -183,7 +185,7 @@ describe("blocking, notifications and the unread count", () => {
       .getAllByRole("switch")
       .map((one) => (one as HTMLButtonElement).labels[0]!.textContent);
     expect(names).toEqual(["Toolbar", "Tabs", "Block ads and trackers", "Notifications", "Unread count"]);
-    expect(described("Block ads and trackers")).toBe("Updated every week from easylist.to");
+    expect(described("Block ads and trackers")).toBe("Updated Dec 30 from easylist.to");
     expect(described("Notifications")).toBe("Only while the app is open");
     expect(described("Unread count")).toBe("On the icon in the Dock");
     expect(sheet().queryByText(/Coming soon/)).toBeNull();
@@ -335,5 +337,35 @@ describe("blocking, notifications and the unread count", () => {
       expect(isOn(toggle("Block ads and trackers"))).toBe(false);
       expect(field("Name").value).toBe("Gmail two");
     });
+  });
+});
+
+describe("when the block lists were last updated", () => {
+  const hint = () => described("Block ads and trackers");
+
+  test("is said in the person's way of writing a date", async () => {
+    await start({}, {}, "en-GB");
+    expect(hint()).toBe("Updated 30 Dec from easylist.to");
+  });
+
+  test("has the year once that isn't this one", async () => {
+    library.blockLists = { updated: at(2025, 12, 30), failing: false };
+    await start();
+    expect(hint()).toBe("Updated Dec 30, 2025 from easylist.to");
+  });
+
+  test("isn't said before there are any", async () => {
+    library.blockLists = { updated: null, failing: false };
+    await start();
+    expect(hint()).toBe("The lists are downloaded soon.");
+    library.blockLists = { updated: at(2026, 12, 30), failing: false };
+    await act(async () => appsRefreshed());
+    expect(hint()).toBe("Updated Dec 30 from easylist.to");
+  });
+
+  test("comes with what has gone wrong since, after a long while", async () => {
+    library.blockLists = { updated: at(2026, 11, 3), failing: true };
+    await start();
+    expect(hint()).toBe("Updates have been failing. Last updated Nov 3.");
   });
 });

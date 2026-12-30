@@ -22,6 +22,8 @@ use thiserror::Error;
 #[cfg(debug_assertions)]
 use url::Url;
 
+use crate::{commands, dto::Refreshed};
+
 const UPDATE: &str = "--update-filters";
 const LONGEST_RUN: Duration = Duration::from_secs(3 * 60);
 const PAUSE: Duration = Duration::from_secs(60 * 60);
@@ -528,9 +530,19 @@ pub fn check_soon<R: Runtime>(app: &AppHandle<R>) {
 /// the window never waits for WebKit, and the memory it takes to compile is given back.
 pub fn keep_fresh<R: Runtime>(app: &AppHandle<R>) {
     let woken = wakes(app);
-    thread::spawn(move || match std::env::current_exe() {
-        Ok(islnd) => every(PAUSE, &woken, || refresh_apart(&islnd)),
+    match std::env::current_exe() {
+        Ok(islnd) => keep(app.clone(), islnd, woken),
         Err(e) => eprintln!("The block lists can't be refreshed: {e}"),
+    }
+}
+
+// The page reads the date of the lists with the list of apps, so it is told after each run.
+fn keep<R: Runtime>(app: AppHandle<R>, islnd: PathBuf, woken: Receiver<()>) {
+    thread::spawn(move || {
+        every(PAUSE, &woken, || {
+            refresh_apart(&islnd);
+            commands::report(&app, Refreshed::default());
+        });
     });
 }
 
@@ -572,6 +584,8 @@ fn log(problem: &Problem) {
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
+
+    use tauri::Listener;
 
     use super::*;
 
@@ -673,6 +687,21 @@ mod tests {
         for run in lines.chunks(2) {
             assert_eq!(run, ["start --update-filters", "end"], "{log}");
         }
+    }
+
+    #[test]
+    fn the_page_hears_when_a_refresh_has_ended() {
+        let folder = tempfile::tempdir().unwrap();
+        let islnd = program(folder.path(), "0.2");
+        let app = tauri::test::mock_app();
+        let (heard, hears) = mpsc::channel();
+        app.listen("apps-refreshed", move |_| {
+            let _ = heard.send(fs::read_to_string(folder.path().join("log")).unwrap());
+        });
+        let (_wake, woken) = mpsc::channel();
+        keep(app.handle().clone(), islnd, woken);
+        let log = hears.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(log.ends_with("end\n"), "{log}");
     }
 
     #[test]

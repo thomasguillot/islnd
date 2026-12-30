@@ -70,6 +70,7 @@ export function App() {
   const covered = cover && "id" in cover ? apps.find((app) => app.id === cover.id) : undefined;
   const problem = covered ? problemOf(covered) : null;
   const iconSet = library?.iconSet ?? "default";
+  const blockLists = library?.blockLists ?? { updated: null, failing: false };
 
   if (cover && "id" in cover && (!covered || (cover.kind === "problem" && !problem))) setCover(null);
 
@@ -155,6 +156,7 @@ export function App() {
           app={null}
           preset={cover.preset}
           iconSet={iconSet}
+          blockLists={blockLists}
           refresh={refresh}
           onDone={finishNew}
           onDeleted={finishDelete}
@@ -166,6 +168,7 @@ export function App() {
           app={covered}
           preset={null}
           iconSet={iconSet}
+          blockLists={blockLists}
           refresh={refresh}
           onDone={close}
           onDeleted={finishDelete}
