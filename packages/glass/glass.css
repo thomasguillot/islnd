@@ -117,6 +117,14 @@
   border-radius: 99px;
 }
 
+.glass-switch button > span {
+  background: var(--glass-off);
+}
+
+.glass-switch button > span > span:first-child {
+  background: var(--glass-on) !important;
+}
+
 .glass-switch button:disabled {
   opacity: var(--faded);
 }

@@ -4,7 +4,7 @@ export const looks = {
   blur: 24,
   light: {
     pane: "#ffffff",
-    cover: 0.84,
+    cover: 0.86,
     controls: { track: "#8b8781", accent: "#186a7f" },
   },
   dark: {
