@@ -32,6 +32,7 @@ export const errorCodes = [
   "still_open",
   "app_not_found",
   "app_damaged",
+  "app_newer",
   "app_broken",
   "app_unidentified",
   "busy",
@@ -83,9 +84,10 @@ export interface Draft {
 
 /**
  * `missing` and `broken` can be repaired or deleted. `damaged` (its record can't be read) and
- * `unknown` (installed, without a record) can only be deleted.
+ * `unknown` (installed, without a record) can only be deleted. `newer` (its record is from a newer
+ * islnd) can only be opened.
  */
-export type Status = "ok" | "missing" | "broken" | "damaged" | "unknown";
+export type Status = "ok" | "missing" | "broken" | "damaged" | "unknown" | "newer";
 
 export interface App {
   id: string;

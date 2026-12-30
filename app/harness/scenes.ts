@@ -58,6 +58,7 @@ export const scenes: Record<string, Scene[]> = {
     { name: null, icon: null, status: "damaged" },
     { name: "Notion", icon: letter("N", "white"), status: "unknown" },
   ],
+  newer: [gmail, { ...docs, name: "Work Docs", status: "newer" }],
   waiting: [
     { ...gmail, open: true, waitingForUpdate: true },
     { ...docs, open: true, waitingForUpdate: true },

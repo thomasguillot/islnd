@@ -12,7 +12,7 @@ import { useFocusReturn } from "./hooks/useFocusReturn";
 import { useLibrary } from "./hooks/useLibrary";
 import { useOpening } from "./hooks/useOpening";
 import { useRedraw } from "./hooks/useRedraw";
-import { canRepair, hasSettings, problemOf } from "./problems";
+import { canRepair, hasSettings, keepsFromOpening, problemOf } from "./problems";
 import { AppSheet } from "./sheets/app/AppSheet";
 import { DeleteSheet } from "./sheets/DeleteSheet";
 import { LeftoverSheet } from "./sheets/LeftoverSheet";
@@ -59,7 +59,7 @@ export function App() {
   const showNew = (from: HTMLElement, preset?: Preset) => show(from, { kind: "new", preset: preset ?? null });
 
   function press(app: SiteApp, from: HTMLElement) {
-    if (problemOf(app)) show(from, { kind: "problem", id: app.id });
+    if (keepsFromOpening(app)) show(from, { kind: "problem", id: app.id });
     else void open(app.id);
   }
 
@@ -99,10 +99,13 @@ export function App() {
       },
     };
     return [
-      ...(problem ? [] : [openEntry]),
+      ...(keepsFromOpening(app) ? [] : [openEntry]),
       ...(problem && canRepair(problem) ? [entry("problem", t("menu.repair"))] : []),
       ...(hasSettings(app) ? [entry("settings", t("menu.settings"))] : []),
-      { ...entry("delete", t("menu.delete")), isDelete: true },
+      // An app from a newer islnd only says why it has no settings, and isn't offered for deletion.
+      ...(problem === "newer"
+        ? [entry("problem", t("menu.settings"))]
+        : [{ ...entry("delete", t("menu.delete")), isDelete: true }]),
     ];
   }
 

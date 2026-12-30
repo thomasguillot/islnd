@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
 import { anApp } from "../test/apps";
 import { backend, library, renderPage, resetBackend } from "../test/page";
@@ -99,5 +99,41 @@ describe("the menu", () => {
     fireEvent.focus(window);
     await screen.findByRole("menuitem", { name: "Repair…" });
     expect(document.activeElement).toBe(screen.getByRole("menu"));
+  });
+});
+
+describe("an app from a newer islnd", () => {
+  const text = "This app was made with a newer islnd. Update islnd to change it.";
+  const newer = () => icon("Mail From a newer islnd");
+
+  beforeEach(() => void (library.apps = [anApp("Mail", { status: "newer", url: null })]));
+
+  test("opens like any other", async () => {
+    const { user } = renderPage();
+    await user.click(await newer());
+    expect(backend.openApp).toHaveBeenCalledExactlyOnceWith("mail");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((await newer()).closest("li")!.classList).not.toContain("has-problem");
+  });
+
+  test("offers neither to change it nor to delete it", async () => {
+    const { user } = renderPage();
+    await user.click(await options("Mail"));
+    expect(menuItems()).toEqual(["Open", "Settings…"]);
+    await user.click(screen.getByRole("menuitem", { name: "Settings…" }));
+    const sheet = within(screen.getByRole("dialog", { name: "Mail needs a newer islnd" }));
+    expect(sheet.getByText(text)).toBeTruthy();
+    expect(sheet.getAllByRole("button").map((button) => button.textContent)).toEqual(["Close"]);
+    expect(document.activeElement).toBe(sheet.getByRole("button", { name: "Close" }));
+    await user.click(sheet.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(backend.appDetails).not.toHaveBeenCalled();
+  });
+
+  test("says why it didn't open", async () => {
+    backend.openApp.mockRejectedValueOnce({ code: "open_failed", detail: null });
+    const { user } = renderPage();
+    await user.click(await newer());
+    expect((await screen.findByRole("alert", undefined, { timeout: 2000 })).textContent).toContain("couldn't be opened");
   });
 });

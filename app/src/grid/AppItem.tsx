@@ -4,7 +4,7 @@ import { useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { App, IconSet } from "../bindings";
 import type { Opening } from "../hooks/useOpening";
-import { problemOf } from "../problems";
+import { keepsFromOpening, problemOf } from "../problems";
 import { OpenFailure } from "./OpenFailure";
 import { Tile } from "./Tile";
 
@@ -59,7 +59,7 @@ export function AppItem({ app, iconSet, tabIndex, opening, hasMenu, onPress, onM
 
   return (
     <li
-      className={problem ? "app has-problem" : "app"}
+      className={keepsFromOpening(app) ? "app has-problem" : "app"}
       data-app={app.id}
       onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
@@ -97,7 +97,7 @@ export function AppItem({ app, iconSet, tabIndex, opening, hasMenu, onPress, onM
       >
         <DotsThree aria-hidden />
       </button>
-      {opening?.step === "failed" && !problem && (
+      {opening?.step === "failed" && !keepsFromOpening(app) && (
         <OpenFailure failure={opening.failure} onRetry={retry} onDismiss={dismiss} />
       )}
     </li>

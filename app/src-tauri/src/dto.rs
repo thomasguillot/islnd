@@ -57,6 +57,8 @@ pub enum Status {
     Damaged,
     /// Installed, but without a record. It can only be deleted.
     Unknown,
+    /// Its record is from a newer islnd. It can be opened, and only that.
+    Newer,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
@@ -268,6 +270,7 @@ mod tests {
                 Status::Broken,
                 Status::Damaged,
                 Status::Unknown,
+                Status::Newer,
             ])
         );
         assert_eq!(shapes()["iconSets"], names(&[Set::Default, Set::Classic]));

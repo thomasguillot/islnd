@@ -17,6 +17,7 @@ use islnd_core::{
     installed_all, installed_version, known, lock_app, parse_address, parse_name, presets, repair,
     set_blocking, unrecorded,
 };
+use serde_json::Value;
 use tempfile::NamedTempFile;
 use url::Url;
 
@@ -25,7 +26,7 @@ use crate::{
     dto::{
         App, BlockLists, Deleted, Details, Detected, Draft, DraftIcon, Library, Set, Site, Status,
     },
-    error::{ErrorCode, Failure},
+    error::{ErrorCode, Failure, is_newer},
     icons::{self, Icons},
     locked,
     look_ups::{self, LookUps},
@@ -118,9 +119,17 @@ impl Maker {
     pub fn list(&self) -> Result<Library, Failure> {
         let paths = &self.setup.paths;
         let (mut records, mut damaged) = (Vec::new(), Vec::new());
+        let mut newer = HashSet::new();
         for (id, record) in Store::new(paths).load_all()? {
             match record {
                 Ok(record) => records.push(record),
+                Err(e) if is_newer(&e) => match self.stand_in(&id) {
+                    Ok(record) => {
+                        newer.insert(id);
+                        records.push(record);
+                    }
+                    Err(_) => damaged.push(id),
+                },
                 Err(_) => damaged.push(id),
             }
         }
@@ -128,7 +137,17 @@ impl Maker {
         let mut apps: Vec<_> = records
             .iter()
             .zip(installed_all(&records, paths))
-            .map(|(record, installed)| self.summary(record, &installed))
+            .map(|(record, installed)| {
+                let app = self.summary(record, &installed);
+                if !newer.contains(&record.id) {
+                    return app;
+                }
+                App {
+                    name: app.name,
+                    icon: app.icon,
+                    ..self.without_record(&record.id, Status::Newer)
+                }
+            })
             .collect();
         apps.extend(
             damaged
@@ -235,8 +254,24 @@ impl Maker {
             .map_err(|error| match error {
                 Error::Io(e) if e.kind() == ErrorKind::NotFound => ErrorCode::AppNotFound.into(),
                 Error::Io(e) => e.into(),
+                e if is_newer(&e) => e.into(),
                 e => Failure::new(ErrorCode::AppDamaged, e),
             })
+    }
+
+    // A newer islnd's record can't be taken at its word. Its name and ID are enough to find
+    // the app, and so to show and open it.
+    fn stand_in(&self, id: &AppId) -> Result<AppRecord, Failure> {
+        let record = fs::read(Store::new(&self.setup.paths).file(id))?;
+        let record: Value = serde_json::from_slice(&record).unwrap_or_default();
+        let name = record["name"]
+            .as_str()
+            .and_then(|name| parse_name(name).ok());
+        let name = name.unwrap_or_else(|| id.as_str().to_owned());
+        let url = parse_address("example.com")?;
+        let mut stand_in = AppRecord::new(&name, url, IconSource::Custom)?;
+        stand_in.id = id.clone();
+        Ok(stand_in)
     }
 
     pub(crate) fn template(&self) -> Result<Template, Failure> {
@@ -389,7 +424,10 @@ impl Maker {
         let id = AppId::parse(id)?;
         // So that the bundle isn't replaced while it is being started.
         let _turn = lock_app(&id, &self.setup.paths)?;
-        let record = self.load(&id)?;
+        let record = match self.load(&id) {
+            Err(failure) if failure.code == ErrorCode::AppNewer => self.stand_in(&id)?,
+            record => record?,
+        };
         // Only a bundle that has this app's ID is ever whole.
         match installed(&record, &self.setup.paths) {
             Installed::Whole(app) if self.system.open(&app) => Ok(()),

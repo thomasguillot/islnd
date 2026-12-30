@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { openApp, type App, type Failure } from "../bindings";
-import { problemOf } from "../problems";
+import { keepsFromOpening } from "../problems";
 import { pause, saySoAfter, shortest } from "../timing";
 
 export type Opening = { step: "started" | "slow" } | { step: "failed"; failure: Failure };
@@ -16,7 +16,7 @@ export function useOpening(apps: App[] | undefined, refresh: () => Promise<void>
   // A problem explains the failure better, and once it is repaired the failure is out of date.
   useEffect(() => {
     for (const app of apps ?? []) {
-      if (openings[app.id]?.step === "failed" && problemOf(app)) forget(app.id);
+      if (openings[app.id]?.step === "failed" && keepsFromOpening(app)) forget(app.id);
     }
   }, [apps, openings, forget]);
 

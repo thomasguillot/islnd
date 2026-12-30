@@ -575,6 +575,33 @@ fn a_damaged_record_is_listed_as_damaged() {
 }
 
 #[test]
+fn an_app_from_a_newer_islnd_keeps_its_name_and_still_opens() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.make("Work");
+    let record = fs::read_to_string(f.record(&id)).unwrap();
+    let record = record.replace("\"schema\": 1", "\"schema\": 2");
+    fs::write(f.record(&id), &record).unwrap();
+
+    let app = &f.apps()[0];
+    assert_eq!(app["id"], id.as_str());
+    assert_eq!(app["status"], "newer");
+    assert_eq!(app["name"], "Mail");
+    assert_eq!(app["url"], Value::Null);
+    assert!(app["icon"].is_string());
+
+    f.ok("open_app", json!({ "id": id }));
+    assert_eq!(*f.mac.opened.lock().unwrap(), [f.bundle("Mail")]);
+    let change = with(draft("t3", "Mine"), "icon", json!("keep"));
+    let change = json!({ "id": id, "draft": change });
+    assert_eq!(f.code("change_app", change), "app_newer");
+    for command in ["app_details", "repair_app"] {
+        assert_eq!(f.code(command, json!({ "id": id })), "app_newer");
+    }
+    assert_eq!(fs::read_to_string(f.record(&id)).unwrap(), record);
+}
+
+#[test]
 fn an_app_can_be_changed() {
     let f = fixture();
     let id = f.make("Mail");
