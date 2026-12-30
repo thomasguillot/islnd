@@ -1,9 +1,9 @@
 ---
 import type { TileColor } from "@islnd/ui/palette";
-import { findSymbol } from "@islnd/ui/symbols";
 import newApp from "../../../app/src/pictures/new-app.svg?url";
 import { demo } from "../lib/app";
 import { iconUri } from "../lib/icons";
+import { symbolOf } from "../lib/symbols";
 import AppWindow from "./AppWindow.astro";
 import Icon from "./Icon.astro";
 
@@ -15,7 +15,7 @@ const apps: [name: string, symbol: string, color: TileColor][] = [
   ["Music", "music-notes", "pink"],
   ["Maps", "map-pin", "teal"],
 ];
-const picture = (symbol: string, color: TileColor) => iconUri({ kind: "symbol", path: findSymbol(symbol)!.path, color });
+const picture = (symbol: string, color: TileColor) => iconUri({ kind: "symbol", path: symbolOf(symbol).path, color });
 ---
 
 <section class="content library">

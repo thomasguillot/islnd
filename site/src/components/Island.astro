@@ -1,8 +1,8 @@
 ---
-import { findSymbol } from "@islnd/ui/symbols";
 import { contour, islandShape } from "../lib/coast";
 import { iconUri } from "../lib/icons";
 import type { Island } from "../lib/islands";
+import { symbolOf } from "../lib/symbols";
 import Icon from "./Icon.astro";
 
 type Props = { island: Island; index: number };
@@ -16,7 +16,7 @@ const bands = [
   ["inner", islandShape.near],
   ["sand", islandShape.sand],
 ] as const;
-const picture = iconUri({ kind: "symbol", path: findSymbol(symbol)!.path, color }, "default", turn);
+const picture = iconUri({ kind: "symbol", path: symbolOf(symbol).path, color }, "default", turn);
 ---
 
 <div class:list={["island", `island-${index}`, place]} data-seed={seed} data-turn={turn}>
