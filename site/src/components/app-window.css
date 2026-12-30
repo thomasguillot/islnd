@@ -18,10 +18,9 @@
 
 .postcard { --accent: #c33a2c }
 .at-home { --accent: #7a48c8 }
-.postcard .stamp-face { fill: var(--accent) }
-.postcard .stamp-paper { fill: #fffdf8; filter: drop-shadow(0 0 .6px #3a2c1a99) drop-shadow(0 1px 1.5px #3a2c1a66) }
+.postcard .stamp { fill: var(--accent) }
 .banner { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px }
-.banner svg { flex: none; width: 32px; height: 39px; overflow: visible; rotate: -5deg }
+.banner svg { flex: none; width: 30px; height: 36px }
 .banner strong { font-size: 19px; line-height: 28px; font-weight: 600; letter-spacing: -.025em }
 .banner span { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: var(--window-muted) }
 .picture-side { display: block; border: 5px solid #fffdf8; border-radius: 4px; background: #fffdf8; box-shadow: 0 0 0 .5px #5b431f33, 0 6px 14px -8px #3a2c1a80 }
@@ -49,9 +48,8 @@
 .message p + p { margin-top: 8px }
 .recipient { padding: 0 20px 0 18px }
 .recipient p { padding: 5px 0 3px; border-bottom: 1px solid #d3c8b3; font-size: 13px; line-height: 18px; white-space: nowrap }
-.postage { display: block; overflow: visible; width: 118px; max-width: 100%; margin: 0 0 6px auto }
-.postage text { font-size: 11px; font-weight: 600; fill: #fff }
-.postmark { fill: none; stroke: #45433ea6; stroke-width: 1.6; stroke-linecap: round }
+.postage { display: block; width: 118px; max-width: 100%; margin: 0 0 6px auto }
+.postmark { fill: none; stroke: #2b2723b3; stroke-width: 1.6; stroke-linecap: round }
 
 .skeleton { height: 100%; padding: 0 clamp(20px, 4vw, 48px); overflow: hidden }
 .skeleton i { display: block; height: 10px; border-radius: 5px; background: #e4e6e8 }
@@ -88,7 +86,7 @@
   .navigation { display: none }
   .single-tab { padding: 0 4px }
   .banner { gap: 8px }
-  .banner svg { width: 27px; height: 33px }
+  .banner svg { width: 25px; height: 30px }
   .banner strong { font-size: 17px }
   .banner span { font-size: 12px }
 }

@@ -1,6 +1,6 @@
 ---
 import { inbox } from "../lib/mail";
-import { perforated } from "../lib/stamp";
+import { stamp } from "../lib/stamp";
 import Banner from "./Banner.astro";
 import Messages from "./Messages.astro";
 import Picture from "./Picture.astro";
@@ -20,7 +20,7 @@ import Picture from "./Picture.astro";
         </div>
         <div class="recipient">
           <svg class="postage" viewBox="0 0 118 78" aria-hidden="true">
-            <g transform="translate(56 3)"><path class="stamp-paper" d={perforated(60, 72, 9, 11, 2)} /><path class="stamp-face" d="M6 6h48v60H6Z" /><path d="M36 21a6 6 0 1 1 12 0a6 6 0 1 1 -12 0M6 58q6 -4 12 0t12 0t12 0t12 0v8H6Z" fill="#fff" opacity=".45" /><path d="M28 17V42H13.500C17 32 22 24 28 17ZM31 23C37 29 42 36 44 42H31ZM12 45H47C45.500 51 42 54 38 54H21C17 54 13.500 51 12 45Z" fill="#fff" /><text x="10" y="18">1</text></g>
+            <svg class="stamp" x="57" y="3" width="60" height="72" viewBox="30 10 196 235.2"><path d={stamp} /></svg>
             <g class="postmark"><circle cx="32" cy="42" r="24" /><circle cx="32" cy="42" r="16" /><path d="M57 32q8 -5 16 0t16 0M58 42q8 -5 16 0t16 0M57 52q8 -5 16 0t16 0" /></g>
           </svg>
           <p>Ana</p>
