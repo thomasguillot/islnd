@@ -6,6 +6,7 @@ use serde::Serialize;
 use crate::{
     address::{self, Shown},
     blocking, comfort,
+    delegate::Step,
     downloads::{self, Line},
     fullscreen, links, popup, session,
     site::{self, Site, Sites, change, read},
@@ -131,8 +132,8 @@ impl Sites {
             can_open_tabs: self.tabs_on,
             plain: comfort::is_plain(),
             still: comfort::is_still(),
-            can_go_back: unsafe { webview.canGoBack() },
-            can_go_forward: unsafe { webview.canGoForward() },
+            can_go_back: site.attached.can_step(Step::Back),
+            can_go_forward: site.attached.can_step(Step::Forward),
             loading: unsafe { webview.isLoading() },
             progress: unsafe { webview.estimatedProgress() },
             site: self.name_to_show(site),
