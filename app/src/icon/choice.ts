@@ -3,6 +3,7 @@ import {
   letterOf,
   presetIcon,
   tileColors,
+  type Color,
   type IconSpec,
   type PreparedPicture,
   type Preset,
@@ -21,7 +22,7 @@ export type IconChoice = {
   symbol: { name: string; path: string };
   /** Null takes the first letter of the name. */
   letter: string | null;
-  color: TileColor;
+  color: Color;
   picture: PreparedPicture | null;
   /** Null takes what suits the site's icon. */
   siteFit: PreparedPicture["fit"] | null;

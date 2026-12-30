@@ -88,3 +88,10 @@ test("a failure is quiet and doesn't stop the others", async () => {
   await waitFor(() => expect(backend.changeApp).toHaveBeenCalledTimes(2));
   expect(console.error).not.toHaveBeenCalled();
 });
+
+test("draws a custom color again as it was", async () => {
+  designs.old = { kind: "symbol", name: "bell", color: "#7a1fa2", set: "classic" };
+  start(anApp("Old"));
+  await waitFor(() => expect(backend.changeApp).toHaveBeenCalled());
+  expect(backend.changeApp.mock.calls[0]![1].iconDesign).toEqual({ kind: "symbol", name: "bell", color: "#7a1fa2", set: "default" });
+});

@@ -137,12 +137,12 @@ describe("a letter", () => {
   });
 });
 
-test("ten colors have names, and the last symbol, letter and color are remembered", async () => {
+test("the colors have names, and the last symbol, letter and color are remembered", async () => {
   const { user } = await start();
   await user.click(kind("Letter"));
   const names = within(sheet().getByRole("radiogroup", { name: /^Color/ })).getAllByRole("radio");
   expect(names.map((one) => one.getAttribute("aria-label"))).toEqual([
-    "Red", "Orange", "Gold", "Green", "Teal", "Blue", "Purple", "Pink", "Graphite", "White",
+    "Red", "Orange", "Gold", "Green", "Teal", "Blue", "Purple", "Pink", "Graphite", "White", "Custom",
   ]);
   await user.type(sheet().getByRole("textbox", { name: "Letter" }), "z");
   await user.click(color("Pink"));
@@ -153,6 +153,110 @@ test("ten colors have names, and the last symbol, letter and color are remembere
   expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Letter" }).value).toBe("Z");
   await user.click(kind("Symbol"));
   expect(chosen()).toBe("Bell");
+});
+
+describe("a custom color", () => {
+  const hex = () => sheet().getByRole<HTMLInputElement>("textbox", { name: "Hex color" });
+  const slider = (name: string) => sheet().getByRole<HTMLInputElement>("slider", { name });
+  const custom = () => sheet().queryByRole("group", { name: "Custom color" });
+
+  async function open(user: Awaited<ReturnType<typeof start>>["user"], from = "Blue") {
+    await user.click(kind("Letter"));
+    await user.click(color(from));
+    expect(custom()).toBeNull();
+    await user.click(color("Custom"));
+  }
+
+  test("starts from the color chosen before", async () => {
+    const { user } = await start();
+    await open(user);
+    expect(hex().value).toBe("#2f6fde");
+    expect(color("Custom")).toHaveProperty("checked", true);
+    expect(slider("Hue").value).toBe("218");
+    expect(slider("Saturation").value).toBe("79");
+    expect(slider("Brightness").value).toBe("87");
+  });
+
+  test("is typed in, drawn at once and stored", async () => {
+    const { user } = await start();
+    await open(user);
+    const before = drawing();
+    await user.clear(hex());
+    await user.type(hex(), "FFEE00");
+    expect(drawing()).not.toBe(before);
+    expect(hex().getAttribute("aria-invalid")).toBeNull();
+    expect((await make(user)).iconDesign).toMatchObject({ kind: "letter", color: "#ffee00" });
+  });
+
+  test("keeps the last good color while the field holds none", async () => {
+    const { user } = await start();
+    await open(user);
+    const before = drawing();
+    await user.clear(hex());
+    await user.type(hex(), "#12");
+    expect(hex().getAttribute("aria-invalid")).toBeNull();
+    await user.tab();
+    expect(hex().getAttribute("aria-invalid")).toBe("true");
+    expect(hex().value).toBe("#12");
+    expect(document.getElementById(hex().getAttribute("aria-describedby")!)!.textContent).toContain("hex color");
+    expect(drawing()).toBe(before);
+    await user.clear(hex());
+    await user.type(hex(), "zz");
+    expect(hex().getAttribute("aria-invalid")).toBe("true");
+    expect((await make(user)).iconDesign).toMatchObject({ color: "#2f6fde" });
+  });
+
+  test("takes three digits when the field is left", async () => {
+    const { user } = await start();
+    await open(user);
+    await user.clear(hex());
+    await user.type(hex(), "#f00{Enter}");
+    expect(hex().value).toBe("#ff0000");
+  });
+
+  test("moves with the arrow keys, in the area and along the hue", async () => {
+    const { user } = await start();
+    await open(user);
+    slider("Saturation").focus();
+    await user.keyboard("{ArrowRight}");
+    expect(slider("Saturation").value).toBe("80");
+    await user.keyboard("{ArrowDown}");
+    expect(slider("Brightness").value).toBe("86");
+    expect(document.activeElement).toBe(slider("Brightness"));
+    expect(slider("Brightness").getAttribute("aria-valuetext")).toBe("86%");
+    await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+    expect(slider("Saturation").value).toBe("70");
+    fireEvent.change(slider("Hue"), { target: { value: "0" } });
+    expect(hex().value).toBe("#db4242");
+    expect(slider("Hue").getAttribute("aria-valuetext")).toBe("0°");
+  });
+
+  test("keeps its hue through black", async () => {
+    const { user } = await start();
+    await open(user);
+    fireEvent.change(slider("Brightness"), { target: { value: "0" } });
+    expect(hex().value).toBe("#000000");
+    expect(slider("Hue").value).toBe("218");
+    fireEvent.change(slider("Brightness"), { target: { value: "100" } });
+    expect(slider("Saturation").value).toBe("79");
+  });
+
+  test("is shown as chosen when the settings are opened again", async () => {
+    backend.appDetails.mockImplementation(async () => ({
+      app: library.apps[0]!,
+      dataSize: 0,
+      preset: null,
+      iconDesign: { kind: "letter", letter: "G", color: "#7a1fa2", picked: false, set: "default" },
+    }));
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Options for Gmail" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Settings…" }));
+    await waitFor(() => expect(backend.appDetails).toHaveBeenCalled());
+    await user.click(sheet().getByRole("button", { name: "Change icon" }));
+    await sheet().findByRole("button", { name: "Back" });
+    expect(color("Custom")).toHaveProperty("checked", true);
+    expect(hex().value).toBe("#7a1fa2");
+  });
 });
 
 describe("a picture", () => {
