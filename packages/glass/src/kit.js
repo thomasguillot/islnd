@@ -1,4 +1,5 @@
 export { createMenuController } from "@ui-sdk/react/menu";
+export { drawDom } from "../kit/dom-snapshot";
 export { announceGlass } from "../kit/engine";
 export { glassTokens } from "../kit/controls/glass/tokens";
 export { GlassButton } from "../kit/glass-button";

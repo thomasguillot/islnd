@@ -25,6 +25,7 @@ const finished = {
 
 let apps: App[] = [];
 const listeners = new Set<(event: { payload: Refreshed }) => void>();
+const followers = new Set<(event: { payload: boolean }) => void>();
 
 async function pictureOf(icon: Scene["icon"]): Promise<string | null> {
   if (!icon) return null;
@@ -66,6 +67,9 @@ export async function prepare() {
   window.isTransparencyReduced = wanted.has("solid");
   await show(wanted.get("scene") ?? "4");
   Object.assign(window, {
+    changeTransparency: (isReduced: boolean) => {
+      for (const follower of followers) follower({ payload: isReduced });
+    },
     changeScene: async (scene: string) => {
       await show(scene);
       for (const listener of listeners) listener({ payload: { updated: 0, waiting: 0, failed: 0 } });
@@ -164,8 +168,10 @@ export async function invoke(command: CommandName, args: Args): Promise<unknown>
   return run(args);
 }
 
-export async function listen(name: string, run: (event: { payload: Refreshed }) => void) {
-  if (name !== "apps-refreshed") return () => undefined;
-  listeners.add(run);
-  return () => listeners.delete(run);
+type Listeners = { "apps-refreshed": Refreshed; "transparency-reduced": boolean };
+
+export async function listen<Name extends keyof Listeners>(name: Name, run: (event: { payload: Listeners[Name] }) => void) {
+  const all = (name === "apps-refreshed" ? listeners : followers) as Set<typeof run>;
+  all.add(run);
+  return () => void all.delete(run);
 }

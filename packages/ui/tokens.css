@@ -16,8 +16,10 @@
   --knob: #ffffff;
   --faded: 0.55;
 
-  --glass-bad: #7a100b;
+  --glass-bad: #6e0e09;
   --glass-edge: #7d7972;
+  --glass-on: #186a7f;
+  --glass-off: #8b8781;
   --glass-track: #e6e4e0;
   --glass-chosen: #ffffff;
   --glass-hover: #1c1b1914;
@@ -89,6 +91,8 @@
 
     --glass-bad: #ffdcd7;
     --glass-edge: #bcb8b0;
+    --glass-on: #62bcd2;
+    --glass-off: #7d7972;
     --glass-track: #33312e;
     --glass-chosen: #55524d;
     --glass-hover: #ffffff1f;

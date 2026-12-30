@@ -10,6 +10,7 @@ import type { IconChoice } from "../../icon/choice";
 import { ClearSheet } from "../ClearSheet";
 import { DeleteSheet } from "../DeleteSheet";
 import { DiscardSheet } from "../DiscardSheet";
+import { Scroller } from "../Scroller";
 import { AddressStep } from "./AddressStep";
 import { AppForm } from "./AppForm";
 
@@ -78,12 +79,14 @@ export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onC
       onClose={page === "icon" ? closePicker : leave}
     >
       {page === "address" && (
-        <AddressStep
-          address={draft.address}
-          onChange={(address) => draft.edit({ address })}
-          onStart={start}
-          onCancel={leave}
-        />
+        <Scroller className="sheet-all">
+          <AddressStep
+            address={draft.address}
+            onChange={(address) => draft.edit({ address })}
+            onStart={start}
+            onCancel={leave}
+          />
+        </Scroller>
       )}
       {page === "form" && (
         <AppForm

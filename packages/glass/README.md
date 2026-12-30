@@ -22,9 +22,15 @@ blocks.
 
 ## Changed in the copied files
 
+`kit.patch` holds every change, and a test applies it to the author's files, which it
+knows by the sums in `kit.sha256`.
+
 - `glass-layer.tsx`: `GlassStyles` renders nothing, as the policy refuses `<style>`
   elements. With `backdrop`, glass on a sheet also sees the sheet itself, which is
-  marked `data-glass-skip` for all other glass.
+  marked `data-glass-skip` for all other glass. Its rim mirrors nothing there, as the
+  neighbors looked like dirt on it.
+- `engine.ts`: color from beside a sheet reaches its rim only as far as the sheet lets
+  color through.
 - `glass-popup.tsx`: no `<style>` element either. `CSS` and `CARD` are exported.
 - `glass-button.tsx`, `glass-input.tsx`: `backdrop` is passed on to the glass, and
   the button's `optics` too.
@@ -33,12 +39,17 @@ blocks.
 
 ## To update
 
-Copy the files again, make the changes above, then:
+Copy the files again and write their sums to `kit.sha256`. Then, in this folder:
 
 ```sh
-pnpm --dir packages/glass build:css
-pnpm --dir packages/glass test --update
+patch --directory kit --strip=1 --input ../kit.patch
+pnpm build:css
+pnpm test --update
+pnpm typecheck
 ```
+
+The type check compares `src/kit.d.ts` with what the kit really exports.
+When the patch had to change, write it anew with `diff -ru`.
 
 `@ui-sdk/core` and `@ui-sdk/react` are betas. Keep both at the exact version that the
 kit names.

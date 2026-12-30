@@ -160,6 +160,35 @@ await check("icon picked", "scene=4", "Change icon", async ({ button, settings, 
   await press("Escape");
 });
 
+await check("menu left with Tab", "scene=4", "Options for Gmail", async ({ page, button, press }) => {
+  await button("Options for Gmail").focus();
+  await press("Enter");
+  await page.getByRole("menuitem", { name: "Open" }).waitFor();
+  await press("Tab");
+  await page.getByRole("menu").waitFor({ state: "detached" });
+});
+await check("the address sheet with large text", "scene=4&text=200", "Continue in reach", async ({ page, button }) => {
+  await button("New app").click();
+  await page.keyboard.type("goo");
+  await button("Continue").scrollIntoViewIfNeeded();
+}, {
+  viewport: { width: 720, height: 520 },
+  read: () => {
+    const { top, bottom } = document.querySelector("[role=dialog] [type=submit]").getBoundingClientRect();
+    return top >= 0 && bottom <= innerHeight ? "Continue in reach" : `Continue at ${top} to ${bottom}`;
+  },
+});
+await check("Reduce transparency while a sheet is open", "scene=4", "false true false", async ({ page, settings }) => {
+  await settings("Gmail");
+  await page.evaluate(() => {
+    const isSolid = () => document.documentElement.hasAttribute("data-solid");
+    window.states = [isSolid()];
+    for (const isReduced of [true, false]) {
+      window.changeTransparency(isReduced);
+      window.states.push(isSolid());
+    }
+  });
+}, { read: () => window.states.join(" ") });
 // The menu grows from where the pointer is, but never out of the window.
 for (const [corner, x, y] of [["bottom right", 996, 676], ["top left", 4, 60]]) {
   const read = () => {

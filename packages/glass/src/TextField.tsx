@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { ground } from "./ground";
 import { GlassInput } from "./kit.js";
 
-type Props = Omit<ComponentProps<"input">, "size" | "className" | "value" | "defaultValue" | "onChange"> & {
+type Props = Omit<ComponentProps<"input">, "size" | "onSelect" | "className" | "value" | "defaultValue" | "onChange"> & {
   value: string;
   onChange: (value: string, event: Event | undefined) => void;
 };

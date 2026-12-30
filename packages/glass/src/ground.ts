@@ -1,7 +1,11 @@
 /** What a control on a sheet or a card shows through itself: that sheet or card, not the page behind it. */
 export const ground = ".glass-pane, .glass-card";
 
-/** Makes a pane and the glass on it look again at what they lie on. */
+const frame = 16;
+
+/** Makes the controls on a pane look again at what they lie on, one after the other, so that no frame has to wait. */
 export function lookAgain(pane: Element) {
-  for (const host of [pane, ...pane.querySelectorAll("[data-glass-host]")]) host.dispatchEvent(new Event("glass-measure"));
+  pane.querySelectorAll("[data-glass-host]").forEach((host, at) => {
+    setTimeout(() => host.dispatchEvent(new Event("glass-measure")), at * frame);
+  });
 }

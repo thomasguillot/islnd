@@ -65,6 +65,8 @@ const pairs: [front: string, ground: string, use: keyof typeof uses][] = [
   ["edge", "row", "grayed"],
   ["glass-bad", "bg", "text"],
   ["glass-edge", "bg", "shape"],
+  ["glass-on", "bg", "shape"],
+  ["glass-off", "bg", "grayed"],
   ["ink", "glass-track", "text"],
   ["ink", "glass-chosen", "text"],
 ];

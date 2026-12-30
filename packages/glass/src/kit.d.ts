@@ -17,7 +17,9 @@ type Optics = {
   dark?: { tint?: number; tintColor?: string; borderColor?: string; borderAlpha?: number };
 };
 
-export function announceGlass(...parts: string[]): void;
+type Box = { left: number; top: number; right: number; bottom: number };
+export function drawDom(context: CanvasRenderingContext2D, root: Element, options: { origin: { left: number; top: number }; region: Box }): void;
+export function announceGlass(...parts: ("face" | "frame" | "bend" | "pass")[]): void;
 
 type Glass = { material?: Material; surface?: Surface; backdrop?: string; optics?: Optics };
 
@@ -50,7 +52,7 @@ export const GlassDialogContent: ComponentType<
 >;
 
 export const GlassInput: ComponentType<
-  Omit<ComponentProps<"input">, "size"> & Glass & {
+  Omit<ComponentProps<"input">, "size" | "onSelect"> & Glass & {
     size?: Size;
     clearable?: boolean;
     onValueChange?: (value: string, details: { event?: Event }) => void;
@@ -69,7 +71,7 @@ export const GlassMenu: ComponentType<{
   onOpenChangeComplete?: (open: boolean) => void;
   children: ReactNode;
 }>;
-export const GlassMenuTrigger: ComponentType<ButtonProps>;
+export const GlassMenuTrigger: ComponentType<Pick<ButtonProps, "className" | "style" | "tabIndex" | "aria-hidden" | "aria-label">>;
 export const GlassMenuContent: ComponentType<
   HTMLAttributes<HTMLDivElement> & {
     ref?: Ref<HTMLDivElement>;
@@ -79,7 +81,7 @@ export const GlassMenuContent: ComponentType<
     finalFocus?: FocusTarget;
   }
 >;
-export const GlassMenuItem: ComponentType<HTMLAttributes<HTMLDivElement> & { onSelect?: () => void; destructive?: boolean }>;
+export const GlassMenuItem: ComponentType<{ className?: string; onSelect?: () => void; children: ReactNode }>;
 
 export const CARD: { tint: number; blur: number; frostMix: number; saturation: number };
 type Tone = Record<"lift" | "gain" | "curve" | "saturation", number>;

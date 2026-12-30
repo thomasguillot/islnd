@@ -40,7 +40,9 @@ const onControl = { ink: 75, sub: 60, "glass-bad": 75, "glass-edge": 45, accent:
 
 describe.each(["light", "dark"] as const)("%s", (theme) => {
   const page = tokens[theme].bg!;
-  const behind = [["the page", page] as const, ...icons];
+  // Pictures of one's own can hold any color.
+  const extremes = ["#000000", "#ffffff", "#ffff00", "#0000ff", "#ff0000", "#00ff00"].map((color) => [color, color] as const);
+  const behind = [["the page", page] as const, ...icons, ...extremes];
 
   test.each(Object.entries(onSheet))("%s reads on a sheet over any icon, at Lc %i", (name, least) => {
     for (const [icon, color] of behind) {
@@ -53,6 +55,11 @@ describe.each(["light", "dark"] as const)("%s", (theme) => {
       const ground = controlOn(sheetOver(toRgb(color), theme), theme);
       expect(apca(toRgb(tokens[theme][name]!), ground), icon).toBeGreaterThanOrEqual(least);
     }
+  });
+
+  test("the plain switch has the colors of the drawn one", () => {
+    const { track, accent } = looks[theme].controls;
+    expect([tokens[theme]["glass-off"], tokens[theme]["glass-on"]]).toEqual([track, accent]);
   });
 
   test("a switch is seen, on, off and not usable yet", () => {
