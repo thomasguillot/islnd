@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { anApp } from "../test/apps";
 import { backend, library, renderPage, resetBackend } from "../test/page";
 
@@ -51,7 +51,7 @@ describe("the menu", () => {
   test("closes with a click elsewhere, which does nothing else", async () => {
     const { user } = renderPage();
     await user.click(await options("Gmail"));
-    await user.click(screen.getByTestId("menu-backdrop"));
+    await user.click(await icon("Work Docs"));
     expect(screen.queryByRole("menu")).toBeNull();
     expect(backend.openApp).not.toHaveBeenCalled();
   });
@@ -88,17 +88,6 @@ describe("the menu", () => {
     await user.click(await options("Gmail"));
     act(() => void window.dispatchEvent(new Event(event)));
     expect(screen.queryByRole("menu")).toBeNull();
-  });
-
-  test("stays inside the window", async () => {
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(160);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
-    renderPage();
-    const { clientX, clientY } = { clientX: window.innerWidth - 4, clientY: window.innerHeight - 4 };
-    fireEvent.contextMenu(await icon("Gmail"), { clientX, clientY });
-    const { left, top } = screen.getByRole("menu").style;
-    expect([left, top]).toEqual([`${window.innerWidth - 168}px`, `${window.innerHeight - 108}px`]);
-    vi.restoreAllMocks();
   });
 
   test("keeps focus when the entry that had it is gone after a refresh", async () => {

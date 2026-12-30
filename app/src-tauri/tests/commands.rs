@@ -12,7 +12,9 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use islnd_app::{COMMANDS, ErrorCode, Failure, Maker, Setup, System, builder, context, wakes};
-use islnd_core::{AppId, Error, Paths, Running, SiteData, Trash, lock_app};
+use islnd_core::{
+    AppId, Detected, Error, Paths, Running, SessionState, SiteData, Trash, known, lock_app,
+};
 use islnd_site::{ImageKind, SiteIcon, SiteInfo};
 use serde_json::{Value, json};
 use tauri::{
@@ -35,6 +37,8 @@ struct Mac {
     opened: Mutex<Vec<PathBuf>>,
     picture: Mutex<Option<PathBuf>>,
     drawn: Mutex<Vec<u8>>,
+    settings: Mutex<Vec<String>>,
+    cannot_open_settings: AtomicBool,
     trash: PathBuf,
     trashed: AtomicU32,
     look_ups: AtomicU32,
@@ -79,6 +83,11 @@ impl System for Fake {
         if !self.0.refuses_to_quit.load(Ordering::SeqCst) {
             self.0.open.lock().unwrap().remove(bundle_id);
         }
+    }
+
+    fn open_settings(&self, address: &str) -> bool {
+        self.0.settings.lock().unwrap().push(address.into());
+        !self.0.cannot_open_settings.load(Ordering::SeqCst)
     }
 
     // A host that starts with "slow" answers only once it is told to stop.
@@ -269,11 +278,26 @@ impl Fixture {
     }
 
     fn turn(&self, id: &str) -> fs::File {
-        let paths = Paths {
+        lock_app(&AppId::parse(id).unwrap(), &self.paths()).unwrap()
+    }
+
+    fn paths(&self) -> Paths {
+        Paths {
             data: self.dir.path().join("data"),
             apps: self.dir.path().join("Applications"),
-        };
-        lock_app(&AppId::parse(id).unwrap(), &paths).unwrap()
+        }
+    }
+
+    // What the app itself writes while it runs.
+    fn state(&self, id: &str, state: SessionState) {
+        let id = AppId::parse(id).unwrap();
+        state.save(&self.paths(), &id).unwrap();
+    }
+
+    fn asked(&self, id: &str) -> u64 {
+        let record = fs::read(self.record(id)).unwrap();
+        let record: Value = serde_json::from_slice(&record).unwrap();
+        record["blocking_asked"].as_u64().unwrap()
     }
 
     fn info(&self, name: &str) -> String {
@@ -291,6 +315,7 @@ fn draft(token: &str, name: &str) -> Value {
         "tabs": true,
         "notifications": false,
         "unreadCount": false,
+        "blocking": true,
         "iconDesign": null,
     })
 }
@@ -555,8 +580,8 @@ fn the_switches_and_address_of_an_open_app_are_saved_at_once() {
     let change = with(draft("t", "Mail"), "icon", json!("keep"));
     let change = with(change, "url", "example.com".into());
     let mut change = with(change, "toolbar", false.into());
-    for key in ["tabs", "notifications", "unreadCount"] {
-        change[key] = (key != "tabs").into();
+    for key in ["tabs", "notifications", "unreadCount", "blocking"] {
+        change[key] = matches!(key, "notifications" | "unreadCount").into();
     }
 
     let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
@@ -568,6 +593,7 @@ fn the_switches_and_address_of_an_open_app_are_saved_at_once() {
     assert_eq!(app["tabs"], false);
     assert_eq!(app["notifications"], true);
     assert_eq!(app["unreadCount"], true);
+    assert_eq!(app["blocking"], false);
     assert_eq!(f.info("Mail"), built);
 }
 
@@ -1298,6 +1324,142 @@ fn every_command_is_allowed_and_nothing_else() {
             f.invoke(command, json!({}))
         );
     }
+}
+
+#[test]
+fn an_app_blocks_until_it_is_turned_off_in_the_app() {
+    let f = fixture();
+    let id = f.make("Mail");
+    assert_eq!(f.apps()[0]["blocking"], true);
+
+    f.state(
+        &id,
+        SessionState {
+            blocking_refused: Some(0),
+            ..SessionState::default()
+        },
+    );
+    assert_eq!(f.apps()[0]["blocking"], false);
+
+    let change = with(draft("t", "Mail"), "icon", json!("keep"));
+    let change = with(change, "blocking", false.into());
+    let change = with(change, "toolbar", false.into());
+    let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
+    assert_eq!(changed["blocking"], false);
+    assert_eq!(f.asked(&id), 0);
+
+    let change = with(change, "blocking", Value::Null);
+    let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
+    assert_eq!(changed["blocking"], false);
+    assert_eq!(f.asked(&id), 0);
+
+    let change = with(change, "blocking", true.into());
+    let changed = f.ok("change_app", json!({ "id": id, "draft": change }));
+    assert_eq!(changed["blocking"], true);
+    assert_eq!(f.asked(&id), 1);
+}
+
+#[test]
+fn a_save_that_leaves_blocking_alone_keeps_what_the_record_says() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.state(
+        &id,
+        SessionState {
+            blocking_refused: Some(0),
+            ..SessionState::default()
+        },
+    );
+    let change = with(draft("t", "Mail"), "icon", json!("keep"));
+    let change = with(change, "blocking", Value::Null);
+
+    f.ok("change_app", json!({ "id": id, "draft": change }));
+
+    let record: Value = serde_json::from_slice(&fs::read(f.record(&id)).unwrap()).unwrap();
+    assert_eq!(record["blocking"], true);
+    assert_eq!(record["blocking_asked"], 0);
+    let new = with(draft("o", "Other"), "blocking", Value::Null);
+    assert_eq!(f.ok("make_app", json!({ "draft": new }))["blocking"], true);
+}
+
+#[test]
+fn what_an_app_noticed_and_what_is_known_of_its_site_are_listed() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let other = with(draft("o", "Other"), "url", "example.com".into());
+    f.ok("make_app", json!({ "draft": other }));
+    let listed = |at: usize| {
+        let app = f.apps()[at].clone();
+        json!([app["detected"], app["notificationsRefused"]])
+    };
+    let none = json!({ "notifications": false, "unreadCount": false });
+    let both = json!({ "notifications": true, "unreadCount": true });
+    assert_eq!(listed(0), json!([both, false]));
+    assert_eq!(listed(1), json!([none, false]));
+
+    let other = f.apps()[1]["id"].as_str().unwrap().to_owned();
+    f.state(
+        &other,
+        SessionState {
+            detected: Detected {
+                notifications: true,
+                unread_count: false,
+            },
+            mac_refuses: true,
+            ..SessionState::default()
+        },
+    );
+    let noticed = json!({ "notifications": true, "unreadCount": false });
+    assert_eq!(listed(1), json!([noticed, true]));
+    assert_eq!(f.apps()[0]["id"], *id);
+}
+
+#[test]
+fn only_the_notification_settings_of_an_existing_app_are_opened() {
+    let f = fixture();
+    let id = f.make("Mail");
+    let args = json!({ "id": id });
+
+    f.ok("open_notification_settings", args.clone());
+
+    let address = format!(
+        "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.thomasguillot.islnd.site.{id}"
+    );
+    assert_eq!(*f.mac.settings.lock().unwrap(), [address]);
+    for id in ["aaaaaaaa", "x&id=com.apple.mail", "../apps"] {
+        assert!(
+            f.invoke("open_notification_settings", json!({ "id": id }))
+                .is_err()
+        );
+    }
+    assert_eq!(f.mac.settings.lock().unwrap().len(), 1);
+    f.mac.cannot_open_settings.store(true, Ordering::SeqCst);
+    assert_eq!(f.code("open_notification_settings", args), "unexpected");
+}
+
+#[test]
+fn the_presets_of_the_page_support_what_is_known_of_their_sites() {
+    let presets = include_str!("../../../packages/ui/src/presets.ts");
+    let mut found = 0;
+    for line in presets.lines().filter(|line| line.contains("{ slug: ")) {
+        let url = line.split_once("url: \"").unwrap().1;
+        let url = Url::parse(url.split_once('"').unwrap().0).unwrap();
+        let known = known(&url);
+        let expected: Vec<_> = [
+            (known.notifications, "notifications: true"),
+            (known.unread_count, "unreadCount: true"),
+        ]
+        .iter()
+        .filter_map(|&(is_known, name)| is_known.then_some(name))
+        .collect();
+        let supports = line
+            .split_once("supports: { ")
+            .map(|(_, rest)| rest.split_once(" }").unwrap().0);
+        let expected = (!expected.is_empty()).then(|| expected.join(", "));
+        assert_eq!(supports, expected.as_deref(), "{url}");
+        found += 1;
+    }
+    assert!(found > 20);
 }
 
 #[test]

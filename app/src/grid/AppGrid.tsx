@@ -2,8 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { App, Library } from "../bindings";
 import { useGridKeys } from "../hooks/useGridKeys";
 import type { Opening } from "../hooks/useOpening";
-import { AppItem } from "./AppItem";
-import type { MenuPlace } from "./AppMenu";
+import { AppItem, type MenuPlace } from "./AppItem";
 import { NewTile } from "./NewTile";
 import { PlainItem } from "./PlainItem";
 

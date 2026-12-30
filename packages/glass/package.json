@@ -1,0 +1,32 @@
+{
+  "name": "@islnd/glass",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./glass.css": "./glass.css"
+  },
+  "scripts": {
+    "build:css": "tailwindcss --input tailwind.css --output kit.css",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit --project tsconfig.kit.json"
+  },
+  "dependencies": {
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/react": "0.1.0-beta.13",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.3",
+    "@types/node": "22.19.3",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "jsdom": "31.3.0",
+    "tailwindcss": "4.3.3",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

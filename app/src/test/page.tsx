@@ -11,6 +11,8 @@ import { aPicture } from "./pictures";
 
 export const backend = vi.mocked(bindings);
 
+export const isOn = (control: HTMLElement) => control.getAttribute("aria-checked") === "true";
+
 /** Whatever `apps` holds when the page asks is what it gets. */
 export const library = { apps: [] as SiteApp[] };
 
@@ -27,6 +29,7 @@ export function resetBackend(...apps: SiteApp[]) {
   });
   for (const command of ["openApp", "quitApp"] as const) backend[command].mockResolvedValue(null);
   backend.clearAppData.mockResolvedValue(null);
+  backend.openNotificationSettings.mockResolvedValue(null);
   backend.cancelLookUp.mockResolvedValue(null);
   backend.lookUpSite.mockResolvedValue({ url: "", name: null, icon: null });
   backend.readPicture.mockResolvedValue(aPicture);

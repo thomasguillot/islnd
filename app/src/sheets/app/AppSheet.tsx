@@ -1,3 +1,4 @@
+import { Pane } from "@islnd/glass";
 import type { Preset } from "@islnd/ui";
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,7 +9,6 @@ import { useWork } from "../../hooks/useWork";
 import type { IconChoice } from "../../icon/choice";
 import { ClearSheet } from "../ClearSheet";
 import { DeleteSheet } from "../DeleteSheet";
-import { Dialog } from "../Dialog";
 import { DiscardSheet } from "../DiscardSheet";
 import { AddressStep } from "./AddressStep";
 import { AppForm } from "./AppForm";
@@ -71,7 +71,7 @@ export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onC
   }
 
   return (
-    <Dialog
+    <Pane
       className={page === "address" ? "sheet is-address" : "sheet is-app"}
       aria-label={app ? t("sheet.settings", { name: app.name }) : t("sheet.newApp")}
       canClose={!work.isBusy}
@@ -121,6 +121,6 @@ export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onC
           onClose={() => setQuestion(null)}
         />
       )}
-    </Dialog>
+    </Pane>
   );
 }

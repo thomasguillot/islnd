@@ -1,7 +1,8 @@
+import { Pane } from "@islnd/glass";
 import { useId, type ReactNode } from "react";
 import type { IconSet } from "../bindings";
 import { Tile } from "../grid/Tile";
-import { Dialog } from "./Dialog";
+import { Scroller } from "./Scroller";
 
 type Props = {
   title: string;
@@ -15,12 +16,14 @@ type Props = {
 export function Sheet({ title, icon, canClose, onClose, children }: Props) {
   const titleId = useId();
   return (
-    <Dialog className="sheet" aria-labelledby={titleId} canClose={canClose} onClose={onClose}>
-      <div className="sheet-head">
-        {icon && <Tile {...icon} />}
-        <h2 id={titleId}>{title}</h2>
-      </div>
-      {children}
-    </Dialog>
+    <Pane className="sheet" aria-labelledby={titleId} canClose={canClose} onClose={onClose}>
+      <Scroller className="sheet-all">
+        <div className="sheet-head">
+          {icon && <Tile {...icon} />}
+          <h2 id={titleId}>{title}</h2>
+        </div>
+        {children}
+      </Scroller>
+    </Pane>
   );
 }

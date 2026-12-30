@@ -6,7 +6,7 @@ const files = readdirSync(import.meta.dirname).filter((name) => name.endsWith(".
 const sheets = files.map((name) => [name, readFileSync(join(import.meta.dirname, name), "utf8")] as const);
 
 // The contrast of these is checked for text. The rest are for shapes, which need less.
-const forText = ["ink", "sub", "bad", "on-ink", "on-accent"];
+const forText = ["ink", "sub", "glass-bad", "on-ink", "on-accent"];
 const allowed = new RegExp(`^(?:inherit|currentColor|var\\(--(?:${forText.join("|")})\\))$`);
 
 test.each(sheets)("%s sets text only in colors made for it", (_, css) => {

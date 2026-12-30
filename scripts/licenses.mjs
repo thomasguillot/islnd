@@ -198,6 +198,7 @@ islnd and the apps it makes include:
 
   Phosphor Icons (MIT)
   Google Sans Flex (OFL-1.1)
+  Liquid Glass UI (MIT)
   the Rust standard library (MIT or Apache-2.0)
   ${count("Rust")} Rust crates and ${count("npm")} npm packages, under their own licenses
 
@@ -207,6 +208,14 @@ https://easylist.to (GPL-3.0 or CC BY-SA 3.0).
 Help > Licenses opens all their notices.
 `;
 }
+
+/** What packages/glass was copied from, and what that in turn was made from. */
+const glass = [
+  ["Liquid Glass UI (MIT)", "packages/glass/LICENSE"],
+  ["Liquid Glass by moerat and Glass HQ (MIT)", "packages/glass/licenses/moerat-liquid-glass.txt"],
+  ["Glisse (MIT)", "packages/glass/licenses/glisse.txt"],
+  ["Liquid Glass Studio (MIT)", "packages/glass/licenses/liquid-glass-studio.txt"],
+];
 
 export function document(root) {
   const packages = gather(root);
@@ -235,6 +244,7 @@ islnd and the apps it makes include:
 
   Phosphor Icons ${phosphor} (MIT)
   Google Sans Flex (OFL-1.1)
+${glass.map(([name]) => `  ${name}`).join("\n")}
   the Rust standard library (MIT or Apache-2.0)
 
   EasyList and EasyPrivacy, by the EasyList authors, https://easylist.to (GPL-3.0 or CC BY-SA 3.0).
@@ -274,6 +284,8 @@ ${line}
 Google Sans Flex (OFL-1.1)
 
 ${shipped("packages/ui/licenses/google-sans-flex.txt")}
+
+${glass.map(([name, file]) => `${line}\n\n${name}\n\n${shipped(file)}`).join("\n\n")}
 
 ${line}
 

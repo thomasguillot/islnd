@@ -15,6 +15,15 @@ test("nothing moves unless the Mac allows motion", () => {
   }
 });
 
+test("the glass stands still as well, whatever the kit's own rules say", () => {
+  const css = readFileSync(join(folder, "../../../packages/glass/glass.css"), "utf8");
+  const still = /@media \(prefers-reduced-motion: reduce\) \{([^]*?)\n\}/.exec(css)![1]!;
+  for (const part of ["[data-glass-host]", "[data-glass-host] *", "[data-glass-popup]", "[data-glass-popup] *"]) expect(still).toContain(part);
+  expect(still).toMatch(/animation: none !important;\s+transition: none !important;/);
+  const stillAnyway = css.replace(allowed, "").replace(/@media \(prefers-reduced-motion: reduce\) \{[^]*?\n\}/, "");
+  expect(stillAnyway).not.toMatch(moves);
+});
+
 test("no code moves anything past that check", () => {
   const source = join(folder, "..");
   const moving = /\.animate\(|startViewTransition|behavior:\s*["']smooth|\btransition\b\s*[:=]|animation(?:Name)?\s*[:=]|requestAnimationFrame/;

@@ -1,4 +1,5 @@
-import { useId, type ChangeEvent, type InputHTMLAttributes } from "react";
+import { TextField } from "@islnd/glass";
+import { useId, type InputHTMLAttributes } from "react";
 import type { Failure } from "../bindings";
 import { FailureText } from "../FailureText";
 
@@ -6,7 +7,7 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value"> &
   label: string;
   value: string;
   failure?: Failure | null;
-  onChange: (value: string, event: ChangeEvent<HTMLInputElement>) => void;
+  onChange: (value: string, event: Event | undefined) => void;
   "data-autofocus"?: boolean;
 };
 
@@ -16,18 +17,16 @@ export function Field({ label, failure, onChange, ...input }: Props) {
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input
-        type="text"
+      <TextField
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
         {...input}
         id={id}
-        className="text-field"
         aria-invalid={failure ? true : undefined}
         aria-describedby={failure ? `${id}-failure` : undefined}
-        onChange={(event) => onChange(event.target.value, event)}
+        onChange={onChange}
       />
       {failure && (
         <div id={`${id}-failure`}>

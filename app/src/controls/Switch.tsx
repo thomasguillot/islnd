@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { Switch as GlassSwitch } from "@islnd/glass";
+import { useId, type ReactNode } from "react";
 
 type Props = {
   label: string;
@@ -8,26 +9,27 @@ type Props = {
   isDisabled?: boolean;
   isBusy?: boolean;
   onChange?: (isOn: boolean) => void;
+  /** What can be done about the hint. */
+  action?: ReactNode;
 };
 
-export function Switch({ label, hint, isOn, isDisabled, isBusy, onChange }: Props) {
+export function Switch({ label, hint, isOn, isDisabled, isBusy, onChange, action }: Props) {
   const id = useId();
   return (
     <div className="switch-row">
-      <label htmlFor={id}>{label}</label>
-      {hint && <p id={`${id}-hint`}>{hint}</p>}
-      <input
-        id={id}
-        type="checkbox"
-        role="switch"
-        className="switch"
-        tabIndex={0}
-        checked={isOn}
-        disabled={isDisabled}
-        aria-disabled={isBusy || undefined}
-        aria-describedby={hint && `${id}-hint`}
-        onChange={(event) => !isBusy && onChange?.(event.target.checked)}
-      />
+      <div className="switch-line">
+        <label htmlFor={id}>{label}</label>
+        {hint && <p id={`${id}-hint`}>{hint}</p>}
+        <GlassSwitch
+          id={id}
+          isOn={isOn}
+          isDisabled={isDisabled}
+          isBusy={isBusy}
+          describedBy={hint && `${id}-hint`}
+          onChange={onChange}
+        />
+      </div>
+      {action}
     </div>
   );
 }

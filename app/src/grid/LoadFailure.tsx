@@ -1,3 +1,4 @@
+import { Button } from "@islnd/glass";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Failure } from "../bindings";
@@ -21,9 +22,9 @@ export function LoadFailure({ failure, onRetry }: { failure: Failure; onRetry: (
     <div className="load-failure">
       <h1 className="for-screen-readers">{t("grid.title")}</h1>
       <FailureText key={tries} failure={failure} />
-      <button type="button" className="button" tabIndex={0} aria-disabled={isTrying} onClick={retry}>
+      <Button aria-disabled={isTrying} onClick={retry}>
         {t(isTrying ? "actions.trying" : "actions.tryAgain")}
-      </button>
+      </Button>
     </div>
   );
 }

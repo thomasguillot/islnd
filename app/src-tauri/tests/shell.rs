@@ -1,4 +1,4 @@
-use islnd_app::{COMMANDS, ErrorCode, is_own_page};
+use islnd_app::{COMMANDS, ErrorCode, is_own_page, transparency_script};
 use serde_json::{Value, json};
 
 const BINDINGS: &str = include_str!("../../src/bindings.ts");
@@ -89,6 +89,22 @@ fn the_window_and_its_policy_are_as_agreed() {
         app["security"]["dangerousDisableAssetCspModification"],
         Value::Null
     );
+}
+
+#[test]
+fn the_page_is_told_about_reduce_transparency() {
+    assert_eq!(
+        transparency_script(true),
+        "window.isTransparencyReduced = true;"
+    );
+    assert_eq!(
+        transparency_script(false),
+        "window.isTransparencyReduced = false;"
+    );
+    assert!(BINDINGS.contains("window.isTransparencyReduced === true"));
+    let commands = include_str!("../src/commands.rs");
+    assert!(commands.contains("\"transparency-reduced\""));
+    assert!(BINDINGS.contains("(\"transparency-reduced\""));
 }
 
 #[test]

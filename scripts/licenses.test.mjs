@@ -66,11 +66,11 @@ test("the Rust standard library's notice comes from the toolchain, or the build 
 test("what ships in the apps is gathered, and nothing that is only used to build them", () => {
   const found = gather(root);
   const names = found.map(({ name }) => name);
-  for (const name of ["react", "react-dom", "scheduler", "i18next", "react-i18next", "@tauri-apps/api", "@phosphor-icons/react"]) {
+  for (const name of ["react", "react-dom", "scheduler", "i18next", "react-i18next", "@tauri-apps/api", "@phosphor-icons/react", "@ui-sdk/core", "@ui-sdk/react"]) {
     assert.ok(names.includes(name), name);
   }
   for (const name of ["tauri", "wry", "plist", "quick-xml", "objc2", "adblock"]) assert.ok(names.includes(name), name);
-  for (const name of ["typescript", "vite", "vitest", "@types/react", "tauri-build", "serde_derive", "tauri-codegen", "ico"]) {
+  for (const name of ["typescript", "vite", "vitest", "@types/react", "tauri-build", "serde_derive", "tauri-codegen", "ico", "tailwindcss", "@islnd/glass"]) {
     assert.ok(!names.includes(name), name);
   }
 });
@@ -88,6 +88,9 @@ test("the document names islnd, the icons, the font and the block lists, and hol
   assert.ok(include.replace(/\s+/g, " ").includes(credit), "the block lists");
   assert.match(text, /SIL OPEN FONT LICENSE Version 1\.1/);
   assert.match(text, /Copyright \(c\) 2023 Phosphor Icons/);
+  for (const holder of ["2026 Bilal Abdullah Gürşen", "2026 unzoid", "2026 Kelvin Zhang", "2024 Charles Yin"]) {
+    assert.ok(text.includes(`Copyright (c) ${holder}`), holder);
+  }
   for (const { name, version } of gather(root)) assert.ok(text.includes(`${name} ${version}`), name);
   assert.match(text, /The Rust Standard Library is dual-licensed/);
   for (const name of ["gimli", "addr2line", "rustc-demangle"]) assert.match(text, new RegExp(`${name} \\d`), name);
@@ -101,7 +104,7 @@ test("About has islnd's own license and a short list", () => {
   const text = about(root);
   assert.match(text, /^islnd is MIT-licensed\./);
   assert.match(text, /Copyright \(c\) 2026 Thomas Guillot/);
-  for (const part of ["Phosphor Icons", "Google Sans Flex", "Rust standard library", "https://easylist.to", "Help > Licenses"]) {
+  for (const part of ["Phosphor Icons", "Google Sans Flex", "Liquid Glass UI", "Rust standard library", "https://easylist.to", "Help > Licenses"]) {
     assert.ok(text.includes(part), part);
   }
   assert.ok(text.length < 2500, `${text.length}`);

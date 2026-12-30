@@ -16,6 +16,14 @@
   --knob: #ffffff;
   --faded: 0.55;
 
+  --glass-bad: #7a100b;
+  --glass-edge: #7d7972;
+  --glass-track: #e6e4e0;
+  --glass-chosen: #ffffff;
+  --glass-hover: #1c1b1914;
+  --glass-shadow: 0 16px 36px #00000014, 0 28px 70px #00000033;
+  --glass-bead: linear-gradient(145deg, #ffffff73, #ffffff00 45%, #00000000 60%, #0000002e);
+
   --row: #eeedea;
   --row-sub: #45433e;
   --track: #e3e1dd;
@@ -78,6 +86,13 @@
     --accent-hover: #bbe6f0;
     --on-accent: #06232c;
     --knob: #1b1a19;
+
+    --glass-bad: #ffdcd7;
+    --glass-edge: #bcb8b0;
+    --glass-track: #33312e;
+    --glass-chosen: #55524d;
+    --glass-hover: #ffffff1f;
+    --glass-shadow: 0 16px 36px #0000003d, 0 28px 70px #00000066;
 
     --row: #2b2a28;
     --row-sub: #dedbd6;

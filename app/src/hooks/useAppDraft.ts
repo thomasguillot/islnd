@@ -1,13 +1,15 @@
 import { type Preset } from "@islnd/ui";
 import { useMemo, useState } from "react";
-import { hostOf, isSameAddress, presetAt, readAddress, shorten } from "../address";
+import { hostOf, isSameAddress, presetAt, readAddress, shorten, supportsAt } from "../address";
 import type { App, Draft, IconSet } from "../bindings";
 import { firstChoice, iconFor, keptIcon, type IconChoice, type IconSources } from "../icon/choice";
 import { toDraft } from "../icon/draw";
 import { useDetails } from "./useDetails";
 import { useSite } from "./useSite";
 
-type Edits = { name?: string; address?: string; toolbar?: boolean; tabs?: boolean };
+type Feature = "notifications" | "unreadCount";
+type Switches = { toolbar: boolean; tabs: boolean; blocking: boolean } & Record<Feature, boolean>;
+type Edits = Partial<Switches & { name: string; address: string }>;
 
 const newToken = () =>
   [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -27,8 +29,19 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
     address: shorten(app?.url ?? start?.url ?? ""),
     toolbar: app?.toolbar ?? true,
     tabs: app?.tabs ?? true,
+    blocking: app?.blocking ?? true,
+    notifications: app?.notifications ?? false,
+    unreadCount: app?.unreadCount ?? false,
   };
-  const { address, toolbar, tabs } = { ...before, ...edits };
+  const wanted = { ...before, ...edits };
+  const { address, toolbar, tabs, blocking } = wanted;
+  const supports = supportsAt(address);
+  const isSameSite = readAddress(address)?.hostname === readAddress(app?.url ?? "")?.hostname;
+  /** A feature that is already on can always be turned off. */
+  const works = (feature: Feature) =>
+    Boolean(supports[feature] || app?.[feature] || (isSameSite && app?.detected[feature]));
+  const notifications = works("notifications") && wanted.notifications;
+  const unreadCount = works("unreadCount") && wanted.unreadCount;
   const host = hostOf(address);
   const looked = site.looked && isSameAddress(site.looked.address, address) ? site.looked : null;
   const preset = app ? null : presetAt(address);
@@ -48,15 +61,18 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
   const icon = iconFor(choice, sources);
 
   const changesLooks = app !== null && (finalName !== app.name || icon.from !== "kept");
-  const changesRest = !isSameAddress(address, before.address) || toolbar !== before.toolbar || tabs !== before.tabs;
+  const switches: Switches = { toolbar, tabs, blocking, notifications, unreadCount };
+  const changesRest =
+    !isSameAddress(address, before.address) ||
+    Object.entries(switches).some(([key, isOn]) => isOn !== before[key as keyof Switches]);
   const touchesNew = app === null && (edits.name !== undefined || picked !== null);
 
   return {
     name,
     address,
     host,
-    toolbar,
-    tabs,
+    ...switches,
+    works,
     sources,
     choice,
     /** Null for as long as the icon is the one that was found. */
@@ -69,7 +85,15 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
     /** A new name or icon, which an app can only get while it is closed. */
     changesLooks,
     hasChanges: changesLooks || changesRest || touchesNew,
-    edit: (more: Edits) => setEdits((all) => ({ ...all, ...more })),
+    edit: (more: Edits) =>
+      setEdits((all) => {
+        const next = { ...all, ...more };
+        // What is as stored again follows the app from here on.
+        for (const key of Object.keys(more) as (keyof typeof before)[]) {
+          if (next[key] === before[key]) delete next[key];
+        }
+        return next;
+      }),
     pickIcon: setPicked,
     /** Asks a new site for its name and icon, unless both are known. */
     lookUp(at: string) {
@@ -82,10 +106,8 @@ export function useAppDraft(app: App | null, start: Preset | null, iconSet: Icon
         name: finalName,
         url: address,
         ...(await toDraft(icon, iconSet)),
-        toolbar,
-        tabs,
-        notifications: app?.notifications ?? false,
-        unreadCount: app?.unreadCount ?? false,
+        ...switches,
+        blocking: blocking === before.blocking ? null : blocking,
       };
     },
   };

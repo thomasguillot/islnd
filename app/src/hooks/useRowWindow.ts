@@ -38,7 +38,8 @@ export function useRowWindow(box: RefObject<HTMLElement | null>, count: number) 
   function reveal(index: number) {
     const element = box.current!;
     const start = Math.floor(index / columns) * cell;
-    const end = start + cell - element.clientHeight;
+    const foot = parseFloat(getComputedStyle(element).scrollPaddingBottom) || 0;
+    const end = start + cell + foot - element.clientHeight;
     if (start < element.scrollTop) element.scrollTop = start;
     else if (end > element.scrollTop) element.scrollTop = end;
     setTop(Math.floor(element.scrollTop / cell));

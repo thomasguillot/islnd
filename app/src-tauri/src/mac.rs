@@ -21,7 +21,8 @@ use objc2_app_kit::{
     NSAboutPanelOptionCredits, NSAboutPanelOptionVersion, NSApplication,
     NSApplicationActivationOptions, NSColor, NSFont, NSFontAttributeName,
     NSForegroundColorAttributeName, NSModalResponse, NSModalResponseOK, NSOpenPanel,
-    NSRunningApplication, NSWindow, NSWorkspace, NSWorkspaceApplicationKey,
+    NSRunningApplication, NSWindow, NSWorkspace,
+    NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, NSWorkspaceApplicationKey,
     NSWorkspaceDidTerminateApplicationNotification,
 };
 use objc2_foundation::{
@@ -78,6 +79,11 @@ impl System for Mac {
         for app in running(bundle_id) {
             app.terminate();
         }
+    }
+
+    fn open_settings(&self, address: &str) -> bool {
+        NSURL::URLWithString(&NSString::from_str(address))
+            .is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
     }
 
     fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
@@ -163,6 +169,27 @@ pub fn watch_quits(quit: impl Fn(String) + 'static) {
     unsafe {
         center.addObserverForName_object_queue_usingBlock(
             Some(NSWorkspaceDidTerminateApplicationNotification),
+            None,
+            None,
+            &block,
+        );
+    }
+}
+
+/// Whether "Reduce transparency" is on, which WebKit doesn't tell a page.
+pub fn is_transparency_reduced() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
+}
+
+/// Calls `change` whenever one of the display settings for accessibility changes.
+pub fn watch_display_settings(change: impl Fn() + 'static) {
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| change());
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: the name is the framework's own, and with no queue the block runs where the
+    // notification is posted, which for these is the main thread.
+    unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification),
             None,
             None,
             &block,

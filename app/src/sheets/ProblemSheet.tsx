@@ -1,3 +1,4 @@
+import { Button } from "@islnd/glass";
 import { useTranslation } from "react-i18next";
 import { repairApp, type App, type IconSet } from "../bindings";
 import { FailureText } from "../FailureText";
@@ -38,36 +39,30 @@ export function ProblemSheet({ app, problem, iconSet, refresh, onDelete, onClose
       <p>{t(`problem.${problem}.text`)}</p>
       {failure && <FailureText failure={failure} />}
       <div className="actions" aria-busy={isBusy}>
-        <button
-          type="button"
-          className="button is-delete is-plain"
-          tabIndex={0}
+        <Button
+          kind="delete"
+          className="is-apart"
           aria-disabled={isBusy}
           onClick={() => !isBusy && onDelete()}
         >
           {t("menu.delete")}
-        </button>
-        <button
-          type="button"
-          className="button"
-          tabIndex={0}
+        </Button>
+        <Button
           data-autofocus={isRepairable ? undefined : true}
           aria-disabled={isBusy}
           onClick={() => !isBusy && onClose()}
         >
           {t("actions.cancel")}
-        </button>
+        </Button>
         {isRepairable && (
-          <button
-            type="button"
-            className="button is-main"
-            tabIndex={0}
+          <Button
+            kind="main"
             data-autofocus
             aria-disabled={isBusy}
             onClick={press}
           >
             {t(label)}
-          </button>
+          </Button>
         )}
       </div>
     </Sheet>

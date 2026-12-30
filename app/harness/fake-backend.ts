@@ -9,7 +9,7 @@ import { scenes, type Scene } from "./scenes";
 /**
  * Chosen in the address: scene, set (classic), slow (milliseconds for every change),
  * late (milliseconds until a site answers), site (none, logo, white or wide: what its icon is),
- * fail (command:code, separated by commas; each fails once, or always with a trailing !).
+ * solid (as with "Reduce transparency"), fail (command:code, separated by commas; each fails once, or always with a trailing !).
  */
 const wanted = new URLSearchParams(location.search);
 const set = (wanted.get("set") ?? "default") as IconSet;
@@ -49,6 +49,9 @@ async function appOf({ icon, name, status = "ok", ...rest }: Scene, id: string):
     tabs: true,
     notifications: false,
     unreadCount: false,
+    blocking: true,
+    detected: { notifications: false, unreadCount: false },
+    notificationsRefused: false,
     icon: await pictureOf(icon),
     waitingForUpdate: false,
     ...rest,
@@ -60,6 +63,7 @@ const show = async (scene: string) => {
 };
 
 export async function prepare() {
+  window.isTransparencyReduced = wanted.has("solid");
   await show(wanted.get("scene") ?? "4");
   Object.assign(window, {
     changeScene: async (scene: string) => {
@@ -88,10 +92,10 @@ function siteIcon(look: string): string {
 const designs = new Map<string, Draft["iconDesign"]>();
 const cleared = new Set<string>();
 
-function saved(app: App, { name, url, icon, toolbar, tabs, iconDesign }: Draft): App {
+function saved(app: App, { name, url, icon, iconDesign, token, blocking, ...switches }: Draft): App {
   const picture = typeof icon === "object" && "png" in icon ? `data:image/png;base64,${icon.png.at(-2)}` : app.icon;
   if (icon !== "keep") designs.set(app.id, iconDesign);
-  return { ...app, name, url: url.includes("://") ? url : `https://${url}/`, toolbar, tabs, icon: picture };
+  return { ...app, ...switches, blocking: blocking ?? app.blocking, name, url: url.includes("://") ? url : `https://${url}/`, icon: picture };
 }
 
 type Args = { id: string; url: string; draft: Draft; picture: string };
@@ -132,6 +136,10 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
     return null;
   },
   quit_app: () => null,
+  open_notification_settings: ({ id }) => {
+    document.documentElement.dataset.settings = id;
+    return null;
+  },
   repair_app: ({ id }) => {
     apps = apps.map((app) => (app.id === id ? { ...app, status: "ok" } : app));
     return apps.find((app) => app.id === id);
@@ -156,7 +164,8 @@ export async function invoke(command: CommandName, args: Args): Promise<unknown>
   return run(args);
 }
 
-export async function listen(_: string, run: (event: { payload: Refreshed }) => void) {
+export async function listen(name: string, run: (event: { payload: Refreshed }) => void) {
+  if (name !== "apps-refreshed") return () => undefined;
   listeners.add(run);
   return () => listeners.delete(run);
 }

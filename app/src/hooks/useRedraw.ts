@@ -22,7 +22,7 @@ async function redraw(id: string, set: IconSet): Promise<boolean> {
   if (!spec || !design || app.name === null || app.url === null) return false;
   const { name, url, toolbar, tabs, notifications, unreadCount } = app;
   const icon = await drawnIcon(spec, design, set);
-  await changeApp(id, { token: id, name, url, toolbar, tabs, notifications, unreadCount, ...icon });
+  await changeApp(id, { token: id, name, url, toolbar, tabs, notifications, unreadCount, blocking: null, ...icon });
   return true;
 }
 

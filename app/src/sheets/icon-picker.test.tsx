@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { svgDataUrl, tileSvg } from "@islnd/ui";
 import { colorFor } from "../icon/choice";
 import { anApp } from "../test/apps";
-import { backend, library, renderPage, resetBackend } from "../test/page";
+import { backend, isOn, library, renderPage, resetBackend } from "../test/page";
 import { passTime } from "../test/time";
 import { aPicture } from "../test/pictures";
 
@@ -107,7 +107,7 @@ describe("a letter", () => {
     const { user } = await start();
     await user.click(kind("Letter"));
     const letter = sheet().getByRole<HTMLInputElement>("textbox", { name: "Letter" });
-    fireEvent.change(letter, { target: { value: "E日" } });
+    fireEvent.input(letter, { target: { value: "E日" } });
     expect(sheet().getByRole("alert").textContent).toContain("Latin letter");
     expect((await make(user)).iconDesign).toMatchObject({ letter: "E" });
   });
@@ -174,7 +174,7 @@ describe("a picture", () => {
     backend.choosePicture.mockResolvedValueOnce(aPicture);
     await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
     const fill = await sheet().findByRole("switch", { name: "Fill the icon" });
-    expect(fill).toHaveProperty("checked", true);
+    expect(isOn(fill)).toBe(true);
     expect(from()).toBe("picture");
     await user.click(fill);
     expect((await make(user)).iconDesign).toEqual({ kind: "picture", fit: "inset", tile: "white", set: "default" });
@@ -241,7 +241,7 @@ describe("a picture", () => {
     await user.type(sheet().getByRole("textbox", { name: "Letter" }), "k");
     await user.click(color("Pink"));
     await act(async () => answer(aPicture));
-    expect(kind("Letter")).toHaveProperty("checked", true);
+    expect(isOn(kind("Letter"))).toBe(true);
     expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Letter" }).value).toBe("K");
     expect(color("Pink")).toHaveProperty("checked", true);
     await user.click(kind("Picture"));
@@ -296,7 +296,7 @@ describe("the letter of an app that was made before", () => {
     await user.click(screen.getByRole("menuitem", { name: "Settings…" }));
     await act(async () => undefined);
     expect(from()).toBe("kept");
-    fireEvent.change(sheet().getByRole("textbox", { name: "Name" }), { target: { value: to } });
+    fireEvent.input(sheet().getByRole("textbox", { name: "Name" }), { target: { value: to } });
     await user.click(sheet().getByRole("button", { name: "Save" }));
     await waitFor(() => expect(backend.changeApp).toHaveBeenCalledOnce());
     return backend.changeApp.mock.calls[0]![1];
@@ -333,7 +333,7 @@ test("an app keeps its icon until another one is chosen", async () => {
   await user.click(screen.getByRole("menuitem", { name: "Settings…" }));
   await user.click(await sheet().findByRole("button", { name: "Change icon" }));
   await sheet().findByRole("button", { name: "Back" });
-  expect(kind("Letter")).toHaveProperty("checked", true);
+  expect(isOn(kind("Letter"))).toBe(true);
   expect(color("Teal")).toHaveProperty("checked", true);
   await user.click(color("Red"));
   expect(from()).toBe("letter");
@@ -354,7 +354,7 @@ describe("the Letter choice", () => {
 
   async function rename(user: Awaited<ReturnType<typeof start>>["user"], name: string) {
     await back(user);
-    fireEvent.change(sheet().getByRole("textbox", { name: "Name" }), { target: { value: name } });
+    fireEvent.input(sheet().getByRole("textbox", { name: "Name" }), { target: { value: name } });
     await user.click(sheet().getByRole("button", { name: "Change icon" }));
     await sheet().findByRole("button", { name: "Back" });
   }

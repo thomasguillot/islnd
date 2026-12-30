@@ -1,9 +1,10 @@
+import { Menu } from "@islnd/glass";
 import type { Preset } from "@islnd/ui";
 import { useCallback, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { App as SiteApp } from "./bindings";
 import { AppGrid } from "./grid/AppGrid";
-import { AppMenu, type MenuPlace } from "./grid/AppMenu";
+import type { MenuPlace } from "./grid/AppItem";
 import { FirstLaunch } from "./grid/FirstLaunch";
 import { LoadFailure } from "./grid/LoadFailure";
 import { Waiting } from "./grid/Waiting";
@@ -48,6 +49,8 @@ export function App() {
   const [cover, setCover] = useState<Cover | null>(null);
   const { remember, sendTo } = useFocusReturn(cover !== null);
   const close = useCallback(() => setCover(null), []);
+  // What was chosen in the menu may cover the grid by now.
+  const closeMenu = useCallback(() => setCover((now) => (now?.kind === "menu" ? null : now)), []);
 
   const show = (from: HTMLElement, next: Cover) => {
     remember(from);
@@ -98,7 +101,7 @@ export function App() {
       ...(problem ? [] : [openEntry]),
       ...(problem && canRepair(problem) ? [entry("problem", t("menu.repair"))] : []),
       ...(hasSettings(app) ? [entry("settings", t("menu.settings"))] : []),
-      entry("delete", t("menu.delete")),
+      { ...entry("delete", t("menu.delete")), isDelete: true },
     ];
   }
 
@@ -139,14 +142,14 @@ export function App() {
         {slow.map((app) => t("grid.openingApp", { name: nameOf(app) })).join(" ")}
       </p>
 
-      {cover?.kind === "menu" && covered && (
-        <AppMenu
-          label={t("grid.options", { name: nameOf(covered) })}
-          place={cover.place}
-          entries={entriesFor(covered)}
-          onClose={close}
-        />
-      )}
+      <Menu
+        menu={
+          cover?.kind === "menu" && covered
+            ? { ...cover.place, label: t("grid.options", { name: nameOf(covered) }), entries: entriesFor(covered) }
+            : null
+        }
+        onClose={closeMenu}
+      />
       {cover?.kind === "new" && (
         <AppSheet
           app={null}

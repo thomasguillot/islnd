@@ -78,10 +78,10 @@ describe("waiting for the apps", () => {
     const button = await screen.findByRole("button", { name: "Try again" });
     backend.listApps.mockRejectedValueOnce({ code: "file_error", detail: null });
     await user.dblClick(button);
-    expect(button.textContent).toBe("Trying again…");
+    expect(screen.getByRole("button", { name: "Trying again…" })).toBe(button);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     await wait(400);
-    expect(button.textContent).toBe("Try again");
+    expect(screen.getByRole("button", { name: "Try again" })).toBe(button);
     expect(backend.listApps).toHaveBeenCalledTimes(2);
   });
 });

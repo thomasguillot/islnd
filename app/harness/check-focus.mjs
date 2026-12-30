@@ -10,8 +10,16 @@ const { port } = server.httpServer.address();
 const browser = await webkit.launch();
 let failed = 0;
 
-async function check(what, scene, expected, steps) {
-  const page = await browser.newPage({ locale: "en-US", viewport: { width: 1000, height: 680 } });
+const focusedName = () => {
+  if (document.querySelector("[role=menu]")) return "an open menu";
+  if (document.documentElement.dataset.opened) return "an app that was opened";
+  const focused = document.activeElement;
+  if (focused === document.body) return "nothing";
+  return focused.getAttribute("aria-label") ?? focused.labels?.[0]?.innerText ?? focused.innerText.trim();
+};
+
+async function check(what, scene, expected, steps, { viewport = { width: 1000, height: 680 }, read = focusedName } = {}) {
+  const page = await browser.newPage({ locale: "en-US", viewport });
   await page.goto(`http://127.0.0.1:${port}/?${scene}`);
   await page.locator(".page").waitFor();
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -21,13 +29,7 @@ async function check(what, scene, expected, steps) {
   };
   await steps({ page, button, settings, press: (key) => page.keyboard.press(key) });
   await page.waitForTimeout(700);
-  const found = await page.evaluate(() => {
-    if (document.querySelector("[role=menu]")) return "an open menu";
-    if (document.documentElement.dataset.opened) return "an app that was opened";
-    const focused = document.activeElement;
-    if (focused === document.body) return "nothing";
-    return focused.getAttribute("aria-label") ?? focused.labels?.[0]?.innerText ?? focused.innerText.trim();
-  });
+  const found = await page.evaluate(read);
   const isRight = found === expected;
   if (!isRight) failed += 1;
   console.log(`${isRight ? "ok  " : "FAIL"} ${what}: ${found}${isRight ? "" : `, not ${expected}`}`);
@@ -112,11 +114,98 @@ await check("Return held on Save", "scene=4", "Options for Mail", async ({ page,
   await button("Save").focus();
   await hold(page);
 });
+await check("System Settings opened", "scene=refused", "Open System Settings for notifications", async ({ page, settings, press }) => {
+  await settings("Gmail");
+  await page.getByRole("switch", { name: "Notifications" }).focus();
+  await press("Tab");
+  await press("Enter");
+});
+await check("focus kept when macOS allows notifications", "scene=refused", "Notifications", async ({ page, settings, press }) => {
+  await settings("Gmail");
+  await page.getByRole("switch", { name: "Notifications" }).focus();
+  await press("Tab");
+  await page.evaluate(() => window.changeScene("on"));
+  await page.getByRole("button", { name: "Open System Settings for notifications" }).waitFor({ state: "detached" });
+});
+// The focus ring stands 5 px out from its control.
+const noteCutOff = () => {
+  const focused = document.activeElement;
+  const box = focused.closest(".sheet-body")?.getBoundingClientRect();
+  if (!box) return;
+  const { top, bottom } = focused.getBoundingClientRect();
+  const sheet = focused.closest("[role=dialog]").getBoundingClientRect();
+  if (top - box.top < 5 || Math.min(box.bottom, sheet.bottom) - bottom < 5) {
+    const name = focused.getAttribute("aria-label") ?? focused.labels?.[0]?.innerText ?? focused.innerText;
+    window.cutOff = [...(window.cutOff ?? []), `${name} ${Math.round(top - box.top)}/${Math.round(box.bottom - bottom)}`];
+  }
+};
+for (const [size, scene] of [["", "scene=refused"], [" with large text", "scene=refused&text=200"]]) {
+  const read = () => [...new Set(window.cutOff)].join(", ") || "none";
+  await check(`controls cut off in a small window${size}`, scene, "none", async ({ page, settings, press }) => {
+    await settings("Gmail");
+    await page.getByText("12.4 MB").waitFor();
+    for (const key of ["Tab", "Shift+Tab"]) {
+      for (let at = 0; at < 9; at += 1) {
+        await press(key);
+        await page.waitForTimeout(150);
+        await page.evaluate(noteCutOff);
+      }
+    }
+  }, { viewport: { width: 720, height: 520 }, read });
+}
 await check("icon picked", "scene=4", "Change icon", async ({ button, settings, press }) => {
   await settings("Gmail");
   await button("Change icon").click();
   await button("Back").waitFor();
   await press("Escape");
+});
+
+// The menu grows from where the pointer is, but never out of the window.
+for (const [corner, x, y] of [["bottom right", 996, 676], ["top left", 4, 60]]) {
+  const read = () => {
+    const { left, top, right, bottom } = document.querySelector("[role=menu]").getBoundingClientRect();
+    return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight ? "inside" : `${left} ${top} ${right} ${bottom}`;
+  };
+  await check(`menu at the ${corner}`, "scene=30", "inside", async ({ page }) => {
+    const target = page.locator("[data-app]").nth(corner === "top left" ? 0 : 7);
+    await target.dispatchEvent("contextmenu", { clientX: x, clientY: y, bubbles: true });
+    await page.getByRole("menuitem", { name: "Delete…" }).waitFor();
+  }, { read });
+}
+await check("Shift+Tab from the first field of a sheet", "scene=4", "Save", async ({ settings, press }) => {
+  await settings("Gmail");
+  await press("Shift+Tab");
+  await press("Shift+Tab");
+});
+// Every frame from the press on is compared with the last one.
+const noteFrames = () => {
+  const seen = new Set();
+  window.frames = seen;
+  const note = () => {
+    for (const element of document.querySelectorAll("[role=dialog], [role=menu], [role=dialog] button")) {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const { opacity, scale, translate } = getComputedStyle(element);
+      seen.add(`${element.getAttribute("aria-label") ?? element.labels?.[0]?.innerText ?? element.innerText} ${[left, top, width, height].map(Math.round)} ${opacity} ${scale} ${translate}`);
+    }
+    requestAnimationFrame(note);
+  };
+  note();
+};
+await check("sheet and switch with Reduce motion", "scene=4", "each in one place", async ({ page, settings }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(noteFrames);
+  await settings("Gmail");
+  await page.getByRole("switch", { name: "Tabs" }).click();
+}, {
+  read: () => {
+    const places = {};
+    for (const frame of window.frames) {
+      const name = frame.replace(/ \S+ \S+ \S+ \S+$/, "");
+      places[name] = (places[name] ?? 0) + 1;
+    }
+    const moved = Object.entries(places).filter(([, count]) => count > 1).map(([name]) => name);
+    return moved.length ? `moved: ${moved.join(", ")}` : "each in one place";
+  },
 });
 
 await browser.close();

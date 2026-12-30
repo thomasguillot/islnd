@@ -1,51 +1,3 @@
-.button {
-  min-height: 2.25rem;
-  padding: 0.25rem 1rem;
-  border-radius: var(--radius-control);
-  background: var(--soft);
-  font-weight: var(--weight-medium);
-  text-align: center;
-}
-
-.button:hover,
-.button:active {
-  background: var(--hover);
-}
-
-.button.is-small {
-  min-height: 1.75rem;
-  padding: 0.125rem 0.625rem;
-  font-size: var(--small);
-  line-height: var(--small-leading);
-  letter-spacing: var(--small-tracking);
-}
-
-.button.is-main {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.button.is-main:hover {
-  background: var(--accent-hover);
-}
-
-.button.is-delete {
-  color: var(--bad);
-}
-
-.button.is-plain {
-  padding-inline: 0.5rem;
-  background: none;
-}
-
-.button.is-plain:hover {
-  background: var(--soft);
-}
-
-.button[aria-disabled="true"] {
-  opacity: var(--faded);
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -54,7 +6,7 @@
 }
 
 .failure {
-  color: var(--bad);
+  color: var(--glass-bad);
   overflow-wrap: anywhere;
 }
 

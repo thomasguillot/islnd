@@ -129,10 +129,7 @@
   left: -0.75rem;
   width: calc(var(--tile) + 6rem);
   padding: 0.75rem;
-  border: 1px solid var(--line);
   border-radius: var(--radius-window);
-  background: var(--bg);
-  box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.24);
   font-size: var(--small);
   line-height: var(--small-leading);
   letter-spacing: var(--small-tracking);

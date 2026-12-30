@@ -1,12 +1,14 @@
+import type { MenuState } from "@islnd/glass";
 import { DotsThree } from "@phosphor-icons/react/dist/csr/DotsThree";
 import { useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { App, IconSet } from "../bindings";
 import type { Opening } from "../hooks/useOpening";
 import { problemOf } from "../problems";
-import type { MenuPlace } from "./AppMenu";
 import { OpenFailure } from "./OpenFailure";
 import { Tile } from "./Tile";
+
+export type MenuPlace = Pick<MenuState, "from" | "byKeyboard">;
 
 type Props = {
   app: App;
@@ -27,14 +29,15 @@ export function AppItem({ app, iconSet, tabIndex, opening, hasMenu, onPress, onM
   const problem = problemOf(app);
   const isBusy = opening?.step === "started" || opening?.step === "slow";
 
-  function openMenuAt(place: Partial<MenuPlace>, from: HTMLElement | null) {
-    const { left, bottom } = dots.current!.getBoundingClientRect();
-    onMenu(from ?? icon.current!, { x: left, y: bottom + 4, byKeyboard: true, ...place });
+  function openMenu(from: HTMLElement, byKeyboard: boolean) {
+    const { left, top, width } = dots.current!.getBoundingClientRect();
+    onMenu(from, { from: { left, top, size: width }, byKeyboard });
   }
 
   function onContextMenu(event: MouseEvent) {
-    const isPointed = event.clientX > 0 || event.clientY > 0;
-    openMenuAt(isPointed ? { x: event.clientX, y: event.clientY, byKeyboard: false } : {}, icon.current);
+    const { clientX, clientY } = event;
+    if (clientX <= 0 && clientY <= 0) return openMenu(icon.current!, true);
+    onMenu(icon.current!, { from: { left: clientX, top: clientY, size: 1 }, byKeyboard: false });
   }
 
   function dismiss() {
@@ -51,7 +54,7 @@ export function AppItem({ app, iconSet, tabIndex, opening, hasMenu, onPress, onM
     if (event.key === "Escape" && opening?.step === "failed") dismiss();
     if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
     event.preventDefault();
-    openMenuAt({}, event.target === dots.current ? dots.current : icon.current);
+    openMenu(event.target === dots.current ? dots.current! : icon.current!, true);
   }
 
   return (
@@ -89,7 +92,7 @@ export function AppItem({ app, iconSet, tabIndex, opening, hasMenu, onPress, onM
         aria-label={t("grid.options", { name })}
         aria-haspopup="menu"
         aria-expanded={hasMenu}
-        onClick={(event) => openMenuAt({ byKeyboard: event.detail === 0 }, dots.current)}
+        onClick={(event) => openMenu(event.currentTarget, event.detail === 0)}
       >
         <DotsThree aria-hidden />
       </button>
