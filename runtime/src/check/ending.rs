@@ -25,7 +25,12 @@ answer.isNil() ? 'none' : ObjC.unwrap(answer.description).includes('-128') ? 'st
 struct Request(Option<Child>);
 
 impl Request {
-    fn shut_down() -> Self {
+    /// By the shutdown event or by Command-Q, which gives no answer.
+    fn new(driver: &Driver, shuts_down: bool) -> Self {
+        if !shuts_down {
+            driver.quit();
+            return Self(None);
+        }
         let script = SHUT_DOWN.replace("PID", &std::process::id().to_string());
         let sender = Command::new("/usr/bin/osascript")
             .args(["-l", "JavaScript", "-e", &script])
@@ -61,13 +66,7 @@ impl Driver {
         let page = self.open_tab();
         page.open("/tabs");
         for shuts_down in [false, true] {
-            let ask = || match shuts_down {
-                true => Request::shut_down(),
-                false => {
-                    self.quit();
-                    Request(None)
-                }
-            };
+            let ask = || Request::new(self, shuts_down);
             let how = if shuts_down { "shutdown" } else { "Command-Q" };
             for (button, text) in [
                 ("confirm", "Sure?"),
@@ -126,10 +125,8 @@ impl Driver {
             let again = ask();
             sleep(Duration::from_millis(1500));
             check("asked twice, it still does", asks(), self.app_question());
-            for _ in 0..2 {
-                self.escape_app_question();
-                sleep(Duration::from_millis(500));
-            }
+            self.escape_app_question();
+            sleep(Duration::from_millis(500));
             request.expect_stopped("asked about a file");
             again.expect_stopped("asked twice about a file");
             expect("and no question is left", self.app_question(), "");
@@ -140,9 +137,12 @@ impl Driver {
                 "a 3",
             );
         }
-        self.close_tab(unsaved.site.label().trim_start_matches("site-"));
-        self.wait("the unsaved page asks", || !self.sheet().is_empty());
-        self.press_in_sheet("Leave");
+        for shuts_down in [false, true] {
+            for open_before in [true, false] {
+                self.used_meanwhile(&unsaved, &page, shuts_down, open_before);
+            }
+        }
+        self.given_up();
         self.until(|| self.tab_ids().len() == 2);
         self.show_tab(&page);
         js(
@@ -154,6 +154,58 @@ impl Driver {
         self.quit();
         sleep(Duration::from_secs(8));
         check("the app quits", false, "still here");
+    }
+
+    /// The other tabs can be used while one page's question is up.
+    fn used_meanwhile(&self, unsaved: &Self, page: &Self, shuts_down: bool, open_before: bool) {
+        let open = || {
+            let tab = self.open_tab();
+            tab.open("/unsaved?once-typed");
+            tab
+        };
+        let asks = |tab: &Self| {
+            self.sheet().starts_with("Leave this page?")
+                && self.front().site.label() == tab.site.label()
+        };
+        let how = if shuts_down { "shutdown" } else { "Command-Q" };
+        let which = if open_before { "an open" } else { "a new" };
+        let before = open_before.then(open);
+        // The page in front is asked first, and has nothing to say yet.
+        self.show_tab(before.as_ref().unwrap_or(page));
+        let request = Request::new(self, shuts_down);
+        self.wait(&format!("{how} asks the unsaved page"), || asks(unsaved));
+        let tab = before.unwrap_or_else(open);
+        self.show_tab(&tab);
+        self.until(|| self.sheet().is_empty());
+        sleep(Duration::from_millis(400));
+        tab.click(&tab.site, "field");
+        self.key("b", 11, false);
+        self.wait(&format!("something is typed in {which} tab"), || {
+            js(&tab.site, "field.value") == "b"
+        });
+        self.show_tab(unsaved);
+        self.wait("the question is back", || asks(unsaved));
+        self.press_in_sheet("Leave");
+        self.wait(&format!("{how} asks {which} tab too"), || asks(&tab));
+        self.press_in_sheet("Stay");
+        request.expect_stopped("asked about a tab used meanwhile");
+        self.until(|| self.sheet().is_empty());
+        self.close_tab(tab.site.label().trim_start_matches("site-"));
+        self.wait("closing it asks", || asks(&tab));
+        self.press_in_sheet("Leave");
+        self.until(|| self.tab_ids().len() == 3);
+    }
+
+    /// macOS stops waiting while the question is still up.
+    fn given_up(&self) {
+        let request = Request::new(self, true);
+        let asks = || self.sheet().starts_with("Leave this page?");
+        self.wait("a shutdown asks", asks);
+        self.main(|_| crate::quit::give_up());
+        request.expect_stopped("which macOS gave up");
+        check("the question is still there", asks(), self.sheet());
+        self.press_in_sheet("Leave");
+        self.wait("and closes only its page", || self.tab_ids().len() == 2);
     }
 
     fn show_tab(&self, tab: &Self) {
