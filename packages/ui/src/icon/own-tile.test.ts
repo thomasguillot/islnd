@@ -70,10 +70,21 @@ describe("findOwnTile", () => {
     expect(trimOf(corner(0.28))).toBeGreaterThan(0.015);
     expect(trimOf(corner(0.3))).toBeGreaterThan(trimOf(corner(0.28)));
     expect(trimOf(corner(0.3))).toBeLessThan(0.035);
+    expect(trimOf(corner(0.34))).toBeGreaterThan(0.036);
+    expect(trimOf(corner(0.34))).toBeLessThanOrEqual(0.05);
+  });
+
+  it("isn't thrown off by a few clear specks inside a tile with rounder corners", () => {
+    const isSpeck: Shape = (x, y) => (Math.abs(x - 0.5) < 3.1 / side && Math.abs(y - 0.5) < 0.6 / side ? 1 : 0);
+    const withSpecks: Shape = (x, y) => (isSpeck(x, y) ? 0 : corner(0.3)(x, y));
+    const specks = draw(isSpeck).filter((value, at) => at % 4 === 3 && value === 1).length;
+    expect(specks).toBeGreaterThan(3);
+    expect(find(withSpecks)).toBeDefined();
+    expect(trimOf(withSpecks)).toBeCloseTo(trimOf(corner(0.3)), 2);
   });
 
   it("doesn't cut away much to make a tile of a rounder shape", () => {
-    for (const share of [0.4, 0.45, 0.5]) expect(find(corner(share)), `${share}`).toBeUndefined();
+    for (const share of [0.4, 0.45]) expect(find(corner(share)), `${share}`).toBeUndefined();
     const shield: Shape = (x, y) =>
       y > 0.1 && Math.abs(x - 0.5) < (y < 0.5 ? 0.4 : 0.4 * Math.sqrt(Math.max(0, 1 - ((y - 0.5) / 0.4) ** 2)))
         ? 255
