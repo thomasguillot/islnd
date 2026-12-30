@@ -1,6 +1,6 @@
 use std::fs;
 
-use islnd_core::{AppId, AppRecord, Error, IconSource, Paths, Store};
+use islnd_core::{AppId, AppRecord, Error, IconSource, Paths, Store, check_design_color};
 use tempfile::TempDir;
 use url::Url;
 
@@ -303,4 +303,30 @@ fn a_design_that_could_not_be_read_back_is_refused() {
     saved.icon_design = Some(serde_json::Value::Null);
     store.save(&saved).unwrap();
     assert_eq!(store.load(&saved.id).unwrap().icon_design, None);
+}
+
+#[test]
+fn a_design_color_is_a_name_or_six_hex_digits() {
+    for color in ["red", "graphite", "#000000", "#a1b2c3"] {
+        assert!(check_design_color(&serde_json::json!({ "color": color })).is_ok());
+    }
+    assert!(check_design_color(&serde_json::json!({ "kind": "picture" })).is_ok());
+    let wrong = [
+        serde_json::json!("#fff"),
+        serde_json::json!("#A1B2C3"),
+        serde_json::json!("a1b2c3"),
+        serde_json::json!("#a1b2c3 "),
+        serde_json::json!("#a1b2c3\"/>"),
+        serde_json::json!("url(#tile)"),
+        serde_json::json!(""),
+        serde_json::json!(7),
+        serde_json::Value::Null,
+    ];
+    for color in wrong {
+        let design = serde_json::json!({ "color": color });
+        assert!(
+            matches!(check_design_color(&design), Err(Error::UnreadableDesign)),
+            "{design}"
+        );
+    }
 }

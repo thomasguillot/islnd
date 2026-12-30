@@ -36,7 +36,7 @@ pub use paths::Paths;
 pub use presets::{Preset, known, presets};
 pub use record::{
     AppId, AppRecord, BUNDLE_PREFIX, IconSource, NAME_BYTE_LIMIT, NAME_LIMIT, blocks,
-    is_direction_change, is_invisible, parse_address, parse_name, set_blocking,
+    check_design_color, is_direction_change, is_invisible, parse_address, parse_name, set_blocking,
 };
 pub use remove::{SiteData, SystemTrash, Trash, clear_data, delete, hold_open};
 pub use session::{Detected, Frame, SavedTab, SessionState};
