@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-use islnd_core::{BUNDLE_PREFIX, Paths, SiteData, macos_major};
+use islnd_core::{BUNDLE_PREFIX, Paths, SiteData, log_error, log_panics, macos_major};
 use only_one::Claim;
 use tauri::{
     App, Builder, Context, Manager, RunEvent, Runtime, Url, WebviewWindowBuilder,
@@ -114,6 +114,7 @@ fn places() -> Places {
 }
 
 pub fn run() {
+    log_panics();
     drawing::run_if_asked();
     let places = places();
     filters::run_if_asked(&places.paths);
@@ -127,7 +128,7 @@ pub fn run() {
         }
         // A lock that can't be taken at all must not keep islnd from starting.
         Claim::Unknown(e) => {
-            eprintln!("Couldn't check for another islnd: {e}");
+            log_error("can't check for another islnd", &e);
             None
         }
     };
@@ -149,7 +150,7 @@ pub fn run() {
             }
         }),
         Err(e) => {
-            eprintln!("{e}");
+            log_error("can't start", &e);
             std::process::exit(1);
         }
     }

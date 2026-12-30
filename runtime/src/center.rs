@@ -3,6 +3,7 @@
 use std::{ptr::NonNull, sync::Mutex};
 
 use block2::{DynBlock, RcBlock};
+use islnd_core::log_error;
 use objc2::{
     AllocAnyThread, DefinedClass, define_class, msg_send,
     rc::Retained,
@@ -96,7 +97,7 @@ impl Center for MacCenter {
         let answered = RcBlock::new(move |_: Bool, error: *mut NSError| {
             // SAFETY: macOS passes a valid error or none.
             if let Some(error) = unsafe { error.as_ref() } {
-                eprintln!("macOS allows no notifications: {error}");
+                log_error("macOS allows no notifications", &error.code());
             }
             // A no can also mean that macOS never put up its question. The status tells.
             if let Some(then) = taken(&then) {
@@ -123,7 +124,7 @@ impl Center for MacCenter {
         let added = RcBlock::new(|error: *mut NSError| {
             // SAFETY: macOS passes a valid error or none.
             if let Some(error) = unsafe { error.as_ref() } {
-                eprintln!("can't show a notification: {error}");
+                log_error("can't show a notification", &error.code());
             }
         });
         self.center

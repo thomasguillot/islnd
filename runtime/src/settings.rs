@@ -2,7 +2,7 @@
 
 use std::{path::Path, thread};
 
-use islnd_core::{AppRecord, Paths, Store};
+use islnd_core::{AppRecord, Paths, Store, log_error};
 use tauri::AppHandle;
 
 use crate::{blocking, menu, notifier, row::push_row, session, site, watcher::watch, window};
@@ -20,7 +20,7 @@ pub fn follow(app: AppHandle, paths: &Paths, record: AppRecord) {
             }
         });
         if let Err(e) = result {
-            eprintln!("can't follow the settings: {e}");
+            log_error("can't follow the settings", &e);
         }
     });
 }

@@ -11,7 +11,7 @@ use std::{
 };
 
 use dispatch2::{DispatchQueue, MainThreadBound};
-use islnd_core::{Current, Filters, Paths, wants_filters};
+use islnd_core::{Current, Filters, Paths, log, log_error, wants_filters};
 use islnd_filters::{Limits, Part, SIGN_IN, Source, check, convert, fetch, sources};
 use islnd_rules::{compile, look_up};
 use objc2::MainThreadMarker;
@@ -205,7 +205,7 @@ impl Refresh {
     fn end(self, outcome: Outcome) {
         self.remove_unnamed();
         if let Err(e) = discard(&self.staging()) {
-            eprintln!("Couldn't clear up after the block lists: {e}");
+            log_error("can't clear up after the block lists", &e);
         }
         drop(self.turn);
         (self.then)(outcome);
@@ -402,7 +402,7 @@ fn remove_others(compiled: &Path, ids: &[String]) {
         if !ids.iter().any(|id| name.ends_with(id.as_str()))
             && let Err(e) = fs::remove_file(file.path())
         {
-            eprintln!("Couldn't remove old block lists: {e}");
+            log_error("can't remove old block lists", &e);
         }
     }
 }
@@ -412,7 +412,7 @@ fn remove_temporary(folder: &Path) {
     let files = fs::read_dir(folder).into_iter().flatten().flatten();
     for file in files.filter(|file| file.file_name().to_string_lossy().starts_with(".tmp")) {
         if let Err(e) = fs::remove_file(file.path()) {
-            eprintln!("Couldn't remove a temporary file of the block lists: {e}");
+            log_error("can't remove a temporary file of the block lists", &e);
         }
     }
 }
@@ -433,7 +433,7 @@ fn lists() -> Option<Vec<Source>> {
         let base = std::env::var("ISLND_FILTERS").ok();
         let lists = choose(std::env::var_os("ISLND_DATA").is_some(), base.as_deref());
         if lists.is_none() {
-            eprintln!("Not refreshing the block lists: ISLND_DATA is set and ISLND_FILTERS isn't.");
+            log("not refreshing the block lists, as ISLND_DATA is set and ISLND_FILTERS isn't");
         }
         lists
     }
@@ -480,12 +480,12 @@ pub fn run_if_asked(paths: &Paths) {
     stay_calm();
     thread::spawn(|| {
         thread::sleep(longest_run());
-        eprintln!("The block lists weren't updated in time.");
+        log("the block lists weren't updated in time");
         exit(1);
     });
     update(&filters, &sources, now(), |outcome| match outcome {
         Outcome::Failed(problem) => {
-            log(&problem);
+            log_error("the block lists weren't updated", &problem);
             exit(1);
         }
         _ => exit(0),
@@ -530,7 +530,7 @@ pub fn keep_fresh<R: Runtime>(app: &AppHandle<R>) {
     let woken = wakes(app);
     thread::spawn(move || match std::env::current_exe() {
         Ok(islnd) => every(PAUSE, &woken, || refresh_apart(&islnd)),
-        Err(e) => eprintln!("The block lists can't be refreshed: {e}"),
+        Err(e) => log_error("the block lists can't be refreshed", &e),
     });
 }
 
@@ -542,7 +542,7 @@ fn refresh_apart(islnd: &Path) {
         .stdin(Stdio::null())
         .status();
     if let Err(e) = status {
-        eprintln!("The block lists can't be refreshed: {e}");
+        log_error("the block lists can't be refreshed", &e);
     }
 }
 
@@ -563,10 +563,6 @@ fn longest_run() -> Duration {
         return Duration::from_secs(seconds);
     }
     LONGEST_RUN
-}
-
-fn log(problem: &Problem) {
-    eprintln!("The block lists weren't updated: {problem}");
 }
 
 #[cfg(test)]

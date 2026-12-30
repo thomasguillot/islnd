@@ -1,6 +1,6 @@
 use std::{sync::Arc, thread};
 
-use islnd_core::parse_address;
+use islnd_core::{log_error, parse_address};
 use tauri::{AppHandle, Emitter, Runtime, State, async_runtime::spawn_blocking};
 
 use crate::{
@@ -28,7 +28,7 @@ const REFRESHED: &str = "apps-refreshed";
 
 pub fn report<R: Runtime>(app: &AppHandle<R>, refreshed: Refreshed) {
     if let Err(e) = app.emit(REFRESHED, refreshed) {
-        eprintln!("{e}");
+        log_error("can't tell the page that apps were updated", &e);
     }
 }
 
@@ -37,7 +37,7 @@ const TRANSPARENCY: &str = "transparency-reduced";
 
 pub fn report_transparency<R: Runtime>(app: &AppHandle<R>, is_reduced: bool) {
     if let Err(e) = app.emit(TRANSPARENCY, is_reduced) {
-        eprintln!("{e}");
+        log_error("can't tell the page about transparency", &e);
     }
 }
 

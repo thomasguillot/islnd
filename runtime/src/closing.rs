@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use block2::RcBlock;
-use islnd_core::Closed;
+use islnd_core::{Closed, log_error};
 use objc2::runtime::AnyObject;
 use objc2_app_kit::NSView;
 use objc2_foundation::{NSError, ns_string};
@@ -190,7 +190,7 @@ pub fn close(id: u32) {
         None => show_active(!on_top_row),
     }
     if let Err(e) = closed {
-        eprintln!("can't close: {e}");
+        log_error("can't close a page", &e);
     }
     quit::agreed(id);
     session::note();

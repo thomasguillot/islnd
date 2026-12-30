@@ -8,6 +8,7 @@ mod host;
 mod icns;
 mod leftovers;
 mod lifecycle;
+mod log;
 mod paths;
 mod presets;
 mod record;
@@ -30,6 +31,7 @@ pub use leftovers::{clear_unplaced_builds, unrecorded};
 pub use lifecycle::{
     Refreshed, Running, SystemRunning, change, create, lock as lock_app, refresh, repair, update,
 };
+pub use log::{log, log_error, log_panics};
 pub use paths::Paths;
 pub use presets::{Preset, known, presets};
 pub use record::{

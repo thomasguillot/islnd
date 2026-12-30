@@ -1,6 +1,7 @@
 //! Asks a page about unsaved changes when the web engine can't do it for us.
 
 use block2::RcBlock;
+use islnd_core::log;
 use objc2::runtime::AnyObject;
 use objc2_foundation::{NSError, NSNumber, NSString};
 use objc2_web_kit::WKWebView;
@@ -18,7 +19,7 @@ const SCRIPT: &str = "(()=>{\
 pub fn ask(id: u32, webview: &WKWebView) {
     let done = RcBlock::new(move |answer: *mut AnyObject, error: *mut NSError| {
         if !error.is_null() {
-            eprintln!("can't ask a page about unsaved changes");
+            log("can't ask a page about unsaved changes");
         }
         let answer =
             unsafe { answer.as_ref() }.and_then(|answer| answer.downcast_ref::<NSNumber>());

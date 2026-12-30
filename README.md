@@ -86,6 +86,15 @@ the other tests can't show. It needs Playwright's WebKit, installed once with:
 pnpm --dir app exec playwright-core install webkit
 ```
 
+## Errors
+
+islnd and the apps it makes write errors to macOS's log, without the site, page or
+file an error was about. To read those of the last day:
+
+```sh
+/usr/bin/log show --last 1d --predicate 'subsystem == "com.thomasguillot.islnd"'
+```
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The app uses [Phosphor icons](https://phosphoricons.com)

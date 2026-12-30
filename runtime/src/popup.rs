@@ -1,3 +1,4 @@
+use islnd_core::log_error;
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{NSFont, NSFontAttributeName, NSStringDrawing, NSWindow, NSWindowStyleMask};
 use objc2_foundation::{NSDictionary, NSSize, NSString};
@@ -51,7 +52,7 @@ pub fn open(
             Some((id, webview))
         }
         Err(e) => {
-            eprintln!("can't open a pop-up: {e}");
+            log_error("can't open a pop-up", &e);
             None
         }
     }

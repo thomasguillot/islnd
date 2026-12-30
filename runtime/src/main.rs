@@ -51,7 +51,7 @@ mod zoom;
 
 use std::{fs::File, time::Duration};
 
-use islnd_core::{AppId, AppRecord, Error, Paths, Store, hold_open};
+use islnd_core::{AppId, AppRecord, Error, Paths, Store, hold_open, log, log_error, log_panics};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSAlert, NSApplication, NSApplicationActivationPolicy};
 use objc2_foundation::{NSBundle, NSString};
@@ -62,11 +62,12 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const MISSING: &str = "This app's settings are missing. Open islnd to repair it.";
 
 fn main() {
+    log_panics();
     let mtm = MainThreadMarker::new().expect("main runs on the main thread");
     match load() {
         Ok((record, held)) => run(record, held),
         Err(reason) => {
-            eprintln!("{reason}");
+            log_error("can't start", &reason);
             match reason {
                 Error::Changing => stop(&reason.to_string(), mtm),
                 _ => stop(MISSING, mtm),
@@ -156,7 +157,7 @@ fn run(record: AppRecord, held: File) {
             }
         }),
         Err(e) => {
-            eprintln!("{e}");
+            log_error("can't start", &e);
             std::process::exit(1);
         }
     }
@@ -177,7 +178,8 @@ fn open(app: &mut App, record: AppRecord) -> tauri::Result<()> {
     blocking::prepare(|| {
         site::show_first();
         for name in private::missing() {
-            eprintln!("this version of macOS lacks {name}");
+            log("this version of macOS lacks a call of WebKit's:");
+            log(name);
         }
     });
     settings::follow(app.handle().clone(), &paths(), record);

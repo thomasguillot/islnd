@@ -9,7 +9,7 @@ use std::{
     time::SystemTime,
 };
 
-use islnd_core::{AppRecord, Current, Filters, Paths};
+use islnd_core::{AppRecord, Current, Filters, Paths, log_error};
 use islnd_rules::{WKContentRuleList, look_up};
 use objc2::rc::Retained;
 use objc2_foundation::{NSURL, NSURLRequest};
@@ -235,7 +235,7 @@ fn follow(app: AppHandle, filters: Filters) {
             })
         });
         if let Err(e) = result {
-            eprintln!("can't follow the block lists: {e}");
+            log_error("can't follow the block lists", &e);
         }
     });
 }
@@ -338,7 +338,7 @@ fn launch(due: bool, islnd: Option<PathBuf>) -> Option<Child> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .inspect_err(|e| eprintln!("can't start islnd: {e}"))
+        .inspect_err(|e| log_error("can't start islnd", e))
         .ok()
 }
 

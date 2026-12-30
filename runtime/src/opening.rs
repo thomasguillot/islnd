@@ -1,4 +1,4 @@
-use islnd_core::{Unread, safari_user_agent, safari_version};
+use islnd_core::{Unread, log_error, safari_user_agent, safari_version};
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::NSAutoresizingMaskOptions;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
@@ -45,7 +45,7 @@ pub fn load(id: u32) {
         return;
     };
     if let Err(e) = build(&window, id, None, Source::Address(&url), area) {
-        eprintln!("can't load a tab: {e}");
+        log_error("can't load a tab", &e);
     }
 }
 
@@ -68,7 +68,7 @@ pub fn open_tab(source: Source, background: bool) -> Option<(u32, Retained<WKWeb
             Some((id, webview))
         }
         Err(e) => {
-            eprintln!("can't open a tab: {e}");
+            log_error("can't open a tab", &e);
             change(|sites| {
                 sites.tabs.close(id);
                 Some(sites.tabs.select(before))
