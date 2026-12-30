@@ -40,6 +40,7 @@ export const shapes = {
     "notifications": true,
     "unreadCount": true,
     "blocking": true,
+    "rejectCookies": true,
     "detected": { "notifications": true, "unreadCount": true },
     "notificationsRefused": true,
     "icon": "data:image/png;base64,AA==",
@@ -57,6 +58,7 @@ export const shapes = {
     "notifications": true,
     "unreadCount": true,
     "blocking": true,
+    "rejectCookies": true,
     "detected": { "notifications": true, "unreadCount": true },
     "notificationsRefused": true,
     "icon": null,
@@ -77,6 +79,7 @@ export const shapes = {
         "notifications": true,
         "unreadCount": true,
         "blocking": true,
+        "rejectCookies": true,
         "detected": { "notifications": true, "unreadCount": true },
         "notificationsRefused": true,
         "icon": "data:image/png;base64,AA==",
@@ -98,6 +101,7 @@ export const shapes = {
       "notifications": true,
       "unreadCount": true,
       "blocking": true,
+      "rejectCookies": true,
       "detected": { "notifications": true, "unreadCount": true },
       "notificationsRefused": true,
       "icon": "data:image/png;base64,AA==",
@@ -129,6 +133,7 @@ export const shapes = {
       "notifications": false,
       "unreadCount": false,
       "blocking": null,
+      "rejectCookies": true,
       "iconDesign": null
     },
     {
@@ -141,6 +146,7 @@ export const shapes = {
       "notifications": false,
       "unreadCount": false,
       "blocking": true,
+      "rejectCookies": true,
       "iconDesign": null
     },
     {
@@ -153,6 +159,7 @@ export const shapes = {
       "notifications": false,
       "unreadCount": false,
       "blocking": true,
+      "rejectCookies": true,
       "iconDesign": { "kind": "letter" }
     }
   ]

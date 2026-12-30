@@ -199,6 +199,7 @@ impl Maker {
             notifications: record.notifications,
             unread_count: record.unread_count,
             blocking: blocks(record, &state),
+            reject_cookies: record.reject_cookies,
             detected: Detected {
                 notifications: detected.notifications || known.notifications,
                 unread_count: detected.unread_count || known.unread_count,
@@ -222,6 +223,7 @@ impl Maker {
             notifications: false,
             unread_count: false,
             blocking: false,
+            reject_cookies: false,
             detected: Detected::default(),
             notifications_refused: false,
             icon: None,
@@ -555,6 +557,7 @@ fn apply(draft: &Draft, record: &mut AppRecord, state: &SessionState) {
     record.tabs = draft.tabs;
     record.notifications = draft.notifications;
     record.unread_count = draft.unread_count;
+    record.reject_cookies = draft.reject_cookies;
     if let Some(on) = draft.blocking {
         set_blocking(record, state, on);
     }

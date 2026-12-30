@@ -14,6 +14,21 @@ your home folder. The apps it makes look for it only there, to refresh the block
 lists while islnd is closed. Anywhere else, the lists are only refreshed while
 islnd is open.
 
+## Cookie banners
+
+With "Reject cookie banners" on, a made app looks at each page for a cookie banner and
+clicks the button in it that rejects, once. It is on for new apps, and off for those made
+before there was such a switch. This happens on your Mac: nothing is sent anywhere, and
+nothing about the sites is kept, except for a note in the site's own storage that a banner
+was just answered.
+
+It only clicks a button that says it rejects, in one of 13 languages, and that lies in a
+banner about cookies. It never accepts, never opens a banner's settings, and leaves a
+banner alone when saying no means paying. So a banner stays if islnd doesn't know it, if it
+has no such button, or if it is on one of the sign-in pages islnd knows, such as Google's.
+A page can tell that a script clicked. What islnd knows only changes with islnd. If a page
+misbehaves, turn the switch off in the app's settings and load the page again.
+
 ## How it fits together
 
 - `app/` is islnd.app, where you make and change apps (Tauri and React).
@@ -26,6 +41,9 @@ islnd is open.
   WebKit's rules, which `crates/islnd-rules` compiles and opens.
 - `packages/ui` holds the colors, type and icon artwork.
 - `packages/glass` holds the glass buttons, switches, fields, menus and sheets.
+- `packages/cookies` holds the script that rejects cookie banners, and picks what it
+  knows about them from DuckDuckGo's Autoconsent. After a change there, run
+  `pnpm --dir packages/cookies build`.
 - `packages/help` holds the questions and answers that islnd and the website show.
 - `site/` is the website, with a README of its own.
 
@@ -88,9 +106,12 @@ few minutes. Name parts to run only those, like
 
 One test, of the sandbox that draws pictures, needs a logged-in Mac.
 
+`pnpm --dir packages/cookies check:banners` tries the script that rejects cookie
+banners on pages of its own, in WebKit without a window.
+
 `pnpm --dir app check:focus` checks where keyboard focus goes and that icons show
 under the glass, in WebKit, which the other tests can't show. The website's own
-checks are in [its README](site/README.md). Both need Playwright's browsers.
+checks are in [its README](site/README.md). All three need Playwright's browsers.
 WebKit is installed once with:
 
 ```sh
@@ -111,7 +132,9 @@ file an error was about. To read those of the last day:
 MIT, see [LICENSE](LICENSE). The app uses [Phosphor icons](https://phosphoricons.com)
 (MIT) and [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
 (SIL Open Font License), and the glass components of
-[Liquid Glass UI](https://github.com/bilalgursen/liquid-glass) (MIT). It
-downloads [EasyList and EasyPrivacy](https://easylist.to) (GPL-3.0 or CC BY-SA
-3.0). Help > Licenses in islnd lists everything else it includes, with the
-notices.
+[Liquid Glass UI](https://github.com/bilalgursen/liquid-glass) (MIT). The apps it
+makes hold selectors of
+[Autoconsent](https://github.com/duckduckgo/autoconsent) (MPL-2.0), picked as
+[described here](packages/cookies/README.md). It downloads
+[EasyList and EasyPrivacy](https://easylist.to) (GPL-3.0 or CC BY-SA 3.0). Help >
+Licenses in islnd lists everything else it includes, with the notices.

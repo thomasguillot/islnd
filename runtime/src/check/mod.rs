@@ -3,6 +3,7 @@
 
 mod blocking;
 mod clipboard;
+mod cookies;
 mod crashes;
 mod dialogs;
 mod downloads;
@@ -185,6 +186,8 @@ fn start_with_a_page(app: AppHandle) {
                     "refused" => driver.still_refused(),
                     "unread" => driver.unread(),
                     "blocking" => driver.blocking(),
+                    "cookies" => driver.cookies(),
+                    "cookies_hostile" => driver.cookies_hostile(),
                     "crashes" => driver.crashes(),
                     "crashes_and_history" => driver.crashes_and_history(),
                     "still_off" => driver.still_off(),

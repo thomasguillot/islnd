@@ -14,6 +14,7 @@ mod presets;
 mod record;
 mod remove;
 mod session;
+mod sign_in;
 mod store;
 mod tabs;
 mod unread;
@@ -40,6 +41,7 @@ pub use record::{
 };
 pub use remove::{SiteData, SystemTrash, Trash, clear_data, delete, hold_open};
 pub use session::{Detected, Frame, SavedTab, SessionState};
+pub use sign_in::{SIGN_IN, SignIn};
 pub use store::Store;
 pub use tabs::{Closed, Tab, TabList};
 pub use unread::{Unread, badge};

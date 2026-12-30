@@ -15,6 +15,7 @@ pub struct Draft {
     pub unread_count: bool,
     /// None leaves it as it is, as the app itself can turn it off.
     pub blocking: Option<bool>,
+    pub reject_cookies: bool,
     #[serde(default)]
     pub icon_design: Option<Value>,
 }
@@ -84,6 +85,7 @@ pub struct App {
     pub unread_count: bool,
     /// Off when turned off from the app itself.
     pub blocking: bool,
+    pub reject_cookies: bool,
     /// What the app's site was seen or is known to do.
     pub detected: Detected,
     /// macOS blocks this app's notifications.
@@ -173,6 +175,7 @@ mod tests {
             notifications: true,
             unread_count: true,
             blocking: true,
+            reject_cookies: true,
             detected: Detected {
                 notifications: true,
                 unread_count: true,

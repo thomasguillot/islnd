@@ -69,7 +69,8 @@ function npmPackages(root) {
       walk(at);
     }
   };
-  walk(realpathSync(join(root, "app")));
+  // The apps islnd makes hold what is in packages/cookies.
+  for (const shipped of ["app", "packages/cookies"]) walk(realpathSync(join(root, shipped)));
   return [...found.values()].filter(Boolean);
 }
 
@@ -199,6 +200,7 @@ islnd and the apps it makes include:
   Phosphor Icons (MIT)
   Google Sans Flex (OFL-1.1)
   Liquid Glass UI (MIT)
+  DuckDuckGo's Autoconsent (MPL-2.0)
   the Rust standard library (MIT or Apache-2.0)
   ${count("Rust")} Rust crates and ${count("npm")} npm packages, under their own licenses
 
@@ -235,7 +237,11 @@ export function document(root) {
   const of = (kind) => list(packages.filter((found) => found.kind === kind));
   const sources = everything
     .filter(({ license }) => license.includes("MPL-2.0"))
-    .map(({ name, version }) => `  https://crates.io/crates/${name}/${version}`)
+    .map(({ kind, name, version }) =>
+      kind === "npm"
+        ? `  https://www.npmjs.com/package/${name}/v/${version}, and what islnd picks from it at\n    https://github.com/thomasguillot/islnd/tree/main/packages/cookies`
+        : `  https://crates.io/crates/${name}/${version}`,
+    )
     .join("\n");
 
   return `islnd is MIT-licensed. The texts of all these licenses follow the list.

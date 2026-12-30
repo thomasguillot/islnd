@@ -101,6 +101,9 @@ pub struct AppRecord {
     /// Counts up when blocking is switched on again, which outdates an earlier refusal.
     #[serde(default, deserialize_with = "count_from_zero")]
     pub blocking_asked: u32,
+    /// Apps from before there was this switch keep their banners.
+    #[serde(default, deserialize_with = "switch_off")]
+    pub reject_cookies: bool,
 }
 
 fn on() -> bool {
@@ -136,6 +139,7 @@ impl AppRecord {
             unread_count: false,
             blocking: on(),
             blocking_asked: 0,
+            reject_cookies: on(),
         };
         record.validate()?;
         Ok(record)

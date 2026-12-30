@@ -114,6 +114,12 @@ export const topics: Topic[] = [
           "Yes, unless you turn off *Block ads and trackers* in an app's settings. A shield in the toolbar shows that it's working. Some ads still come through, such as those in YouTube videos and a site's own, like Gmail's.",
       },
       {
+        id: "cookie-banners",
+        question: "Does islnd answer cookie banners?",
+        answer:
+          "With *Reject cookie banners* on in an app's settings, islnd presses the button that rejects, once, on the banners it knows. It never accepts and never opens a banner's choices. A banner stays if it has no such button, or if saying no costs money.",
+      },
+      {
         id: "camera-and-microphone",
         question: "Can a website use my camera or microphone?",
         answer:

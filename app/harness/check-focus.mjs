@@ -192,7 +192,8 @@ for (const name of ["Cancel", "Save"]) {
     const { page } = tools;
     const button = page.getByRole("dialog", { name: "Change icon" }).getByRole("button", { name });
     const { x, y, width, height } = await button.boundingBox();
-    const at = [x + width / 2, y + height / 2];
+    // Low enough to be on the settings' own button as well, which lies a little further down.
+    const at = [x + width / 2, y + height - 8];
     const note = () => page.evaluate(() => {
       const open = [...document.querySelectorAll("[role=dialog]:not([inert])")].map((sheet) => sheet.getAttribute("aria-label"));
       window.sheets = [...(window.sheets ?? []), open.join(" and ") || "nothing"];
@@ -368,7 +369,7 @@ await check("suggestion taken with a click", "scene=4", "Address", async ({ page
   await page.keyboard.type("figm");
   await page.getByRole("option", { name: /Figma/ }).click();
 });
-await check("suggestion over a switch pressed twice", "scene=4", "true true true false false", async ({ page, button }) => {
+await check("suggestion over a switch pressed twice", "scene=4", "true true true true false false", async ({ page, button }) => {
   await button("New app").click();
   await page.waitForTimeout(settle);
   await page.keyboard.type("goo");

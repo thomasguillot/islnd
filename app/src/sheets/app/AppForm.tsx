@@ -186,6 +186,13 @@ export function AppForm({
               onChange={(blocking) => edit({ blocking })}
             />
             <Switch
+              label={t("switches.rejectCookies")}
+              hint={t("switches.rejectCookiesHint")}
+              isOn={draft.rejectCookies}
+              isBusy={isBusy}
+              onChange={(rejectCookies) => edit({ rejectCookies })}
+            />
+            <Switch
               label={t("switches.notifications")}
               hint={
                 !draft.works("notifications")

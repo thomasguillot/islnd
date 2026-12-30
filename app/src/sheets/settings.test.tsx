@@ -217,8 +217,9 @@ describe("blocking, notifications and the unread count", () => {
     const names = sheet()
       .getAllByRole("switch")
       .map((one) => (one as HTMLButtonElement).labels[0]!.textContent);
-    expect(names).toEqual(["Toolbar", "Tabs", "Block ads and trackers", "Notifications", "Unread count"]);
+    expect(names).toEqual(["Toolbar", "Tabs", "Block ads and trackers", "Reject cookie banners", "Notifications", "Unread count"]);
     expect(described("Block ads and trackers")).toBe("Updated Dec 30 from easylist.to");
+    expect(described("Reject cookie banners")).toBe("Where islnd recognizes them");
     expect(described("Notifications")).toBe("Only while the app is open");
     expect(described("Unread count")).toBe("On the icon in the Dock");
     expect(sheet().queryByText(/Coming soon/)).toBeNull();
@@ -229,6 +230,13 @@ describe("blocking, notifications and the unread count", () => {
     expect(state("Block ads and trackers")).toEqual([false, true]);
     await user.click(toggle("Block ads and trackers"));
     expect(await save(user)).toMatchObject({ blocking: false, notifications: false, unreadCount: false });
+  });
+
+  test("rejecting cookie banners is as the app has it, and saved apart from blocking", async () => {
+    const { user } = await start({ rejectCookies: false });
+    expect(isOn(toggle("Reject cookie banners"))).toBe(false);
+    await user.click(toggle("Reject cookie banners"));
+    expect(await save(user)).toMatchObject({ rejectCookies: true, blocking: null });
   });
 
   const readAgain = () => act(async () => void window.dispatchEvent(new Event("focus")));

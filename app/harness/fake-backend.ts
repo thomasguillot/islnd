@@ -53,6 +53,7 @@ async function appOf({ icon, name, status = "ok", ...rest }: Scene, id: string):
     notifications: false,
     unreadCount: false,
     blocking: true,
+    rejectCookies: true,
     detected: { notifications: false, unreadCount: false },
     notificationsRefused: false,
     icon: await pictureOf(icon),
