@@ -26,6 +26,7 @@ islnd is open.
   WebKit's rules, which `crates/islnd-rules` compiles and opens.
 - `packages/ui` holds the colors, type and icon artwork.
 - `packages/glass` holds the glass buttons, switches, fields, menus and sheets.
+- `packages/help` holds the questions and answers that islnd and the website show.
 - `site/` is the website, with a README of its own.
 
 ## What you need
