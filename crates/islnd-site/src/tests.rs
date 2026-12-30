@@ -91,6 +91,24 @@ fn a_public_address_is_reached_at_the_address_that_was_checked() {
 }
 
 #[test]
+fn a_name_that_leads_nowhere_is_unreached() {
+    let server = Server::new(|_| Reply::Status(404));
+    let net = Fake::new(&server, &[PUBLIC]);
+    assert!(net.look_up("https://no-such.example/").unreached);
+}
+
+#[test]
+fn a_site_that_may_not_be_asked_is_not_called_unreached() {
+    let server = Server::new(|_| Reply::Status(404));
+    let net = Fake::new(&server, &[("public.example", "192.168.0.1")]);
+    // A public name on this network, and plain http to a public name.
+    for url in ["http://public.example/", "http://other.example/"] {
+        assert!(!net.look_up(url).unreached, "{url}");
+    }
+    assert!(server.paths().is_empty());
+}
+
+#[test]
 fn the_host_stands_in_for_a_name_without_www() {
     let server = Server::new(|_| Reply::Status(404));
     let net = Fake::new(&server, &[("www.public.example", PUBLIC.1)]);

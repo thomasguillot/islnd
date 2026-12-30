@@ -57,6 +57,8 @@ pub enum Status {
     Damaged,
     /// Installed, but without a record. It can only be deleted.
     Unknown,
+    /// Its record is from a newer islnd. It can be opened, and only that.
+    Newer,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
@@ -95,6 +97,15 @@ pub struct App {
 pub struct Library {
     pub icon_set: Set,
     pub apps: Vec<App>,
+    pub block_lists: BlockLists,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct BlockLists {
+    /// Seconds since 1970. None until the lists have arrived.
+    pub updated: Option<u64>,
+    /// They are old, and trying since hasn't helped.
+    pub failing: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -111,6 +122,8 @@ pub struct Site {
     pub url: String,
     pub name: Option<String>,
     pub icon: Option<SiteImage>,
+    /// False when the site couldn't be reached.
+    pub answered: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -206,6 +219,10 @@ mod tests {
             Library {
                 icon_set: Set::Default,
                 apps: vec![app()],
+                block_lists: BlockLists {
+                    updated: Some(1),
+                    failing: true,
+                },
             },
         );
         same(
@@ -227,6 +244,7 @@ mod tests {
                 url: "https://example.com/".into(),
                 name: Some("Example".into()),
                 icon: Some(icon),
+                answered: true,
             },
         );
         same(
@@ -252,6 +270,7 @@ mod tests {
                 Status::Broken,
                 Status::Damaged,
                 Status::Unknown,
+                Status::Newer,
             ])
         );
         assert_eq!(shapes()["iconSets"], names(&[Set::Default, Set::Classic]));

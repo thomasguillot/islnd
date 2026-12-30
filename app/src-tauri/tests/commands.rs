@@ -7,13 +7,14 @@ use std::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use islnd_app::{COMMANDS, ErrorCode, Failure, Maker, Setup, System, builder, context, wakes};
 use islnd_core::{
-    AppId, Detected, Error, Paths, Running, SessionState, SiteData, Trash, known, lock_app,
+    AppId, Current, Detected, Error, Filters, Paths, Running, SessionState, SiteData, Trash, known,
+    lock_app,
 };
 use islnd_site::{ImageKind, SiteIcon, SiteInfo};
 use serde_json::{Value, json};
@@ -111,6 +112,7 @@ impl System for Fake {
                 },
                 pixels: None,
             }),
+            unreached: url.host_str() == Some("away.example.com"),
         }
     }
 
@@ -343,7 +345,52 @@ fn an_empty_list_says_which_icons_to_draw() {
     let f = fixture();
     assert_eq!(
         f.ok("list_apps", json!({})),
-        json!({ "iconSet": "default", "apps": [] })
+        json!({
+            "iconSet": "default",
+            "apps": [],
+            "blockLists": { "updated": null, "failing": false },
+        })
+    );
+}
+
+#[test]
+fn the_list_says_when_the_block_lists_were_updated() {
+    const DAY: u64 = 24 * 60 * 60;
+    let f = fixture();
+    let lists = || f.ok("list_apps", json!({}))["blockLists"].clone();
+    assert_eq!(lists(), json!({ "updated": null, "failing": false }));
+
+    let filters = Filters::new(&f.paths());
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let updated = |checked| {
+        let current = Current {
+            schema: 1,
+            checked,
+            lists: vec!["easylist-1-a".into()],
+            hashes: Default::default(),
+        };
+        filters.save(&current).unwrap();
+        filters.note_try(checked).unwrap();
+    };
+    updated(now - 2 * DAY);
+    assert_eq!(
+        lists(),
+        json!({ "updated": now - 2 * DAY, "failing": false })
+    );
+    // A try that didn't work, not long after one that did.
+    filters.note_try(now).unwrap();
+    assert_eq!(lists()["failing"], false);
+
+    updated(now - 22 * DAY);
+    // Nothing was tried since, as no app blocked anything.
+    assert_eq!(lists()["failing"], false);
+    filters.note_try(now).unwrap();
+    assert_eq!(
+        lists(),
+        json!({ "updated": now - 22 * DAY, "failing": true })
     );
 }
 
@@ -520,6 +567,33 @@ fn a_damaged_record_is_listed_as_damaged() {
     for command in ["open_app", "app_details"] {
         assert_eq!(f.code(command, json!({ "id": id })), "app_damaged");
     }
+}
+
+#[test]
+fn an_app_from_a_newer_islnd_keeps_its_name_and_still_opens() {
+    let f = fixture();
+    let id = f.make("Mail");
+    f.make("Work");
+    let record = fs::read_to_string(f.record(&id)).unwrap();
+    let record = record.replace("\"schema\": 1", "\"schema\": 2");
+    fs::write(f.record(&id), &record).unwrap();
+
+    let app = &f.apps()[0];
+    assert_eq!(app["id"], id.as_str());
+    assert_eq!(app["status"], "newer");
+    assert_eq!(app["name"], "Mail");
+    assert_eq!(app["url"], Value::Null);
+    assert!(app["icon"].is_string());
+
+    f.ok("open_app", json!({ "id": id }));
+    assert_eq!(*f.mac.opened.lock().unwrap(), [f.bundle("Mail")]);
+    let change = with(draft("t3", "Mine"), "icon", json!("keep"));
+    let change = json!({ "id": id, "draft": change });
+    assert_eq!(f.code("change_app", change), "app_newer");
+    for command in ["app_details", "repair_app"] {
+        assert_eq!(f.code(command, json!({ "id": id })), "app_newer");
+    }
+    assert_eq!(fs::read_to_string(f.record(&id)).unwrap(), record);
 }
 
 #[test]
@@ -1062,8 +1136,11 @@ fn a_site_is_looked_up() {
             "url": "https://example.com/",
             "name": "Example",
             "icon": { "dataUrl": "data:image/png;base64,AA==", "kind": "png" },
+            "answered": true,
         })
     );
+    let away = f.ok("look_up_site", json!({ "url": "away.example.com" }));
+    assert_eq!(away["answered"], false);
     // Drawing is done by then, so what the page can't use is never passed on.
     for url in ["svg.example.com", "ico.example.com"] {
         let site = f.ok("look_up_site", json!({ "url": url }));
@@ -1071,7 +1148,7 @@ fn a_site_is_looked_up() {
     }
     let bad = json!({ "url": "not an address" });
     assert_eq!(f.code("look_up_site", bad), "address_invalid");
-    assert_eq!(f.mac.look_ups.load(Ordering::SeqCst), 3);
+    assert_eq!(f.mac.look_ups.load(Ordering::SeqCst), 4);
 }
 
 #[test]

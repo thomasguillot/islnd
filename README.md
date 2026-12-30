@@ -6,6 +6,13 @@ inside the app.
 
 It runs on macOS 13 or later, on Apple silicon.
 
+## Install
+
+Move `islnd.app` to the Applications folder, either `/Applications` or the one in
+your home folder. The apps it makes look for it only there, to refresh the block
+lists while islnd is closed. Anywhere else, the lists are only refreshed while
+islnd is open.
+
 ## How it fits together
 
 - `app/` is islnd.app, where you make and change apps (Tauri and React).

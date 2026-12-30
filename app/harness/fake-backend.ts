@@ -8,8 +8,9 @@ import { scenes, type Scene } from "./scenes";
 
 /**
  * Chosen in the address: scene, set (classic), slow (milliseconds for every change),
- * late (milliseconds until a site answers), site (none, logo, white or wide: what its icon is),
- * solid (as with "Reduce transparency"), fail (command:code, separated by commas; each fails once, or always with a trailing !).
+ * late (milliseconds until a site answers), site (none, logo, white or wide: what its icon is, or away: it can't be reached),
+ * solid (as with "Reduce transparency"), lists (soon or failing: how the block lists are),
+ * fail (command:code, separated by commas; each fails once, or always with a trailing !).
  */
 const wanted = new URLSearchParams(location.search);
 const set = (wanted.get("set") ?? "default") as IconSet;
@@ -93,6 +94,11 @@ function siteIcon(look: string): string {
   return canvas.toDataURL("image/png");
 }
 
+function blockLists(state: string | null) {
+  const days = state === "failing" ? 40 : 0;
+  return { updated: state === "soon" ? null : Math.floor(Date.now() / 1000) - days * 86_400, failing: state === "failing" };
+}
+
 const designs = new Map<string, Draft["iconDesign"]>();
 const cleared = new Set<string>();
 
@@ -108,7 +114,9 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
   look_up_site: ({ url }) => {
     const look = wanted.get("site") ?? "square";
     const name = look === "none" ? null : "Example Site";
-    return { url, name, icon: look === "none" ? null : { dataUrl: siteIcon(look), kind: "png" } };
+    const isAway = look === "away";
+    const icon = look === "none" || isAway ? null : { dataUrl: siteIcon(look), kind: "png" };
+    return { url, name: isAway ? null : name, icon, answered: !isAway };
   },
   cancel_look_up: () => null,
   make_app: async ({ draft }) => {
@@ -134,7 +142,7 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
   },
   read_picture: ({ picture }) => `data:image/png;base64,${picture}`,
   choose_picture: () => siteIcon(wanted.get("picture") ?? "logo"),
-  list_apps: () => ({ iconSet: set, apps }),
+  list_apps: () => ({ iconSet: set, apps, blockLists: blockLists(wanted.get("lists")) }),
   open_app: ({ id }) => {
     document.documentElement.dataset.opened = id;
     return null;

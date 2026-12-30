@@ -123,3 +123,16 @@ fn the_window_stays_on_its_own_page() {
         assert!(!is_own_page(&url.parse().unwrap()), "{url}");
     }
 }
+
+// A window can't be asked what it was built with, so the source is.
+#[test]
+fn the_window_is_built_to_stay_on_its_own_page() {
+    let config: Value = serde_json::from_str(CONFIG).unwrap();
+    // Tauri would otherwise open it by itself, without any of this.
+    assert_eq!(config["app"]["windows"][0]["create"], false);
+    let (_, built) = include_str!("../src/lib.rs")
+        .split_once("WebviewWindowBuilder::from_config(app, &config)?")
+        .unwrap();
+    let (built, _) = built.split_once(".build()?").unwrap();
+    assert!(built.contains(".on_navigation(is_own_page)"), "{built}");
+}

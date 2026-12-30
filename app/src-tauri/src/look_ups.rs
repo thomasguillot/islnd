@@ -45,5 +45,6 @@ pub fn site(url: &Url, found: SiteInfo) -> Site {
                 kind,
             })
         }),
+        answered: !found.unreached,
     }
 }

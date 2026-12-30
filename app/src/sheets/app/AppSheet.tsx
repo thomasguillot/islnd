@@ -3,7 +3,7 @@ import type { Preset } from "@islnd/ui";
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { shorten } from "../../address";
-import { changeApp, makeApp, type App, type IconSet } from "../../bindings";
+import { changeApp, makeApp, type App, type BlockLists, type IconSet } from "../../bindings";
 import { useAppDraft } from "../../hooks/useAppDraft";
 import { useWork } from "../../hooks/useWork";
 import type { IconChoice } from "../../icon/choice";
@@ -21,13 +21,14 @@ type Props = {
   app: App | null;
   preset: Preset | null;
   iconSet: IconSet;
+  blockLists: BlockLists;
   refresh: () => Promise<void>;
   onDone: (id: string) => void;
   onDeleted: (app: App, leftovers: string[]) => void;
   onClose: () => void;
 };
 
-export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onClose }: Props) {
+export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, onDeleted, onClose }: Props) {
   const { t } = useTranslation();
   const [page, setPage] = useState<"address" | "form" | "icon">(app || preset ? "form" : "address");
   const [wasPicking, setWasPicking] = useState(false);
@@ -37,6 +38,7 @@ export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onC
   const work = useWork({
     id: app?.id ?? "",
     isOpen: Boolean(app?.open) && draft.changesLooks,
+    isRunning: Boolean(app?.open),
     step: app ? undefined : page === "address" ? "address" : "form",
     change: async () => {
       const wanted = await draft.toSend();
@@ -91,6 +93,7 @@ export function AppSheet({ app, preset, iconSet, refresh, onDone, onDeleted, onC
       {page === "form" && (
         <AppForm
           app={app}
+          blockLists={blockLists}
           draft={draft}
           work={work}
           focusOnIcon={wasPicking}

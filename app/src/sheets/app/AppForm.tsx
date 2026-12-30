@@ -1,7 +1,7 @@
 import { Button } from "@islnd/glass";
 import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { App } from "../../bindings";
+import type { App, BlockLists } from "../../bindings";
 import { Field } from "../../controls/Field";
 import { Switch } from "../../controls/Switch";
 import { FailureText } from "../../FailureText";
@@ -11,12 +11,14 @@ import { Scroller } from "../Scroller";
 import { AppFacts } from "./AppFacts";
 import { AppIcon } from "./AppIcon";
 import { placeOf } from "./failures";
+import { formatDay } from "./format";
 import { OpenSettings } from "./OpenSettings";
 
 const longestName = 64;
 
 type Props = {
   app: App | null;
+  blockLists: BlockLists;
   draft: AppDraft;
   work: Work;
   /** After picking an icon, focus goes back to where that started. */
@@ -29,8 +31,9 @@ type Props = {
 };
 
 /** The settings of an app, or of the app that is about to be made. */
-export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel, onUnchanged, onClear, onDelete }: Props) {
-  const { t } = useTranslation();
+export function AppForm({ app, blockLists, draft, work, focusOnIcon, onChangeIcon, onCancel, onUnchanged, onClear, onDelete }: Props) {
+  const { t, i18n } = useTranslation();
+  const { updated } = blockLists;
   const form = useRef<HTMLFormElement>(null);
   const { isBusy, failure } = work;
   const place = failure && placeOf(failure);
@@ -88,6 +91,7 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
             label={t("sheet.address")}
             value={draft.address}
             failure={at("address") ?? draft.looked?.failure}
+            note={app ? undefined : draft.looked?.isUnreached ? t("sheet.unreached") : ""}
             inputMode="url"
             readOnly={isBusy}
             onChange={(address) => edit({ address })}
@@ -111,7 +115,13 @@ export function AppForm({ app, draft, work, focusOnIcon, onChangeIcon, onCancel,
             />
             <Switch
               label={t("switches.blocking")}
-              hint={t("switches.blockingHint")}
+              hint={
+                updated === null
+                  ? t("switches.blockingHintSoon")
+                  : t(blockLists.failing ? "switches.blockingHintOld" : "switches.blockingHint", {
+                      date: formatDay(updated, i18n.language),
+                    })
+              }
               isOn={draft.blocking}
               isBusy={isBusy}
               onChange={(blocking) => edit({ blocking })}

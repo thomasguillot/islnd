@@ -28,6 +28,7 @@ export function ProblemSheet({ app, problem, iconSet, refresh, onDelete, onClose
   });
   const label = isSlow ? "repair.working" : mustQuit ? "repair.quitFirst" : "repair.confirm";
   const isRepairable = canRepair(problem);
+  const isNewer = problem === "newer";
 
   return (
     <Sheet
@@ -39,20 +40,22 @@ export function ProblemSheet({ app, problem, iconSet, refresh, onDelete, onClose
       <p>{t(`problem.${problem}.text`)}</p>
       {failure && <FailureText failure={failure} />}
       <div className="actions" aria-busy={isBusy}>
-        <Button
-          kind="delete"
-          className="is-apart"
-          aria-disabled={isBusy}
-          onClick={() => !isBusy && onDelete()}
-        >
-          {t("menu.delete")}
-        </Button>
+        {!isNewer && (
+          <Button
+            kind="delete"
+            className="is-apart"
+            aria-disabled={isBusy}
+            onClick={() => !isBusy && onDelete()}
+          >
+            {t("menu.delete")}
+          </Button>
+        )}
         <Button
           data-autofocus={isRepairable ? undefined : true}
           aria-disabled={isBusy}
           onClick={() => !isBusy && onClose()}
         >
-          {t("actions.cancel")}
+          {t(isNewer ? "actions.close" : "actions.cancel")}
         </Button>
         {isRepairable && (
           <Button

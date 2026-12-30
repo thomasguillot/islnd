@@ -82,7 +82,8 @@ export const shapes = {
         "icon": "data:image/png;base64,AA==",
         "waitingForUpdate": true
       }
-    ]
+    ],
+    "blockLists": { "updated": 1, "failing": true }
   },
   "details": {
     "app": {
@@ -109,12 +110,13 @@ export const shapes = {
   "site": {
     "url": "https://example.com/",
     "name": "Example",
-    "icon": { "dataUrl": "data:image/png;base64,AA==", "kind": "png" }
+    "icon": { "dataUrl": "data:image/png;base64,AA==", "kind": "png" },
+    "answered": true
   },
   "deleted": { "leftovers": ["old.app"] },
   "refreshed": { "updated": 1, "waiting": 2, "failed": 3 },
   "failure": { "code": "busy", "detail": "why" },
-  "statuses": { "ok": true, "missing": true, "broken": true, "damaged": true, "unknown": true },
+  "statuses": { "ok": true, "missing": true, "broken": true, "damaged": true, "unknown": true, "newer": true },
   "iconSets": { "default": true, "classic": true },
   "drafts": [
     {

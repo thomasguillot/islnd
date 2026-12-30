@@ -15,3 +15,10 @@ export function formatSize(bytes: number, language: string): string {
 
 export const formatTime = (seconds: number, language: string) =>
   new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(seconds * 1000);
+
+/** The day and month, with the year once that isn't this one. */
+export function formatDay(seconds: number, language: string): string {
+  const day = new Date(seconds * 1000);
+  const year = day.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return new Intl.DateTimeFormat(language, { day: "numeric", month: "short", year }).format(day);
+}

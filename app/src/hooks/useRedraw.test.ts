@@ -2,7 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { App } from "../bindings";
 import { anApp } from "../test/apps";
-import { backend, resetBackend } from "../test/page";
+import { backend, library, resetBackend } from "../test/page";
 import { useRedraw } from "./useRedraw";
 
 const refresh = vi.fn(async () => undefined);
@@ -17,7 +17,7 @@ function start(...apps: App[]) {
     iconDesign: designs[id] ?? null,
   }));
   return renderHook(({ library }) => useRedraw(library, refresh), {
-    initialProps: { library: { iconSet: "default" as const, apps } },
+    initialProps: { library: { iconSet: "default" as const, apps, blockLists: library.blockLists } },
   });
 }
 

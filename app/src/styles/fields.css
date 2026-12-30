@@ -16,6 +16,17 @@
   margin-top: 0.25rem;
 }
 
+.field-note {
+  color: var(--sub);
+  font-size: var(--small);
+  line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
+}
+
+.field-note:empty {
+  position: absolute;
+}
+
 .switch-line {
   position: relative;
   min-height: 1.375rem;

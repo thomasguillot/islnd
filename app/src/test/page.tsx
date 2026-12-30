@@ -4,7 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import { vi } from "vitest";
 import { App } from "../App";
 import * as bindings from "../bindings";
-import type { App as SiteApp } from "../bindings";
+import type { BlockLists, App as SiteApp } from "../bindings";
 import { setUpI18n } from "../i18n";
 import { anApp } from "./apps";
 import { aPicture } from "./pictures";
@@ -14,7 +14,10 @@ export const backend = vi.mocked(bindings);
 export const isOn = (control: HTMLElement) => control.getAttribute("aria-checked") === "true";
 
 /** Whatever `apps` holds when the page asks is what it gets. */
-export const library = { apps: [] as SiteApp[] };
+export const library = { apps: [] as SiteApp[], blockLists: {} as BlockLists };
+
+/** Noon, so that it is the same day in every time zone. */
+export const at = (year: number, month: number, day: number) => Date.UTC(year, month - 1, day, 12) / 1000;
 
 let announce: (() => void) | undefined;
 export const appsRefreshed = () => announce?.();
@@ -22,7 +25,8 @@ export const appsRefreshed = () => announce?.();
 export function resetBackend(...apps: SiteApp[]) {
   vi.resetAllMocks();
   library.apps = apps;
-  backend.listApps.mockImplementation(async () => ({ iconSet: "default", apps: library.apps }));
+  library.blockLists = { updated: at(2026, 12, 30), failing: false };
+  backend.listApps.mockImplementation(async () => ({ iconSet: "default", ...library }));
   backend.onAppsRefreshed.mockImplementation(async (run) => {
     announce = () => run({ updated: 0, waiting: 0, failed: 0 });
     return () => undefined;
@@ -31,7 +35,7 @@ export function resetBackend(...apps: SiteApp[]) {
   backend.clearAppData.mockResolvedValue(null);
   backend.openNotificationSettings.mockResolvedValue(null);
   backend.cancelLookUp.mockResolvedValue(null);
-  backend.lookUpSite.mockResolvedValue({ url: "", name: null, icon: null });
+  backend.lookUpSite.mockResolvedValue({ url: "", name: null, icon: null, answered: true });
   backend.readPicture.mockResolvedValue(aPicture);
   backend.appDetails.mockImplementation(async (id) => ({
     app: library.apps.find((app) => app.id === id)!,
@@ -58,10 +62,10 @@ export function resetBackend(...apps: SiteApp[]) {
   });
 }
 
-export function renderPage(advanceTimers?: (by: number) => void) {
+export function renderPage(advanceTimers?: (by: number) => void, locale = "en-US") {
   const user = userEvent.setup(advanceTimers ? { advanceTimers } : {});
   const page = render(
-    <I18nextProvider i18n={setUpI18n("en-US")}>
+    <I18nextProvider i18n={setUpI18n(locale)}>
       <App />
     </I18nextProvider>,
   );

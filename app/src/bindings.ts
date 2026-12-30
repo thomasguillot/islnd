@@ -32,6 +32,7 @@ export const errorCodes = [
   "still_open",
   "app_not_found",
   "app_damaged",
+  "app_newer",
   "app_broken",
   "app_unidentified",
   "busy",
@@ -83,9 +84,10 @@ export interface Draft {
 
 /**
  * `missing` and `broken` can be repaired or deleted. `damaged` (its record can't be read) and
- * `unknown` (installed, without a record) can only be deleted.
+ * `unknown` (installed, without a record) can only be deleted. `newer` (its record is from a newer
+ * islnd) can only be opened.
  */
-export type Status = "ok" | "missing" | "broken" | "damaged" | "unknown";
+export type Status = "ok" | "missing" | "broken" | "damaged" | "unknown" | "newer";
 
 export interface App {
   id: string;
@@ -116,12 +118,22 @@ export interface Library {
   /** The icon set to draw on this Mac. */
   iconSet: IconSet;
   apps: App[];
+  blockLists: BlockLists;
+}
+
+export interface BlockLists {
+  /** Seconds since 1970. Null until the lists have arrived. */
+  updated: number | null;
+  /** They are old, and trying since hasn't helped. */
+  failing: boolean;
 }
 
 export interface Site {
   url: string;
   name: string | null;
   icon: { dataUrl: string; kind: "png" | "jpeg" | "webp" } | null;
+  /** False when the site couldn't be reached. */
+  answered: boolean;
 }
 
 export interface Details {
@@ -177,7 +189,8 @@ export const choosePicture = () => call<string | null>("choose_picture");
 export const readPicture = (picture: string) => call<string>("read_picture", { picture });
 
 /**
- * Sent after the update at startup, and again when an app that was open quits and is updated.
+ * Sent after the update at startup, again when an app that was open quits and is updated, and
+ * after each run for the block lists.
  * Listen before the first `listApps`, which starts the update.
  */
 export const onAppsRefreshed = (run: (report: Refreshed) => void): Promise<UnlistenFn> =>

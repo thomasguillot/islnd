@@ -51,6 +51,9 @@ const SVG_SCORE: (u8, u32) = (2, 0);
 pub struct SiteInfo {
     pub name: Option<String>,
     pub icon: Option<SiteIcon>,
+    /// True when the site was tried and no HTTP answer came. False too when it was not allowed
+    /// to be asked, which says nothing about it.
+    pub unreached: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,10 +98,13 @@ fn look_up_with(
     let found = Arc::new(Mutex::new(SiteInfo {
         name: page::host_name(url),
         icon: None,
+        unreached: false,
     }));
     if stop.load(Ordering::Relaxed) {
         return locked(&found).clone();
     }
+    // Until something answers, so that it holds also when the time runs out.
+    locked(&found).unreached = true;
 
     let agents: Arc<Mutex<Vec<Agent>>> = Arc::default();
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -349,13 +355,22 @@ impl<N: Net + Sync, P: Fn(SiteIcon, &AtomicBool) -> Option<Vec<u8>> + Sync> Sear
         let mut url = url.clone();
         for _ in 0..=REDIRECT_LIMIT {
             url.set_fragment(None);
-            if self.cancelled.load(Ordering::Relaxed) || !self.may_ask(&url) {
+            if self.cancelled.load(Ordering::Relaxed) {
+                return None;
+            }
+            if !self.may_ask(&url) {
+                locked(&self.found).unreached = false;
                 return None;
             }
             let mut addresses = self.resolve(&url, until);
+            let is_known = !addresses.is_empty();
             addresses.retain(|address| *private_ok || is_public(address.ip()));
             if addresses.iter().any(|address| is_public(address.ip())) {
                 *private_ok = false;
+            }
+            if is_known && addresses.is_empty() {
+                locked(&self.found).unreached = false;
+                return None;
             }
             let pinned = addresses
                 .into_iter()
@@ -371,6 +386,7 @@ impl<N: Net + Sync, P: Fn(SiteIcon, &AtomicBool) -> Option<Vec<u8>> + Sync> Sear
                 .build()
                 .call()
                 .ok()?;
+            locked(&self.found).unreached = false;
             let status = response.status().as_u16();
             if matches!(status, 301 | 302 | 303 | 307 | 308) {
                 let location = response.headers().get("location")?.to_str().ok()?;

@@ -3,7 +3,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cancelLookUp, lookUpSite, type Failure } from "../bindings";
 import { readyPicture } from "../icon/pictures";
 
-type Found = { name: string | null; icon: PreparedPicture | null; failure: Failure | null };
+type Found = {
+  name: string | null;
+  icon: PreparedPicture | null;
+  failure: Failure | null;
+  isUnreached: boolean;
+};
 type Looked = Partial<Found> & { address: string; isLooking: boolean };
 
 /** Asks one site at a time for its name and icon. Only the last question counts. */
@@ -38,12 +43,13 @@ export type SiteLook = ReturnType<typeof useSite>;
 
 async function ask(address: string): Promise<Found> {
   try {
-    const { name, icon } = await lookUpSite(address);
+    const { name, icon, answered } = await lookUpSite(address);
     // Without an icon that can be drawn, the site simply has none.
     const picture = icon && (await readyPicture(async () => icon.dataUrl).catch(() => null));
-    return { name, icon: picture, failure: null };
+    return { name, icon: picture, failure: null, isUnreached: !answered };
   } catch (error) {
     const failure = error as Failure;
-    return { name: null, icon: null, failure: failure.code === "address_invalid" ? failure : null };
+    const refused = failure.code === "address_invalid" ? failure : null;
+    return { name: null, icon: null, failure: refused, isUnreached: false };
   }
 }
