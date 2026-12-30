@@ -125,10 +125,17 @@ pub fn show_first() {
 
 /// The pages worth coming back to, and which of them is in front.
 pub fn saved_tabs() -> Option<(Vec<SavedTab>, usize)> {
-    read(|sites| Some(to_save(&sites.tabs, &sites.aside)))
+    read(|sites| {
+        Some(to_save(
+            &sites.tabs,
+            &sites.aside,
+            (!sites.tabs_on).then_some(&sites.home),
+        ))
+    })
 }
 
-fn to_save(tabs: &TabList, aside: &Aside) -> (Vec<SavedTab>, usize) {
+/// `instead` takes the place of a page in front that can't come back.
+fn to_save(tabs: &TabList, aside: &Aside, instead: Option<&Url>) -> (Vec<SavedTab>, usize) {
     let front = tabs.active().id;
     let mut saved = aside.before.clone();
     let mut active = saved.len();
@@ -140,6 +147,14 @@ fn to_save(tabs: &TabList, aside: &Aside) -> (Vec<SavedTab>, usize) {
             saved.push(SavedTab {
                 url: tab.url.clone(),
                 title: tab.title.clone(),
+            });
+        } else if tab.id == front
+            && let Some(home) = instead
+        {
+            active = saved.len();
+            saved.push(SavedTab {
+                url: home.clone(),
+                title: String::new(),
             });
         }
     }
@@ -421,17 +436,36 @@ mod tests {
             assert_eq!(tabs.all().len(), 1);
             let front = tabs.active().clone();
             assert_eq!(front.url, state.tabs[active].url);
-            assert_eq!(to_save(&tabs, &aside), (state.tabs.clone(), active));
+            assert_eq!(to_save(&tabs, &aside, None), (state.tabs.clone(), active));
 
             tabs.set_url(front.id, url("later"));
             let mut later = state.tabs.clone();
             later[active].url = url("later");
-            assert_eq!(to_save(&tabs, &aside), (later.clone(), active));
+            assert_eq!(to_save(&tabs, &aside, None), (later.clone(), active));
 
             aside.bring_back(&mut tabs);
             assert_eq!(tabs.active().id, front.id);
             assert_eq!(tabs.all().len(), 3);
-            assert_eq!(to_save(&tabs, &aside), (later, active));
+            assert_eq!(to_save(&tabs, &aside, None), (later, active));
+        }
+    }
+
+    #[test]
+    fn with_tabs_off_a_page_that_cannot_come_back_leaves_its_place_to_home() {
+        for address in ["blob:https://example.com/1", "about:blank"] {
+            for active in 0..3 {
+                let state = saved(&["1", "2", "3"], active);
+                let record = record(false);
+                let (mut tabs, aside) = restore(&record, &state);
+                tabs.set_url(tabs.active().id, address.parse().unwrap());
+                let mut expected = state.tabs;
+                expected[active] = SavedTab {
+                    url: record.url.clone(),
+                    title: String::new(),
+                };
+                let kept = to_save(&tabs, &aside, Some(&record.url));
+                assert_eq!(kept, (expected, active), "{address}");
+            }
         }
     }
 
@@ -440,6 +474,6 @@ mod tests {
         let state = saved(&["1", "2", "3"], 1);
         let (tabs, aside) = restore(&record(true), &state);
         assert_eq!(tabs.all().len(), 3);
-        assert_eq!(to_save(&tabs, &aside), (state.tabs, 1));
+        assert_eq!(to_save(&tabs, &aside, None), (state.tabs, 1));
     }
 }
