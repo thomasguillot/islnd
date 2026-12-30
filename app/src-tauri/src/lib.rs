@@ -69,6 +69,11 @@ pub fn is_own_page(url: &Url) -> bool {
     matches!(url.as_str(), "tauri://localhost" | "tauri://localhost/")
 }
 
+/// Tells the page before it is drawn, so that it never shows glass it has to take back.
+pub fn transparency_script(is_reduced: bool) -> String {
+    format!("window.isTransparencyReduced = {is_reduced};")
+}
+
 struct Places {
     paths: Paths,
     data: SiteData,
@@ -179,8 +184,14 @@ fn start(app: &mut App, places: Places) -> tauri::Result<()> {
         });
     });
 
+    let handle = app.handle().clone();
+    mac::watch_display_settings(move || {
+        commands::report_transparency(&handle, mac::is_transparency_reduced());
+    });
+
     let config = app.config().app.windows[0].clone();
     let window = WebviewWindowBuilder::from_config(app, &config)?
+        .initialization_script(transparency_script(mac::is_transparency_reduced()))
         .on_navigation(is_own_page)
         .on_new_window(|_, _| NewWindowResponse::Deny)
         // Without a handler, the camera and microphone are granted without asking.

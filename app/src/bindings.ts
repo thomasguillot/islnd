@@ -181,3 +181,16 @@ export const readPicture = (picture: string) => call<string>("read_picture", { p
  */
 export const onAppsRefreshed = (run: (report: Refreshed) => void): Promise<UnlistenFn> =>
   listen<Refreshed>("apps-refreshed", (event) => run(event.payload));
+
+declare global {
+  interface Window {
+    /** Set by islnd before the page loads. */
+    isTransparencyReduced?: boolean;
+  }
+}
+
+/** Follows "Reduce transparency", which WebKit keeps from the page. */
+export function onTransparency(run: (isReduced: boolean) => void): Promise<UnlistenFn> {
+  run(window.isTransparencyReduced === true);
+  return listen<boolean>("transparency-reduced", (event) => run(event.payload));
+}

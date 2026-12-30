@@ -31,6 +31,15 @@ pub fn report<R: Runtime>(app: &AppHandle<R>, refreshed: Refreshed) {
     }
 }
 
+// Sent when "Reduce transparency" may have changed.
+const TRANSPARENCY: &str = "transparency-reduced";
+
+pub fn report_transparency<R: Runtime>(app: &AppHandle<R>, is_reduced: bool) {
+    if let Err(e) = app.emit(TRANSPARENCY, is_reduced) {
+        eprintln!("{e}");
+    }
+}
+
 // The update starts with the first list, as the page is listening for its result by then.
 fn start_refresh<R: Runtime>(app: AppHandle<R>, maker: Arc<Maker>) {
     if !maker.claim_refresh() {
