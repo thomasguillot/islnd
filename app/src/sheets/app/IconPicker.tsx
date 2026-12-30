@@ -102,8 +102,9 @@ export function IconPicker({ draft, onPick, onCancel, onSave }: Props) {
   function save() {
     if (isTaking) return;
     const wrong = page.current!.querySelector<HTMLElement>("[aria-invalid]");
-    if (wrong) wrong.focus();
-    else onSave();
+    if (!wrong) return onSave();
+    wrong.focus();
+    wrong.closest(".custom-color")?.scrollIntoView?.({ block: "nearest" });
   }
 
   return (
