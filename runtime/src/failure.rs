@@ -3,9 +3,10 @@
 use objc2::rc::Retained;
 use objc2_foundation::{
     NSError, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
-    NSURLErrorFailingURLPeerTrustErrorKey, NSURLErrorServerCertificateHasBadDate,
-    NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
-    NSURLErrorServerCertificateUntrusted, NSURLRequest, ns_string,
+    NSURLErrorFailingURLPeerTrustErrorKey, NSURLErrorNotConnectedToInternet,
+    NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
+    NSURLErrorServerCertificateNotYetValid, NSURLErrorServerCertificateUntrusted, NSURLRequest,
+    ns_string,
 };
 use objc2_web_kit::WKWebView;
 
@@ -49,6 +50,8 @@ pub fn report(webview: &WKWebView, error: &NSError) {
     };
     if is_certificate_problem(error) {
         show_instead(webview, &url, not_private_page);
+    } else if error.code() == NSURLErrorNotConnectedToInternet {
+        show_instead(webview, &url, offline_page);
     } else {
         show_instead(webview, &url, unreachable_page);
     }
@@ -63,7 +66,14 @@ pub fn show_instead(webview: &WKWebView, url: &NSURL, page: fn(&str) -> String) 
 }
 
 pub fn unreachable_page(host: &str) -> String {
-    let text = format!("Can't reach {host}. Check your connection, then reload.");
+    let text = format!(
+        "Can't reach {host}. The site or your connection may be down. Reload to try again."
+    );
+    notice(host, &text, false)
+}
+
+fn offline_page(host: &str) -> String {
+    let text = format!("Can't reach {host}, as this Mac is offline. Connect, then reload.");
     notice(host, &text, false)
 }
 
@@ -110,8 +120,7 @@ mod tests {
     #[test]
     fn the_failure_page_names_the_host_as_text() {
         let page = unreachable_page("<b>&\"x");
-        let text = "Can't reach &lt;b&gt;&amp;&quot;x. Check your connection, then reload.";
-        assert!(page.contains(text));
+        assert!(page.contains("Can't reach &lt;b&gt;&amp;&quot;x. The site or"));
         assert!(!page.contains("<b>"));
         assert!(!page.contains("{t") && !page.contains("{reload}"));
         assert!(page.contains("--bg:"));
@@ -124,6 +133,12 @@ mod tests {
         assert_eq!(page.matches("url(\"data:font/woff2;base64,").count(), 2);
         assert!(!page.contains("./fonts/") && !page.contains("{fonts}"));
         assert!(page.contains("font-variation-settings: var(--unrounded)"));
+    }
+
+    #[test]
+    fn only_a_mac_that_is_offline_is_told_to_connect() {
+        assert!(offline_page("example.com").contains("Connect, then reload."));
+        assert!(!unreachable_page("example.com").contains("Connect"));
     }
 
     #[test]
