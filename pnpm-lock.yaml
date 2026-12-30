@@ -69,6 +69,31 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@22.19.3)(jsdom@31.3.0)(vite@7.3.8(@types/node@22.19.3)(jiti@2.7.0)(lightningcss@1.32.0)(yaml@2.9.1))
 
+  packages/cookies:
+    dependencies:
+      '@duckduckgo/autoconsent':
+        specifier: 19.6.0
+        version: 19.6.0
+    devDependencies:
+      '@types/node':
+        specifier: 22.19.3
+        version: 22.19.3
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      jsdom:
+        specifier: 31.3.0
+        version: 31.3.0
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@22.19.3)(jsdom@31.3.0)(vite@8.4.6(@types/node@22.19.3)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   packages/glass:
     dependencies:
       '@ui-sdk/core':
@@ -543,6 +568,9 @@ packages:
   '@clack/prompts@1.9.1':
     resolution: {integrity: sha512-5eV7ldegYWfCsRp0N0Bb0UnK2N8hTZsxb9KfidjIGPHb1Q6boPAV2IIHtytHPltB3DFlmCJ/LtYT6iesjSiaGg==}
     engines: {node: '>= 20.12.0'}
+
+  '@duckduckgo/autoconsent@19.6.0':
+    resolution: {integrity: sha512-ekdHBORxcy5V8/9V0LklIjlESlMNgDzowkuEvBaMuINwJ+MpjMgdMUiu/8PJVKv8VaB41O7TskCP2169qAbxZQ==}
 
   '@emmetio/abbreviation@2.3.3':
     resolution: {integrity: sha512-mgv58UrU3rh4YgbE/TzgLQwJ3pFsHHhCLqY20aJq+9comytTXUDNGG/SMtSeMJdkpxgXSXunBGLD8Boka3JyVA==}
@@ -4085,6 +4113,8 @@ snapshots:
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.4
       sisteransi: 2.0.1
+
+  '@duckduckgo/autoconsent@19.6.0': {}
 
   '@emmetio/abbreviation@2.3.3':
     dependencies:

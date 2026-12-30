@@ -1,0 +1,185 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cookies</title>
+<body>
+<p>Some text to read</p>
+<input id="field">
+<script>
+  const kind = location.search.slice(1).split("&")[0];
+  const done = [];
+  function did(what) {
+    done.push(what);
+    document.title = `${kind}: ${done.join(" ")}`;
+    if (parent !== window) parent.postMessage(what, "*");
+  }
+  const banner = (id, inside) =>
+    document.body.insertAdjacentHTML("beforeend", `<div id="${id}" style="position:fixed;bottom:0">We use cookies ${inside}</div>`);
+  const press = (selector, what, gone) =>
+    document.querySelector(selector).addEventListener("click", () => {
+      did(what);
+      if (gone) document.querySelector(gone).remove();
+    });
+  const accept = '<button id="onetrust-accept-btn-handler">Accept all</button>';
+  const reject = (more, says) => `${accept}<button id="onetrust-reject-all-handler" ${more ?? ""}>${says ?? "Reject all"}</button>`;
+  const onetrust = "#onetrust-banner-sdk";
+  addEventListener("message", ({ data }) => typeof data === "string" && did(`frame-${data}`));
+
+  const kinds = {
+    page() {
+      banner("onetrust-banner-sdk", reject());
+      press("#onetrust-accept-btn-handler", "accepted", onetrust);
+      press("#onetrust-reject-all-handler", "rejected", onetrust);
+    },
+    late() {
+      setTimeout(kinds.page, 2500);
+    },
+    choices() {
+      banner("onetrust-banner-sdk", `${accept}<button id="onetrust-pc-btn-handler">Cookie settings</button>`);
+      press("#onetrust-accept-btn-handler", "accepted", onetrust);
+      document.querySelector("#onetrust-pc-btn-handler").onclick = () => {
+        did("opened");
+        banner(
+          "onetrust-consent-sdk",
+          `<input type="checkbox" class="category-switch-handler" aria-label="Allow ads" checked>
+           <button class="save-preference-btn-handler">Confirm my choices</button>`,
+        );
+        press(".save-preference-btn-handler", "saved", onetrust);
+        const ads = document.querySelector(".category-switch-handler");
+        ads.onchange = () => did(ads.checked ? "ads-on" : "ads-off");
+      };
+    },
+    frame() {
+      const port = location.port ? `:${location.port}` : "";
+      document.body.insertAdjacentHTML("beforeend", `<iframe src="http://localhost${port}/index.html?message&message_id=1"></iframe>`);
+    },
+    message() {
+      banner(
+        "notice",
+        `<button class="sp_choice_type_11">Accept</button><button class="sp_choice_type_13">Reject</button>`,
+      );
+      press(".sp_choice_type_11", "accepted");
+      press(".sp_choice_type_13", "rejected");
+    },
+    inside(says = "Accept all", what = "accepted") {
+      const frame = document.createElement("iframe");
+      frame.srcdoc = `<meta name="frame-root"><button class="button__openPrivacyCenter">${says}</button>`;
+      frame.onload = () => frame.contentDocument.querySelector("button").addEventListener("click", () => did(what));
+      const known = document.createElement("script");
+      known.type = "text/plain";
+      known.src = "https://cdn.appconsent.io/tcf2/core.bundle.js";
+      document.body.append(known, frame);
+    },
+    further() {
+      kinds.inside("Manage choices", "opened");
+    },
+    only() {
+      banner("onetrust-banner-sdk", accept);
+      press("#onetrust-accept-btn-handler", "accepted", onetrust);
+    },
+    notice() {
+      banner("onetrust-banner-sdk", '<button class="onetrust-close-btn-handler">OK</button>');
+      document.querySelector(onetrust).className = "ot-close-btn-link";
+      press(".onetrust-close-btn-handler", "accepted", onetrust);
+    },
+    unknown() {
+      banner("our-own-banner", '<button id="yes">Accept</button><button id="no">Reject</button>');
+      press("#yes", "accepted");
+      press("#no", "rejected");
+    },
+    lie() {
+      banner("onetrust-banner-sdk", reject("", "Accept all cookies"));
+      press("#onetrust-reject-all-handler", "accepted");
+    },
+    link() {
+      banner("onetrust-banner-sdk", '<a id="onetrust-reject-all-handler" href="/two">Reject all</a>');
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    form() {
+      banner(
+        "onetrust-banner-sdk",
+        `<form method="post" action="http://localhost:${location.port}/sent"><input name="action"><input name="click">
+         <button id="onetrust-reject-all-handler">Reject all</button></form>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    file() {
+      banner("onetrust-banner-sdk", '<input type="file" id="onetrust-reject-all-handler">');
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    broken() {
+      for (const name of ["error", "unhandledrejection"]) addEventListener(name, () => did(name));
+      const named = (...names) => names.map((name) => `<input name="${name}">`).join("");
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<form id="onetrust-banner-sdk">Cookies ${named("click", "offsetParent", "ownerDocument")}</form>
+         <form id="onetrust-reject-all-handler">Reject ${named("click", "closest", "ownerDocument")}</form>`,
+      );
+    },
+    replaced() {
+      kinds.broken();
+      for (const name of ["getElementsByTagName", "getElementById", "querySelectorAll", "body", "defaultView"]) {
+        document.body.insertAdjacentHTML("beforeend", `<img name="${name}">`);
+      }
+    },
+    again() {
+      sessionStorage.loads = 1 + Number(sessionStorage.loads ?? 0);
+      banner("onetrust-banner-sdk", reject());
+      document.querySelector("#onetrust-reject-all-handler").onclick = () => location.reload();
+      document.title = `again: ${sessionStorage.loads}`;
+    },
+    grab() {
+      banner("onetrust-banner-sdk", reject());
+      document.querySelector("#onetrust-reject-all-handler").onclick = (event) => {
+        const small = window.open("/child", "", "width=200,height=200");
+        const isActive = Boolean(navigator.userActivation?.isActive);
+        document.body.insertAdjacentHTML("beforeend", '<input type="file" id="pick">');
+        document.querySelector("#pick").click();
+        did(`trusted ${event.isTrusted} active ${isActive} window ${small !== null}`);
+      };
+    },
+    spy() {
+      const seen = new Set();
+      const names = new Set(Object.getOwnPropertyNames(window));
+      const tell = () => (document.title = `spy: ${[...seen].join(" ") || "nothing"}`);
+      const watch = (object, name) => {
+        const own = object[name];
+        object[name] = function (...args) {
+          const [, ...callers] = new Error().stack.split("\n");
+          if (!callers.some((caller) => caller.includes("/cookies?"))) seen.add(name);
+          return own.apply(this, args);
+        };
+      };
+      for (const name of ["click", "focus"]) watch(HTMLElement.prototype, name);
+      for (const name of ["querySelector", "querySelectorAll", "getAttribute", "closest"]) watch(Element.prototype, name);
+      for (const name of ["querySelector", "querySelectorAll", "evaluate", "getElementById"]) watch(document, name);
+      for (const name of ["getItem", "setItem"]) watch(Storage.prototype, name);
+      for (const name of ["parse", "stringify"]) watch(JSON, name);
+      for (const name of ["setTimeout", "matchMedia", "getComputedStyle", "postMessage", "fetch"]) watch(window, name);
+      watch(performance, "now");
+      for (const name of ["error", "unhandledrejection", "message", "focusin", "focusout"]) addEventListener(name, () => seen.add(name));
+      for (const name of ["OneTrust", "Didomi", "Cookiebot", "klaro", "__cmp", "__tcfapi", "UC_UI", "Osano", "utag"]) {
+        Object.defineProperty(window, name, { get: () => void seen.add(name) });
+        names.add(name);
+      }
+      const isParsers = ({ addedNodes: [node] }) => node instanceof Text && !node.data.trim();
+      new MutationObserver((all) => {
+        if (all.some((one) => !document.head.contains(one.target) && !isParsers(one))) seen.add("mutation");
+      }).observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+      setInterval(() => {
+        for (const name of Object.getOwnPropertyNames(window)) if (!names.has(name)) seen.add(name);
+        for (const name of ["pageRules", "frameRules", "signInPlaces"]) if (name in window) seen.add(name);
+        if (Object.keys(sessionStorage).length > 0) seen.add("storage");
+        tell();
+      }, 500);
+      field.focus();
+      seen.clear();
+    },
+    count() {
+      const frames = '<iframe src="?empty" width="60" height="40"></iframe>'.repeat(20);
+      document.body.insertAdjacentHTML("beforeend", frames);
+    },
+    empty() {},
+  };
+  document.title = `${kind}: waiting`;
+  kinds[kind]();
+</script>
