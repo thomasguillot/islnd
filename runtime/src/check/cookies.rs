@@ -122,9 +122,16 @@ impl Driver {
         }
         let more = POSTS.load(SeqCst) - sent;
         expect("and never sent", more.to_string(), "0");
+        // The page before was answered, which counts for the whole site. This one starts anew.
+        self.banner("only", 1);
+        self.go("/cookies?turning");
+        for _ in 0..4 {
+            self.until(|| self.quiet_title() == "turning: 4");
+        }
+        sleep(Duration::from_secs(5));
         expect(
             "a page that loads again each time is answered three times",
-            self.banner("turning", 14),
+            self.quiet_title(),
             "turning: 4",
         );
         self.banner("taken", 4);

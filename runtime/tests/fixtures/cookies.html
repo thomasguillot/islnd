@@ -412,7 +412,9 @@
         const own = object[name];
         object[name] = function (...args) {
           const [, ...callers] = new Error().stack.split("\n");
-          if (!callers.some((caller) => caller.includes("/cookies?"))) seen.add(name);
+          // Tauri adds a shortcut for the developer tools to debug builds, whatever the switch says.
+          const isKnown = (caller) => caller.includes("/cookies?") || caller.startsWith("toggleDevtoolsHotkey@");
+          if (!callers.some(isKnown)) seen.add(name);
           return own.apply(this, args);
         };
       };

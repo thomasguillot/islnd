@@ -12,10 +12,10 @@ fail() {
 lanes=(
   "quitting restored dialogs shortcuts fullscreen page certificate"
   "blocking still_off cut damaged_middle damaged_end later_middle later_end later_blocked signing_in_blocking crashes crashes_and_history downloads"
-  "cookies cookies_hostile"
   "notifications refused unread windows popups signing_in settings hiding still"
 )
-alone=(ending hostile)
+# A page that another window covers waits with its cookie banner.
+alone=(cookies cookies_hostile ending hostile)
 limit=${ISLND_CHECK_LIMIT:-400}
 
 # The part whose data this one goes on with.
