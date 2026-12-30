@@ -11,7 +11,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-use crate::{closing, later::later, site};
+use crate::{closing, later::later, quit, site};
 
 const SET_ASIDE: NSModalResponse = -7001;
 const CAREFUL_FOR: f64 = 0.5;
@@ -76,8 +76,8 @@ thread_local! {
 
 pub fn ask(site: u32, question: Question, answer: impl FnOnce(Answer) + 'static) {
     let waiting = ENTRIES.with_borrow(|all| all.iter().filter(|e| e.site == site).count());
-    if waiting >= WAITING_LIMIT {
-        answer(Answer::none(false));
+    if waiting >= WAITING_LIMIT || quit::all_agreed() {
+        answer(Answer::none(quit::all_agreed()));
         return;
     }
     let id = NEXT.replace(NEXT.get() + 1);
@@ -258,6 +258,10 @@ fn show(id: u64, parent: Retained<NSWindow>) {
     if field.is_none() {
         return;
     }
+    // With more than one button, macOS would refuse to shut down without asking us.
+    alert
+        .window()
+        .setPreventsApplicationTerminationWhenModal(false);
     let done = RcBlock::new(move |code| finished(id, code));
     alert.beginSheetModalForWindow_completionHandler(&parent, Some(&done));
 }

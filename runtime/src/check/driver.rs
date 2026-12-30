@@ -86,9 +86,12 @@ impl Driver {
     pub fn open_tab(&self) -> Self {
         let before = self.tab_ids().len();
         self.click_command("new_tab");
-        self.until(|| {
+        let opened = self.until(|| {
             self.tab_ids().len() == before + 1 && self.front().title().starts_with("Home")
         });
+        if !opened {
+            check("a new tab opens", false, self.tab_ids().join(" "));
+        }
         self.key("\u{1b}", 53, false);
         self.until(|| js(&self.toolbar, "field.hidden") == "true");
         self.front()

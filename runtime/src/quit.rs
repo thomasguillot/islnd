@@ -13,7 +13,7 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationTerminateReply as Reply,
+    NSAlert, NSAlertSecondButtonReturn, NSApplication, NSApplicationTerminateReply as Reply,
     NSWindow,
 };
 use objc2_foundation::{NSString, ns_string};
@@ -37,6 +37,7 @@ struct Quitting {
 thread_local! {
     /// Nothing when the app isn't quitting.
     static QUITTING: RefCell<Option<Quitting>> = const { RefCell::new(None) };
+    /// From then on pages get no more questions, and macOS no other answer than yes.
     static ALL_AGREED: Cell<bool> = const { Cell::new(false) };
     /// The question about downloads, while it is up.
     static ALERT: RefCell<Option<Retained<NSAlert>>> = const { RefCell::new(None) };
@@ -69,12 +70,17 @@ unsafe fn add_method(object: &AnyObject, selector: Sel, with: *const (), types: 
     }
 }
 
-// Told twice, macOS quits without waiting for our reply. With a sheet up it does nothing at all.
+// Told twice, macOS quits without waiting for our reply or for an answer to our alert. With a sheet
+// up it does nothing at all.
 unsafe extern "C-unwind" fn terminate(app: &NSApplication, _: Sel, sender: *mut AnyObject) {
     if let Some(id) = current() {
         return closing::insist(id);
     }
-    if questions::any_shown() {
+    if let Some(alert) = ALERT.with_borrow(Clone::clone) {
+        window::activate(MainThreadMarker::from(app));
+        return alert.window().makeKeyAndOrderFront(None);
+    }
+    if questions::any_shown() && !ALL_AGREED.get() {
         if may_drop_downloads() && !start(false) {
             finish();
         }
@@ -118,11 +124,15 @@ fn may_drop_downloads() -> bool {
     alert.addButtonWithTitle(ns_string!("Don't Quit"));
     let quit = alert.addButtonWithTitle(ns_string!("Quit"));
     quit.setKeyEquivalent(ns_string!(""));
+    // Otherwise a forgotten question keeps the Mac from shutting down.
+    alert
+        .window()
+        .setPreventsApplicationTerminationWhenModal(false);
     window::activate(mtm);
     ALERT.set(Some(alert.clone()));
     let answer = alert.runModal();
     ALERT.set(None);
-    answer != NSAlertFirstButtonReturn
+    answer == NSAlertSecondButtonReturn
 }
 
 fn question(downloads: usize) -> Option<String> {
@@ -176,17 +186,24 @@ pub fn agreed(id: u32) {
 
 fn finish() {
     let macos_waits = QUITTING.take().is_some_and(|quitting| quitting.macos_waits);
+    ALL_AGREED.set(true);
     questions::abandon();
     if macos_waits {
-        return reply(true);
+        reply(true);
     }
-    later(0.0, || {
-        if let Some(mtm) = MainThreadMarker::new() {
-            ALL_AGREED.set(true);
+    // After a reply, macOS needs a moment to get to it.
+    let seconds = if macos_waits { 1.0 } else { 0.0 };
+    later(seconds, move || {
+        if let Some(mtm) = MainThreadMarker::new().filter(|_| !macos_waits) {
             NSApplication::sharedApplication(mtm).terminate(None);
-            ALL_AGREED.set(false);
         }
+        // Only reached if macOS doesn't quit after all, as with its own print sheet up.
+        ALL_AGREED.set(false);
     });
+}
+
+pub fn all_agreed() -> bool {
+    ALL_AGREED.get()
 }
 
 /// The person chose to stay on a page.
