@@ -23,9 +23,15 @@ const ICON: &str = "icon.icns";
 const BUILD: &str = "build.app";
 const OUT: &str = "out.app";
 const ICON_SET: &str = "IslndIconSet";
+const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
+// All that a made app may do beyond what the hardened runtime allows any program.
+const ENTITLEMENTS: [&str; 2] = [
+    "com.apple.security.device.camera",
+    "com.apple.security.device.audio-input",
+];
 const FORMAT_KEY: &str = "IslndFormat";
-// Raise it when installed apps need their Info.plist written again.
-const FORMAT: u64 = 2;
+// Raise it when installed apps need their Info.plist written or their signature made again.
+const FORMAT: u64 = 3;
 
 pub struct Template {
     pub runtime: PathBuf,
@@ -492,13 +498,43 @@ fn build(app: &Path, record: &AppRecord, template: &Template, icon: &Path) -> Re
     let executable = macos.join(EXECUTABLE);
     copy_bytes(&template.runtime, &executable, 0o755)?;
     copy_bytes(icon, &resources.join(ICON), 0o644)?;
+    let licenses = template.runtime.with_file_name(LICENSES);
+    if licenses.is_file() {
+        copy_bytes(&licenses, &resources.join(LICENSES), 0o644)?;
+    }
     Value::Dictionary(info_plist(record, template))
         .to_file_xml(contents.join("Info.plist"))
         .map_err(|e| Error::Format(e.to_string()))?;
 
     run("/usr/bin/xattr", &["-dr", "com.apple.quarantine"], app)?;
-    run("/usr/bin/codesign", &["--force", "--sign", "-"], app)?;
+    sign(app)?;
     run("/usr/bin/codesign", &["--verify", "--strict"], app)
+}
+
+fn sign(app: &Path) -> Result<(), Error> {
+    let entitlements: Dictionary = ENTITLEMENTS
+        .map(|key| (key.to_owned(), Value::from(true)))
+        .into_iter()
+        .collect();
+    let file = tempfile::NamedTempFile::new()?;
+    Value::Dictionary(entitlements)
+        .to_file_xml(file.path())
+        .map_err(|e| Error::Format(e.to_string()))?;
+    let file = file
+        .path()
+        .to_str()
+        .ok_or_else(|| io::Error::other("The path isn't valid text"))?;
+    // The hardened runtime keeps other code, which could read the site's login, out of the app.
+    let args = [
+        "--force",
+        "--sign",
+        "-",
+        "--options",
+        "runtime",
+        "--entitlements",
+        file,
+    ];
+    run("/usr/bin/codesign", &args, app)
 }
 
 // fs::copy would bring permissions, flags and extended attributes along.

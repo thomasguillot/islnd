@@ -191,7 +191,7 @@ fn web_pages_may_use_plain_http_and_nothing_else_is_relaxed() {
         info["NSAppTransportSecurity"].as_dictionary(),
         Some(&transport)
     );
-    assert_eq!(info["IslndFormat"].as_unsigned_integer(), Some(2));
+    assert_eq!(info["IslndFormat"].as_unsigned_integer(), Some(3));
 }
 
 #[test]
@@ -895,4 +895,107 @@ fn a_list_without_a_volume_is_read_and_gets_one_at_the_next_write() {
     let (volume, files) = volume_and_files(&list);
     assert_eq!(volume.len(), 36);
     assert_eq!(files, [fs::metadata(app).unwrap().ino()]);
+}
+
+const HARDENED: &str = "flags=0x10002(adhoc,runtime)";
+
+fn signature(app: &Path, args: &[&str]) -> String {
+    let output = Command::new("/usr/bin/codesign")
+        .args(args)
+        .arg(app)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    [output.stdout, output.stderr]
+        .map(|bytes| String::from_utf8(bytes).unwrap())
+        .concat()
+}
+
+fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
+    let file = dir.join(format!("{name}.c"));
+    fs::write(&file, source).unwrap();
+    let out = dir.join(name);
+    let status = Command::new("/usr/bin/cc")
+        .args(flags)
+        .arg(&file)
+        .arg("-o")
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    out
+}
+
+// The library says so by writing the file named in TOLD.
+fn takes_in(program: &Path, library: &Path) -> bool {
+    let told = library.with_file_name("told");
+    let _ = fs::remove_file(&told);
+    let status = Command::new(program)
+        .env("DYLD_INSERT_LIBRARIES", library)
+        .env("TOLD", &told)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    told.exists()
+}
+
+#[test]
+fn a_made_app_takes_in_no_foreign_library() {
+    let mut s = setup();
+    let source = "int main(void) { return 0; }";
+    s.template.runtime = compile(s.dir.path(), "program", source, &[]);
+    let library = compile(
+        s.dir.path(),
+        "library",
+        "#include <fcntl.h>\n#include <stdlib.h>\n#include <unistd.h>\n\
+         __attribute__((constructor)) static void in(void) { \
+         close(open(getenv(\"TOLD\"), O_CREAT | O_WRONLY, 0600)); }",
+        &["-dynamiclib"],
+    );
+    assert!(
+        takes_in(&s.template.runtime, &library),
+        "the test proves nothing"
+    );
+
+    let app = s.install(&record("Mail")).unwrap();
+
+    assert!(!takes_in(
+        &app.join("Contents/MacOS/islnd-runtime"),
+        &library
+    ));
+    assert!(signature(&app, &["-d", "--verbose=2"]).contains(HARDENED));
+}
+
+#[test]
+fn a_made_app_may_ask_for_the_camera_and_microphone_and_nothing_more() {
+    let s = setup();
+    let app = s.install(&record("Mail")).unwrap();
+
+    let xml = signature(&app, &["-d", "--entitlements", "-", "--xml"]);
+    let start = xml.find("<?xml").unwrap();
+    let end = xml.find("</plist>").unwrap() + "</plist>".len();
+    let found = plist::Value::from_reader_xml(&xml.as_bytes()[start..end]).unwrap();
+    let found = found.as_dictionary().unwrap();
+    let mut keys: Vec<_> = found.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "com.apple.security.device.audio-input",
+            "com.apple.security.device.camera"
+        ]
+    );
+    assert!(found.values().all(|value| value.as_boolean() == Some(true)));
+}
+
+#[test]
+fn a_made_app_carries_the_license_texts_of_the_template() {
+    let s = setup();
+    fs::write(s.dir.path().join("THIRD-PARTY-LICENSES.txt"), "texts").unwrap();
+
+    let app = s.install(&record("Mail")).unwrap();
+
+    let carried = app.join("Contents/Resources/THIRD-PARTY-LICENSES.txt");
+    assert_eq!(fs::read_to_string(carried).unwrap(), "texts");
+    assert!(codesign_verify(&app));
 }

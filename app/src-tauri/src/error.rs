@@ -33,6 +33,7 @@ codes!(
     AppBroken,
     AppUnidentified,
     Busy,
+    Changing,
     TemplateMissing,
     BuildFailed,
     OpenFailed,
@@ -88,7 +89,7 @@ impl From<Error> for Failure {
             Error::NameTaken(_) => ErrorCode::NameTaken,
             Error::Unidentified(_) => ErrorCode::AppUnidentified,
             Error::Running => ErrorCode::AppOpen,
-            Error::Changing => ErrorCode::Busy,
+            Error::Changing => ErrorCode::Changing,
             Error::NotSaved { .. } => ErrorCode::NotSaved,
             Error::NotRenamed { .. } => ErrorCode::NotRenamed,
             Error::NotRemoved { .. } => ErrorCode::OldVersionLeft,
@@ -97,5 +98,15 @@ impl From<Error> for Failure {
             Error::Tool { .. } => ErrorCode::BuildFailed,
         };
         Self::new(code, error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_that_is_being_changed_is_said_to_be() {
+        assert_eq!(Failure::from(Error::Changing).code, ErrorCode::Changing);
     }
 }

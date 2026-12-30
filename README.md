@@ -68,4 +68,5 @@ pnpm --dir app exec playwright-core install webkit
 
 MIT, see [LICENSE](LICENSE). The app uses [Phosphor icons](https://phosphoricons.com)
 (MIT) and [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)
-(SIL Open Font License). About islnd lists everything else it includes.
+(SIL Open Font License). Help > Licenses in islnd lists everything else it
+includes, with the notices.

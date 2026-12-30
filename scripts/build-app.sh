@@ -54,7 +54,7 @@ for file in \
   assets/presets/gmail.icns assets/presets/gmail-classic.icns \
   assets/presets/docs.icns assets/presets/docs-classic.icns \
   LICENSE packages/ui/licenses/phosphor.txt packages/ui/licenses/google-sans-flex.txt \
-  scripts/build-template.sh scripts/licenses.mjs scripts/check-registry.mjs; do
+  scripts/build-template.sh scripts/licenses.mjs scripts/check-registry.mjs scripts/check-paths.mjs; do
   [ -f "$root/$file" ] || fail "$root/$file is missing."
 done
 [ -d "$root/app/node_modules" ] || fail "The packages aren't installed. Run: pnpm install"
@@ -66,6 +66,18 @@ need npm "It comes with Node."
 need git "It comes with the Xcode command line tools."
 need codesign "It comes with macOS."
 need plutil "It comes with macOS."
+need rustc "Install it from https://rustup.rs."
+
+# Panic messages and C code carry the paths they were built from, so these are renamed. The
+# later of two that both fit wins.
+rustflags=()
+cflags=
+for pair in "$HOME=/home" "${CARGO_HOME:-$HOME/.cargo}=/cargo" "$(rustc --print sysroot)=/rust" "$root=/islnd"; do
+  rustflags+=("--remap-path-prefix=$pair")
+  cflags+=" $(printf '%q' "-ffile-prefix-map=$pair")"
+done
+CARGO_ENCODED_RUSTFLAGS=$(IFS=$'\x1f' && echo "${rustflags[*]}")
+export CARGO_ENCODED_RUSTFLAGS CFLAGS="$cflags" CC_SHELL_ESCAPED_FLAGS=1
 
 pnpm --dir "$root/app" build
 
@@ -96,7 +108,7 @@ trap finish EXIT
 
 app=$stage/new.app
 resources=$app/Contents/Resources
-mkdir -p "$app/Contents/MacOS" "$resources/licenses"
+mkdir -p "$app/Contents/MacOS" "$resources"
 cp "$program" "$app/Contents/MacOS/islnd"
 
 if [ -n "$for_tests" ]; then
@@ -110,7 +122,8 @@ cp "$root/assets/islnd.icns" "$root/assets/islnd-classic.icns" "$resources/"
 icon=islnd
 [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] || icon=islnd-classic
 
-node "$root/scripts/licenses.mjs" "$resources/licenses/THIRD-PARTY-LICENSES.txt"
+node "$root/scripts/licenses.mjs" --about "$resources/About.txt"
+[ -s "$resources/template/THIRD-PARTY-LICENSES.txt" ] || fail "The template has no license texts."
 
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -138,9 +151,14 @@ plutil -lint -s "$app/Contents/Info.plist" || fail "The Info.plist isn't valid."
 xattr -cr "$app"
 node "$root/scripts/check-registry.mjs" "$app" "$root/app/dist" || fail "Nothing was built."
 
+# A debug build is full of them and never leaves this Mac.
+if [ -z "$for_tests" ]; then
+  node "$root/scripts/check-paths.mjs" "$app" "$root/app/dist" || fail "Nothing was built."
+fi
+
 # From the inside out: a bundle's signature seals what is already signed.
-codesign --force --sign - --identifier com.thomasguillot.islnd.runtime "$resources/template/islnd-runtime"
-codesign --force --sign - "$app"
+codesign --force --sign - --options runtime --identifier com.thomasguillot.islnd.runtime "$resources/template/islnd-runtime"
+codesign --force --sign - --options runtime "$app"
 codesign --verify --strict "$resources/template/islnd-runtime"
 codesign --verify --deep --strict "$app" || fail "The signature doesn't hold."
 

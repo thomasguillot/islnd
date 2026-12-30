@@ -10,7 +10,10 @@ use tauri::{
 use crate::mac;
 
 const ABOUT: &str = "about";
-const LICENSES: &str = "licenses/THIRD-PARTY-LICENSES.txt";
+const LICENSES: &str = "licenses";
+// Only a packaged islnd has these. The texts are the template's own, which every made app gets.
+const SHORT: &str = "About.txt";
+const TEXTS: &str = "template/THIRD-PARTY-LICENSES.txt";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Entry {
@@ -30,6 +33,7 @@ enum Entry {
     Minimize,
     Zoom,
     Close,
+    Licenses,
 }
 
 use Entry::*;
@@ -46,7 +50,7 @@ const MENUS: [(&str, &[Entry]); 4] = [
         &[Undo, Redo, Separator, Cut, Copy, Paste, SelectAll],
     ),
     ("Window", &[Minimize, Zoom, Separator, Close]),
-    ("Help", &[]),
+    ("Help", &[Licenses]),
 ];
 
 fn item<R: Runtime>(
@@ -76,6 +80,13 @@ fn item<R: Runtime>(
         Minimize => Box::new(PredefinedMenuItem::minimize(app, None)?),
         Zoom => Box::new(PredefinedMenuItem::maximize(app, Some("Zoom"))?),
         Close => Box::new(PredefinedMenuItem::close_window(app, None)?),
+        Licenses => Box::new(MenuItem::with_id(
+            app,
+            LICENSES,
+            "Licenses",
+            true,
+            None::<&str>,
+        )?),
     })
 }
 
@@ -97,16 +108,20 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 }
 
 pub fn choose<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
-    if event.id() != ABOUT {
-        return;
+    let file = |name| {
+        app.path()
+            .resource_dir()
+            .ok()
+            .map(|resources| resources.join(name))
+    };
+    if event.id() == ABOUT {
+        let short = file(SHORT).and_then(|short| fs::read_to_string(short).ok());
+        mac::show_about(short.as_deref());
+    } else if event.id() == LICENSES
+        && let Some(texts) = file(TEXTS)
+    {
+        mac::open_file(&texts);
     }
-    // Only a packaged islnd has the file.
-    let credits = app
-        .path()
-        .resource_dir()
-        .ok()
-        .and_then(|resources| fs::read_to_string(resources.join(LICENSES)).ok());
-    mac::show_about(credits.as_deref());
 }
 
 #[cfg(test)]
@@ -130,6 +145,11 @@ mod tests {
         for entry in [Undo, Redo, Cut, Copy, Paste, SelectAll] {
             assert!(entries("Edit").contains(&entry), "{entry:?}");
         }
+    }
+
+    #[test]
+    fn help_opens_the_license_texts() {
+        assert_eq!(entries("Help"), [Licenses]);
     }
 
     #[test]

@@ -58,13 +58,21 @@ impl Maker {
         report
     }
 
-    /// Brings an app that has just quit up to this version of islnd. Gives what to report,
-    /// if anything changed.
+    /// Brings an app that has just quit up to this version of islnd. Gives what to tell the
+    /// page after every quit of one of the apps, as it then reads the list again.
     pub fn app_quit(&self, bundle_id: &str) -> Option<Refreshed> {
         let id = AppId::from_bundle_id(bundle_id)?;
         let record = Store::new(&self.setup.paths).load(&id).ok()?;
-        let template = self.template().ok()?;
-        let was_waiting = locked(&self.waiting).contains(&id);
+        let report = |updated, failed| {
+            Some(Refreshed {
+                updated,
+                waiting: locked(&self.waiting).len() as u32,
+                failed,
+            })
+        };
+        let Ok(template) = self.template() else {
+            return report(0, 0);
+        };
         let until = Instant::now() + self.setup.quit_wait;
         let update = loop {
             // Refreshing defers for as long as anything of the app still runs.
@@ -75,17 +83,14 @@ impl Maker {
                 update => break update,
             }
         };
-        let (updated, failed) = match update {
-            Update::Done(Outcome::Updated) => (1, 0),
-            Update::Done(Outcome::Current) if was_waiting => (0, 0),
-            Update::Failed => (0, 1),
-            _ => return None,
-        };
-        Some(Refreshed {
-            updated,
-            waiting: locked(&self.waiting).len() as u32,
-            failed,
-        })
+        match update {
+            Update::Done(Outcome::Updated) => report(1, 0),
+            Update::Done(_) => report(0, 0),
+            Update::Failed => report(0, 1),
+            // Unless it was deleted, its row still has to stop saying that it is open.
+            Update::Gone if Store::new(&self.setup.paths).file(&id).exists() => report(0, 0),
+            Update::Gone | Update::Stopped => None,
+        }
     }
 
     // Also keeps count of the apps that are waiting until they are closed.

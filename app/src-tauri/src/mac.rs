@@ -67,10 +67,7 @@ impl Trash for Mac {
 
 impl System for Mac {
     fn open(&self, app: &Path) -> bool {
-        app.to_str().is_some_and(|path| {
-            let url = NSURL::fileURLWithPath(&NSString::from_str(path));
-            NSWorkspace::sharedWorkspace().openURL(&url)
-        })
+        open_file(app)
     }
 
     fn is_open(&self, bundle_id: &str) -> bool {
@@ -182,6 +179,14 @@ pub fn remember_place(window: *mut c_void) {
     let name = ns_string!("main");
     window.setFrameUsingName(name);
     window.setFrameAutosaveName(name);
+}
+
+/// Opens it as the Finder would.
+pub fn open_file(path: &Path) -> bool {
+    path.to_str().is_some_and(|path| {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+        NSWorkspace::sharedWorkspace().openURL(&url)
+    })
 }
 
 /// The standard panel, which takes the name, version and copyright from the bundle.
