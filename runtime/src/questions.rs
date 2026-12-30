@@ -236,6 +236,7 @@ fn show(id: u64, parent: Retained<NSWindow>) {
                 cell.setSendsActionOnEndEditing(false);
             }
             let ok = alert.buttons().firstObject();
+            // SAFETY: the button answers to `performClick:`, and the alert keeps both of them.
             unsafe {
                 field.setTarget(ok.as_ref().map(|button| (**button).as_ref()));
                 field.setAction(Some(sel!(performClick:)));

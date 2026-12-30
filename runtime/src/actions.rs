@@ -6,6 +6,10 @@ use objc2_web_kit::WKWebView;
 
 use crate::{closing, field, input, links, opening, site, window, zoom};
 
+// SAFETY, for the calls to the web engine without a note of their own: its views, frames and
+// actions never leave the main thread, as their types make sure, and every argument is alive and of
+// the kind the method takes.
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Action {
     NewTab,
@@ -183,6 +187,7 @@ pub fn on_page(action: Action, page: &WKWebView) {
 
 fn print(page: &WKWebView) {
     let Some(window) = page.window() else { return };
+    // SAFETY: without a delegate or a selector, nothing is called back and no context is needed.
     unsafe {
         let operation = page.printOperationWithPrintInfo(&NSPrintInfo::sharedPrintInfo());
         // The web engine leaves this view without a size, and then prints nothing.

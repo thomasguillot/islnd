@@ -20,6 +20,9 @@ use crate::{
     window, zoom,
 };
 
+// SAFETY, for the calls to the web engine: its views, frames and actions never leave the main
+// thread, as their types make sure, and every argument is alive and of the kind the method takes.
+
 /// What a new web view starts with. One made for a page keeps its link to that page, and the
 /// web engine loads the address itself, with everything a site expects of a followed link.
 pub enum Source<'a> {

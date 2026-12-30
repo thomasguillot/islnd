@@ -13,6 +13,9 @@ use crate::{
     unread,
 };
 
+// SAFETY, for the calls to the web engine: its views, frames and actions never leave the main
+// thread, as their types make sure, and every argument is alive and of the kind the method takes.
+
 const TITLE_LIMIT: usize = 200;
 
 #[derive(Serialize)]

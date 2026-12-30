@@ -31,6 +31,7 @@ fn parts(window: &NSWindow) -> Option<(Buttons, Retained<NSView>)> {
     let close = button(NSWindowButton::CloseButton)?;
     let minimize = button(NSWindowButton::MiniaturizeButton)?;
     let zoom = button(NSWindowButton::ZoomButton)?;
+    // SAFETY: called on the main thread, and the views above are retained.
     let bar = unsafe { close.superview()?.superview() }?;
     Some(([close, minimize, zoom], bar))
 }

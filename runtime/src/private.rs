@@ -6,6 +6,10 @@ use objc2::{ClassType, msg_send, rc::Retained, runtime::Sel, sel};
 use objc2_foundation::NSURL;
 use objc2_web_kit::{WKFrameInfo, WKNavigationResponse, WKWebView};
 
+// SAFETY, for the calls to the web engine: each is only made once `has` or a look at the class
+// found the method, on a live object that never leaves the main thread. The arguments and answers
+// are those that WebKit's own headers name, which a debug build compares with the real ones.
+
 thread_local! {
     static ASKS_BEFORE_LEAVING: Cell<bool> = const { Cell::new(false) };
 }

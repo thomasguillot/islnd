@@ -38,6 +38,11 @@ use crate::{
     trial::Verdict,
 };
 
+// SAFETY, for the calls to the web engine without a note of their own: its views, frames and
+// actions never leave the main thread, as their types make sure, and every argument is alive and of
+// the kind the method takes. What it hands to a delegate is valid until the method returns, and
+// what is kept for longer is retained.
+
 const OBSERVED: [&str; 7] = [
     "title",
     "URL",
@@ -78,6 +83,7 @@ struct Arriving {
 define_class!(
     /// Stands in front of wry's own delegates, which say neither which frame asked nor
     /// why a page failed. Anything not handled here goes to them.
+    // SAFETY: NSObject has no rules for its subclasses, and this one has no Drop.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "IslndSiteDelegate"]
@@ -88,6 +94,7 @@ define_class!(
         #[unsafe(method(respondsToSelector:))]
         fn responds(&self, selector: Sel) -> bool {
             private::asked_for(selector);
+            // SAFETY: NSObject has this method, which takes a selector and gives a boolean.
             let own: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
             own || self.wry(selector).is_some()
         }
@@ -106,6 +113,8 @@ define_class!(
             _context: *mut c_void,
         ) {
             if !self.ivars().push_planned.replace(true) {
+                // SAFETY: `pushRow` is below and takes nothing. The run loop keeps this object
+                // until then.
                 let _: () = unsafe {
                     msg_send![
                         self,
@@ -184,6 +193,7 @@ define_class!(
                 self.ivars().empty.set(false);
             }
             if let Some(wry) = self.ivars().navigation.load() {
+                // SAFETY: wry's delegate has this method, and gets the arguments WebKit gave.
                 let _: () =
                     unsafe { msg_send![&wry, webView: webview, didCommitNavigation: navigation] };
             }
@@ -555,6 +565,7 @@ fn yes_or_no(handler: &DynBlock<dyn Fn(Bool)>) -> Once<bool> {
 }
 
 fn responds(object: &AnyObject, selector: Sel) -> bool {
+    // SAFETY: every delegate is an NSObject, which has this method.
     unsafe { msg_send![object, respondsToSelector: selector] }
 }
 
@@ -591,6 +602,7 @@ pub struct Attached {
 
 impl Attached {
     pub fn new(webview: Retained<WKWebView>, id: u32, empty: bool, mtm: MainThreadMarker) -> Self {
+        // SAFETY: both give an object or none.
         let wry: Option<Retained<AnyObject>> = unsafe { msg_send![&webview, navigationDelegate] };
         let navigation = wry.as_deref().map(Weak::new).unwrap_or_default();
         let wry: Option<Retained<AnyObject>> = unsafe { msg_send![&webview, UIDelegate] };
@@ -608,7 +620,10 @@ impl Attached {
             loads: Cell::new(0),
             forms: RefCell::default(),
         });
+        // SAFETY: the plain init of NSObject.
         let delegate: Retained<SiteDelegate> = unsafe { msg_send![super(delegate), init] };
+        // SAFETY: the web view doesn't keep its delegates or observers alive. `Attached` holds the
+        // delegate for as long as it is one, and takes it off as an observer when dropped.
         unsafe {
             webview.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             webview.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -693,6 +708,7 @@ impl Attached {
 impl Drop for Attached {
     fn drop(&mut self) {
         for key in OBSERVED {
+            // SAFETY: `new` added it once for each of these.
             unsafe {
                 self.webview
                     .removeObserver_forKeyPath(&self.delegate, &NSString::from_str(key));

@@ -13,6 +13,8 @@ pub fn later(seconds: f64, act: impl FnOnce() + 'static) {
             guarded((), act);
         }
     });
+    // SAFETY: only called on the main thread, whose run loop also runs the block, so what the block
+    // holds never leaves it.
     unsafe {
         let timer = NSTimer::timerWithTimeInterval_repeats_block(seconds, false, &block);
         NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);

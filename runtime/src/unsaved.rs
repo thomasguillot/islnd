@@ -21,11 +21,13 @@ pub fn ask(id: u32, webview: &WKWebView) {
             eprintln!("can't ask a page about unsaved changes");
         }
         let answer =
+            // SAFETY: the web engine gives a valid object or none.
             unsafe { answer.as_ref() }.and_then(|answer| answer.downcast_ref::<NSNumber>());
         if answer.is_some_and(NSNumber::boolValue) {
             dialogs::leave_page(id, "This page".to_owned(), |_| {});
         }
     });
     let script = NSString::from_str(SCRIPT);
+    // SAFETY: called on the main thread, and the web engine copies the block.
     unsafe { webview.evaluateJavaScript_completionHandler(&script, Some(&done)) };
 }

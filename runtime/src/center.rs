@@ -77,6 +77,7 @@ impl MacCenter {
     pub fn new(clicked: impl Fn(String) + Send + Sync + 'static) -> Self {
         let center = UNUserNotificationCenter::currentNotificationCenter();
         let delegate = Delegate::alloc().set_ivars(Box::new(clicked));
+        // SAFETY: the plain init of NSObject.
         let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
         center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         Self {

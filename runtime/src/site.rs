@@ -166,6 +166,8 @@ pub fn show_active(focus: bool) {
         }
         // Without this, the Tab key never leaves the page.
         if let Some(row) = top_row() {
+            // SAFETY: called on the main thread. Neither view keeps the other, and macOS forgets
+            // one that goes.
             unsafe {
                 row.setNextKeyView(Some(view));
                 view.setNextKeyView(Some(&row));
@@ -184,6 +186,7 @@ pub fn common(builder: WebviewBuilder<tauri::Wry>) -> WebviewBuilder<tauri::Wry>
 }
 
 pub fn native(platform: &PlatformWebview) -> Retained<WKWebView> {
+    // SAFETY: Tauri gives its own WKWebView, which is alive.
     unsafe { Retained::retain(platform.inner().cast()) }.expect("the webview is alive")
 }
 
@@ -256,6 +259,7 @@ pub fn home_window(view: &WKWebView) -> Option<Retained<NSWindow>> {
         Some(site.popup.clone())
     })?;
     match popup {
+        // SAFETY: Tauri gives the window's own NSWindow, which is alive, or an error.
         Some(popup) => unsafe { Retained::retain(popup.ns_window().ok()?.cast()) },
         None => window::native(),
     }

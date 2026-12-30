@@ -96,6 +96,7 @@ pub fn watch(mtm: MainThreadMarker) {
     }
 }
 
+// SAFETY: the caller hands over a function that takes and gives what the types say.
 unsafe fn add_method(object: &AnyObject, selector: Sel, with: *const (), types: &CStr) -> bool {
     let class: *const AnyClass = object.class();
     unsafe {
@@ -120,6 +121,7 @@ unsafe extern "C-unwind" fn terminate(app: &NSApplication, _: Sel, sender: *mut 
         }
         return;
     }
+    // SAFETY: the class we added this to is one below NSApplication, whose own method this calls.
     let _: () = unsafe { msg_send![super(app, NSApplication::class()), terminate: sender] };
 }
 
@@ -193,6 +195,7 @@ pub fn escape(window: &NSWindow) -> bool {
         .as_ref()
         .and_then(|alert| alert.buttons().firstObject())
     {
+        // SAFETY: called on the main thread, and the sender may be left out.
         unsafe { button.performClick(None) };
     }
     alert.is_some()
@@ -308,6 +311,7 @@ fn follow_macos() {
     for name in ["com.apple.logoutCancelled", "com.apple.logoutInterrupted"] {
         let ended = RcBlock::new(|_: NonNull<NSNotification>| give_up());
         // Followed until the app quits, so nothing has to be removed.
+        // SAFETY: the block runs on the main queue.
         unsafe {
             center.addObserverForName_object_queue_usingBlock(
                 Some(&NSString::from_str(name)),

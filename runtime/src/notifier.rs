@@ -23,6 +23,10 @@ use crate::{
     window,
 };
 
+// SAFETY, for the calls to the web engine without a note of their own: its views, frames and
+// actions never leave the main thread, as their types make sure, and every argument is alive and of
+// the kind the method takes.
+
 const FRAME_LIMIT: usize = 50;
 // macOS is suspected of refusing without a prompt when it is asked right after the launch.
 const SHOWN_FOR: f64 = 1.0;
@@ -83,6 +87,8 @@ pub fn start(app: &AppHandle, on: bool, was_refused: bool) {
     look();
     let active = RcBlock::new(|_: NonNull<NSNotification>| look());
     // Followed until the app quits, so nothing has to be removed.
+    // SAFETY: the name is the framework's own, and with no queue the block runs where the
+    // notification is posted, which for this one is the main thread.
     unsafe {
         NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
             Some(NSApplicationDidBecomeActiveNotification),
@@ -249,6 +255,7 @@ fn open_settings() {
 /// Answers a message from a page. Who sent it comes from the web engine, never from the message.
 pub fn received(message: &WKScriptMessage, reply: Reply) {
     // Nothing for undefined or a symbol, which the binding doesn't expect.
+    // SAFETY: it gives an object or none.
     let body: Option<Retained<AnyObject>> = unsafe { msg_send![message, body] };
     let body = body.and_then(|body| body.downcast::<NSString>().ok());
     let said = body.and_then(|body| Message::read(&body));

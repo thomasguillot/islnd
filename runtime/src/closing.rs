@@ -17,6 +17,9 @@ use crate::{
     unsaved, window,
 };
 
+// SAFETY, for the calls to the web engine: its views, frames and actions never leave the main
+// thread, as their types make sure, and every argument is alive and of the kind the method takes.
+
 // The page usually closes first.
 const CLOSED_BY: f64 = 1.0;
 

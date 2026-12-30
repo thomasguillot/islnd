@@ -14,6 +14,10 @@ use crate::{
     text::text,
 };
 
+// SAFETY, for the calls to the web engine without a note of their own: its views, frames and
+// actions never leave the main thread, as their types make sure, and every argument is alive and of
+// the kind the method takes.
+
 pub fn parse(url: &NSURL) -> Option<Url> {
     Url::parse(&text(&*url.absoluteString()?)).ok()
 }

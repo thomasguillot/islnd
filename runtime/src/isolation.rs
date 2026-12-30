@@ -11,6 +11,10 @@ use objc2::{
 use objc2_foundation::{NSError, NSURLErrorDomain, NSURLErrorUnsupportedURL, ns_string};
 use objc2_web_kit::{WKURLSchemeHandler, WKURLSchemeTask, WKWebView, WKWebViewConfiguration};
 
+// SAFETY, for the calls to the web engine without a note of their own: its views, frames and
+// actions never leave the main thread, as their types make sure, and every argument is alive and of
+// the kind the method takes.
+
 define_class!(
     // SAFETY: NSObject has no rules for its subclasses.
     #[unsafe(super(NSObject))]
@@ -46,6 +50,7 @@ thread_local! {
 /// get a copy of this.
 pub fn close_schemes(configuration: &WKWebViewConfiguration, mtm: MainThreadMarker) {
     let closed = CLOSED.with_borrow_mut(|closed| {
+        // SAFETY: the plain init of NSObject.
         let new = || unsafe { msg_send![super(Closed::alloc(mtm).set_ivars(())), init] };
         closed.get_or_insert_with(new).clone()
     });

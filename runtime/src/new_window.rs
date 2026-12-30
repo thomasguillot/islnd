@@ -15,6 +15,9 @@ use crate::{
     text::text,
 };
 
+// SAFETY, for the calls to the web engine: its views, frames and actions never leave the main
+// thread, as their types make sure, and every argument is alive and of the kind the method takes.
+
 /// Gives a page the window it asked for, if a click or key press allows one.
 pub fn open(
     id: u32,
