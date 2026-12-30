@@ -1541,6 +1541,7 @@ version = "0.1.0"
 dependencies = [
  "adblock",
  "idna",
+ "islnd-core",
  "regex",
  "serde_json",
  "thiserror 2.0.27",

@@ -10,7 +10,7 @@ use url::Url;
 
 pub use convert::{Part, convert};
 pub use fetch::{Limits, check, fetch};
-pub use sign_in::{SIGN_IN, SignIn};
+pub use islnd_core::{SIGN_IN, SignIn};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {

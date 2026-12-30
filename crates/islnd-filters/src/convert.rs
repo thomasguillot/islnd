@@ -16,7 +16,7 @@ use crate::{
     Problem, SignIn, Source,
     checks::{is_narrow, is_ordinary, may_be_ordinary, only_valid_sites},
     hiding::{Shown, hiding, unhidden_sites},
-    sign_in::allow,
+    sign_in::{allow, rules},
     sites,
 };
 
@@ -69,7 +69,7 @@ pub fn convert(lists: &[(&Source, u64, &str)], sign_in: &[SignIn]) -> Result<Vec
     {
         return Err(Problem::TooManyExceptions);
     }
-    let sign_in = sign_in.iter().flat_map(SignIn::rules).map(Rule::from);
+    let sign_in = sign_in.iter().flat_map(rules).map(Rule::from);
     let end: Vec<Rule> = found
         .exceptions
         .into_iter()
