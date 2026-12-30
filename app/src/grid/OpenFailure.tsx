@@ -9,7 +9,7 @@ type Props = { failure: Failure; onRetry: () => void; onDismiss: () => void };
 export function OpenFailure({ failure, onRetry, onDismiss }: Props) {
   const { t } = useTranslation();
   const note = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => note.current!.scrollIntoView({ block: "nearest" }), []);
+  useLayoutEffect(() => void note.current!.scrollIntoView({ block: "nearest" }), []);
   return (
     <Card ref={note} className="open-failure">
       <FailureText failure={failure} />
