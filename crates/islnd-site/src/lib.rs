@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub use image::bitmap;
 use ureq::{
     Agent,
     config::Config,
@@ -315,20 +316,21 @@ impl<N: Net + Sync, P: Fn(SiteIcon, &AtomicBool) -> Option<Vec<u8>> + Sync> Sear
         let Some(icon) = bytes.and_then(image::read) else {
             return;
         };
-        // Its place is known without preparing it, which takes time.
-        let is_svg = icon.kind == ImageKind::Svg;
-        if is_svg && picked.score >= SVG_SCORE {
+        let score = |icon: &SiteIcon| match icon.pixels.filter(|&pixels| pixels <= PIXEL_LIMIT) {
+            _ if icon.kind == ImageKind::Svg => SVG_SCORE,
+            Some(pixels) if pixels >= LARGE => (3, pixels),
+            pixels => (1, pixels.unwrap_or(0)),
+        };
+        // Its place is known without preparing it, which takes time. Only an ICO often names
+        // sizes it doesn't have, so what it turns out to be decides.
+        let known = (icon.kind != ImageKind::Ico).then(|| score(&icon));
+        if known.is_some_and(|known| known <= picked.score) {
             return;
         }
         let Some(icon) = (self.prepare)(icon, &self.cancelled).and_then(image::read) else {
             return;
         };
-        // What it is now decides, as an ICO often names sizes it doesn't have.
-        let score = match icon.pixels.filter(|&pixels| pixels <= PIXEL_LIMIT) {
-            _ if is_svg => SVG_SCORE,
-            Some(pixels) if pixels >= LARGE => (3, pixels),
-            pixels => (1, pixels.unwrap_or(0)),
-        };
+        let score = known.unwrap_or_else(|| score(&icon));
         if score > picked.score {
             picked.score = score;
             locked(&self.found).icon = Some(icon);

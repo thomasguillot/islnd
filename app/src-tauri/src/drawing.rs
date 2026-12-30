@@ -29,16 +29,16 @@ const READY: u8 = b'R';
 const DRAWING_LIMIT: Duration = Duration::from_secs(2);
 const TOTAL_LIMIT: Duration = Duration::from_secs(4);
 const STOP_CHECK: Duration = Duration::from_millis(50);
-const PICTURE_LIMIT: usize = 1 << 20;
+const PICTURE_LIMIT: usize = 3 << 20;
 const PNG_LIMIT: u64 = 3 << 20;
 const LONGEST_SIDE: u32 = 824;
 
-/// Turns an SVG or ICO nobody has checked into a PNG, in a process that is ended when it takes
+/// Turns a picture nobody has checked into a PNG, in a process that is ended when it takes
 /// too long or once `stop` is set. `islnd` is the program to start for it. Blocks, so not for
 /// the main thread.
 pub fn draw_picture(islnd: &Path, picture: &[u8], stop: &AtomicBool) -> Result<Vec<u8>, Failure> {
     static TURN: Mutex<()> = Mutex::new(());
-    if picture.len() > PICTURE_LIMIT {
+    if source::is_too_large(picture) {
         return Err(ErrorCode::PictureTooLarge.into());
     }
     let source = source::read(picture).ok_or_else(|| refused("nothing that can be drawn"))?;

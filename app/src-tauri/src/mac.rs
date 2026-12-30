@@ -15,7 +15,7 @@ use block2::RcBlock;
 use islnd_core::{
     Error, Running, SystemRunning, SystemTrash, Trash, safari_user_agent, safari_version,
 };
-use islnd_site::{ImageKind, SiteInfo};
+use islnd_site::SiteInfo;
 use objc2::{MainThreadMarker, runtime::AnyObject};
 use objc2_app_kit::{
     NSAboutPanelOptionCredits, NSAboutPanelOptionVersion, NSApplication,
@@ -88,10 +88,7 @@ impl System for Mac {
 
     fn look_up(&self, url: &Url, stop: &AtomicBool) -> SiteInfo {
         let agent = safari_user_agent(safari_version().as_deref());
-        islnd_site::look_up(url, &agent, stop, |icon, stop| match icon.kind {
-            ImageKind::Svg | ImageKind::Ico => draw(&icon.bytes, stop).ok(),
-            _ => Some(icon.bytes),
-        })
+        islnd_site::look_up(url, &agent, stop, |icon, stop| draw(&icon.bytes, stop).ok())
     }
 
     fn choose_picture(&self) -> Option<PathBuf> {

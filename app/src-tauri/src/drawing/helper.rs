@@ -12,6 +12,7 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use block2::{DynBlock, RcBlock};
+use islnd_site::bitmap;
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
     rc::Retained, runtime::ProtocolObject, sel,
@@ -86,20 +87,21 @@ fn draw(_: &Locked, width: u32, height: u32) -> Option<()> {
     let mut picture = Vec::new();
     let limit = PICTURE_LIMIT as u64 + 1;
     io::stdin().take(limit).read_to_end(&mut picture).ok()?;
-    if picture.is_empty() || picture.len() > PICTURE_LIMIT {
+    if picture.is_empty() || source::is_too_large(&picture) {
         return None;
     }
-    let kind = if picture.starts_with(source::PNG) {
-        "png"
-    } else if picture.starts_with(source::ICO) {
-        "x-icon"
+    // Pixels stay sharp unless there are more of them than there is room for.
+    let sides = bitmap(&picture).and_then(|(_, sides)| sides);
+    let rendering = if sides.is_some_and(|sides| sides > (width, height)) {
+        "auto"
     } else {
-        "svg+xml"
+        "pixelated"
     };
     let page = NSString::from_str(&format!(
         "<!doctype html><meta http-equiv=Content-Security-Policy content=\"default-src 'none'; \
          img-src data:; style-src 'unsafe-inline'\"><style>html{{height:100%;background:\
-         url(data:image/{kind};base64,{}) 0 0/100% 100% no-repeat;image-rendering:pixelated}}</style>",
+         url(data:{};base64,{}) 0 0/100% 100% no-repeat;image-rendering:{rendering}}}</style>",
+        source::mime(&picture),
         STANDARD.encode(picture)
     ));
 

@@ -1119,29 +1119,19 @@ fn a_chosen_picture_comes_back_without_its_path() {
     };
 
     assert_eq!(f.ok("choose_picture", json!({})), Value::Null);
-    let kinds: [(&[u8], &str); 3] = [
-        (&png(32), "image/png"),
-        (&[0xFF, 0xD8, 0xFF, 0xE0], "image/jpeg"),
-        (b"RIFF\0\0\0\0WEBPVP8 ", "image/webp"),
+    let kinds: [&[u8]; 4] = [
+        &png(32),
+        &[0xFF, 0xD8, 0xFF, 0xE0],
+        b"RIFF\0\0\0\0WEBPVP8 ",
+        b"<?xml version=\"1.0\"?>\n<svg></svg>",
     ];
-    for (bytes, kind) in kinds {
+    for bytes in kinds {
         // The name is wrong on purpose: the contents decide.
         let url = choose("picture.gif", bytes).unwrap();
-        assert!(
-            url.as_str()
-                .unwrap()
-                .starts_with(&format!("data:{kind};base64,"))
-        );
-        assert_eq!(data_url_bytes(&url), bytes);
+        assert!(url.as_str().unwrap().starts_with("data:image/png;base64,"));
+        assert_eq!(data_url_bytes(&url), png(824));
+        assert_eq!(*f.mac.drawn.lock().unwrap(), bytes);
     }
-    let drawn = choose("a.png", b"<?xml version=\"1.0\"?>\n<svg></svg>").unwrap();
-    assert!(
-        drawn
-            .as_str()
-            .unwrap()
-            .starts_with("data:image/png;base64,")
-    );
-    assert_eq!(data_url_bytes(&drawn), png(824));
     for bytes in [b"GIF89a".as_slice(), b"<html></html>", b"<svg/>"] {
         assert_eq!(
             choose("a.png", bytes).unwrap_err()["code"],
@@ -1481,9 +1471,7 @@ fn a_dropped_picture_is_read_like_a_chosen_one() {
     let script =
         b"<svg xmlns='http://www.w3.org/2000/svg'><script href='http://127.0.0.1/x'/></svg>";
 
-    let same = read(&png(64)).unwrap();
-    assert_eq!(data_url_bytes(&same), png(64));
-    for drawn in [&b"<svg></svg>"[..], b"\0\0\x01\0\x01\0", script] {
+    for drawn in [&png(64)[..], b"<svg></svg>", b"\0\0\x01\0\x01\0", script] {
         let url = read(drawn).unwrap();
         assert!(url.as_str().unwrap().starts_with("data:image/png;base64,"));
         assert_eq!(data_url_bytes(&url), png(824));
