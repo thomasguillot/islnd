@@ -4,7 +4,11 @@ use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{NSApplication, NSPrintInfo};
 use objc2_web_kit::WKWebView;
 
-use crate::{closing, delegate::Step, field, input, links, opening, site, window, zoom};
+use crate::{
+    closing,
+    delegate::{Attached, Step},
+    field, input, links, opening, site, window, zoom,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Action {
@@ -174,9 +178,9 @@ pub fn on_page(action: Action, page: &WKWebView) {
     match action {
         Action::OpenInBrowser => links::open_in_browser(page),
         Action::Print => print(page),
-        Action::Reload => unsafe { drop(page.reload()) },
-        Action::Back => step(page, Step::Back),
-        Action::Forward => step(page, Step::Forward),
+        Action::Reload => on_site(page, Attached::reload),
+        Action::Back => on_site(page, |site| site.step(Step::Back)),
+        Action::Forward => on_site(page, |site| site.step(Step::Forward)),
         _ => {}
     }
 }
@@ -186,9 +190,9 @@ fn can_step(page: &WKWebView, step: Step) -> bool {
         == Some(true)
 }
 
-fn step(page: &WKWebView, step: Step) {
+fn on_site(page: &WKWebView, act: impl FnOnce(&Attached)) {
     if let Some(id) = site::id_of(page) {
-        site::read_site(id, |site| site.attached.step(step));
+        site::read_site(id, |site| act(&site.attached));
     }
 }
 

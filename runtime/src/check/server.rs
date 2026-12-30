@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::{Shutdown, TcpListener, TcpStream},
     sync::{
         Arc, Weak,
@@ -61,7 +61,8 @@ fn serve(first: TcpListener) {
 
 fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
-    let mut lines = BufReader::new(stream).lines();
+    let mut reader = BufReader::new(stream);
+    let mut lines = reader.by_ref().lines();
     let request = lines.next().transpose()?.unwrap_or_default();
     let mut headers = HashMap::new();
     while let Some(line) = lines.next().transpose()?.filter(|line| !line.is_empty()) {
@@ -69,6 +70,11 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
             headers.insert(name.to_lowercase(), value.to_owned());
         }
     }
+    // Closing with something unread cuts the answer off now and then.
+    let size = headers
+        .get("content-length")
+        .and_then(|size| size.parse().ok());
+    reader.read_exact(&mut vec![0; size.unwrap_or(0)])?;
     let address = request.split(' ').nth(1).unwrap_or_default();
     let (path, query) = address.split_once('?').unwrap_or((address, ""));
     if request.starts_with("POST") {

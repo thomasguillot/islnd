@@ -93,7 +93,7 @@ fn ask_instead(id: u32) {
 /// that has nothing to do with it goes.
 pub fn insist(id: u32) {
     window::bring_forward(id);
-    if questions::withdraw(id, Topic::Other) {
+    if questions::withdraw(id, Topic::Other) | questions::withdraw(id, Topic::Sending) {
         wait_for(id);
     }
 }

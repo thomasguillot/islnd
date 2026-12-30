@@ -178,7 +178,7 @@ impl Driver {
     }
 
     /// What macOS calls arrives while Tauri isn't handling an event of its own.
-    fn outside_events(&self, act: impl FnOnce() + Send + 'static) {
+    pub fn outside_events(&self, act: impl FnOnce() + Send + 'static) {
         self.main(|_| later(0.0, act));
     }
 
