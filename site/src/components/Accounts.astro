@@ -3,12 +3,13 @@ import { home, work } from "../lib/mail";
 import AppWindow from "./AppWindow.astro";
 import Banner from "./Banner.astro";
 import Messages from "./Messages.astro";
+import RowIcon from "./RowIcon.astro";
 ---
 
 <section class="content accounts">
   <div class="windows">
     <AppWindow look="postcard" label="Postcard, signed in as ana@work.example">
-      <div slot="tabs" class="tabs"><b><span>Inbox</span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9" /></svg></b><span><span>Sent</span></span></div>
+      <div slot="tabs" class="tabs"><b><span>Inbox</span><RowIcon name="close" /></b><span><span>Sent</span></span></div>
       <Banner account="ana@work.example" />
       <Messages rows={work} />
     </AppWindow>

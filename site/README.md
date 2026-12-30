@@ -58,7 +58,7 @@ Astro's own `client:` directives aren't used, as they write inline scripts and s
 
 The sea tells the clear button on every fifth frame that the water has moved, and only then does the glass look again. Drawing it 20 times a second would cost more than the sea itself.
 
-The app windows on the page are pictures, so their tabs are drawn in CSS. The kit's tabs look the same at rest, when only CSS draws them.
+The app windows on the page are pictures, so their top row is drawn in CSS, with the values of the real one in `runtime/ui`.
 
 ## Content security policy
 
