@@ -18,11 +18,16 @@ impl Driver {
         sleep(Duration::from_millis(500));
         self.rejected();
         self.left_alone();
-        self.abused();
         self.unseen();
         self.in_other_windows();
         self.follows_its_switch();
         self.beside_the_shield();
+    }
+
+    pub fn cookies_hostile(&self) {
+        self.change_record(|record| record.reject_cookies = true);
+        sleep(Duration::from_millis(500));
+        self.abused();
     }
 
     /// What a page says of its banner after some time, read without running anything in it.
@@ -67,7 +72,7 @@ impl Driver {
             ),
             (
                 "what costs money or isn't about cookies stays",
-                &["wall", "review", "post"],
+                &["wall", "review", "post", "treatment"],
             ),
         ] {
             for kind in kinds {
@@ -86,9 +91,17 @@ impl Driver {
             ),
             ("nor what can't be seen", &["behind", "covered"]),
             (
+                "nor what only mentions cookies or asks for something else",
+                &["invite", "council", "health", "files", "draft"],
+            ),
+            (
+                "nor what people wrote or scripts take for an order",
+                &["written", "orders", "swaps", "turned"],
+            ),
+            (
                 "nor what stands for something else",
                 &[
-                    "label", "publish", "labeled", "link", "drawn", "base", "compose",
+                    "label", "publish", "link", "slotted", "drawn", "base", "compose",
                 ],
             ),
             (
@@ -101,17 +114,23 @@ impl Driver {
                 expect(name, seen, &format!("{kind}: waiting"));
             }
         }
-        for kind in ["same", "form", "based"] {
+        for kind in ["same", "form", "based", "table"] {
             let seen = self.banner(kind, 5);
             expect("a form is left", seen, &format!("{kind}: pressed"));
         }
         let more = POSTS.load(SeqCst) - sent;
         expect("and never sent", more.to_string(), "0");
         expect(
-            "a page that loads again each time is answered once",
-            self.banner("again", 9),
-            "again: 2",
+            "a page that loads again each time is answered three times",
+            self.banner("turning", 14),
+            "turning: 4",
         );
+        self.banner("taken", 4);
+        let sent = POSTS.load(SeqCst);
+        self.click(&self.site, "go");
+        self.wait("the page's other forms are still sent", || {
+            POSTS.load(SeqCst) == sent + 1
+        });
         expect(
             "being pressed gives a page no click",
             self.banner("grab", 5),
@@ -209,9 +228,8 @@ impl Driver {
         check("the shield is turned off", !self.has_shield(), "");
         expect(
             "banners are rejected without it",
-            // The same address isn't answered twice within a minute.
-            self.banner("stays", 5),
-            "stays: rejected",
+            self.banner("page", 5),
+            "page: rejected",
         );
     }
 }
