@@ -11,9 +11,10 @@ import "../components/sections.css";
 import "virtual:coast.css";
 import { site } from "../site";
 
-type Props = { title?: string; isFound?: boolean };
+type Props = { title?: string; description?: string; path?: string; isFound?: boolean };
 
-const { title = site.title, isFound = true } = Astro.props;
+const { title = site.title, description = site.description, path = "", isFound = true } = Astro.props;
+const address = new URL(path, site.url).href;
 const picture = new URL("og.png", site.url).href;
 ---
 
@@ -25,15 +26,15 @@ const picture = new URL("og.png", site.url).href;
     <meta name="theme-color" content="#125f73" />
     <meta name="color-scheme" content="light" />
     <title>{title}</title>
-    <meta name="description" content={site.description} />
+    <meta name="description" content={description} />
     {(!site.indexable || !isFound) && <meta name="robots" content="noindex" />}
     {isFound && (
       <>
-        <link rel="canonical" href={site.url} />
+        <link rel="canonical" href={address} />
         <meta property="og:type" content="website" />
-        <meta property="og:url" content={site.url} />
+        <meta property="og:url" content={address} />
         <meta property="og:title" content={title} />
-        <meta property="og:description" content={site.description} />
+        <meta property="og:description" content={description} />
         <meta property="og:image" content={picture} />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
@@ -44,7 +45,7 @@ const picture = new URL("og.png", site.url).href;
     <link rel="icon" href="/islnd-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preload" href={googleSansFlex} as="font" type="font/woff2" crossorigin />
-    {isFound && <link rel="preload" href={geist} as="font" type="font/woff2" crossorigin />}
+    {isFound && !path && <link rel="preload" href={geist} as="font" type="font/woff2" crossorigin />}
   </head>
   <body>
     <slot />

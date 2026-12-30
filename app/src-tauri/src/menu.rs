@@ -7,9 +7,11 @@ use tauri::{
     },
 };
 
-use crate::mac;
+use crate::{commands, mac};
 
 const ABOUT: &str = "about";
+const HELP: &str = "help";
+const HELP_TITLE: &str = "islnd Help";
 const LICENSES: &str = "licenses";
 // Only a packaged islnd has these. The texts are the template's own, which every made app gets.
 const SHORT: &str = "About.txt";
@@ -33,6 +35,7 @@ enum Entry {
     Minimize,
     Zoom,
     Close,
+    IslndHelp,
     Licenses,
 }
 
@@ -50,7 +53,7 @@ const MENUS: [(&str, &[Entry]); 4] = [
         &[Undo, Redo, Separator, Cut, Copy, Paste, SelectAll],
     ),
     ("Window", &[Minimize, Zoom, Separator, Close]),
-    ("Help", &[Licenses]),
+    ("Help", &[IslndHelp, Separator, Licenses]),
 ];
 
 fn item<R: Runtime>(
@@ -80,6 +83,13 @@ fn item<R: Runtime>(
         Minimize => Box::new(PredefinedMenuItem::minimize(app, None)?),
         Zoom => Box::new(PredefinedMenuItem::maximize(app, Some("Zoom"))?),
         Close => Box::new(PredefinedMenuItem::close_window(app, None)?),
+        IslndHelp => Box::new(MenuItem::with_id(
+            app,
+            HELP,
+            HELP_TITLE,
+            true,
+            None::<&str>,
+        )?),
         Licenses => Box::new(MenuItem::with_id(
             app,
             LICENSES,
@@ -107,6 +117,11 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Ok(menu)
 }
 
+/// Command-? on every keyboard. Tauri only takes keys by their place on a US one.
+pub fn add_shortcuts() {
+    mac::set_shortcut(HELP_TITLE, "?");
+}
+
 pub fn choose<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let file = |name| {
         app.path()
@@ -117,6 +132,8 @@ pub fn choose<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     if event.id() == ABOUT {
         let short = file(SHORT).and_then(|short| fs::read_to_string(short).ok());
         mac::show_about(short.as_deref());
+    } else if event.id() == HELP {
+        commands::show_help(app);
     } else if event.id() == LICENSES
         && let Some(texts) = file(TEXTS)
     {
@@ -148,8 +165,8 @@ mod tests {
     }
 
     #[test]
-    fn help_opens_the_license_texts() {
-        assert_eq!(entries("Help"), [Licenses]);
+    fn help_opens_the_help_and_the_license_texts() {
+        assert_eq!(entries("Help"), [IslndHelp, Separator, Licenses]);
     }
 
     #[test]

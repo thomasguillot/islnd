@@ -1,0 +1,31 @@
+---
+import "../components/help.css";
+import Answers from "../components/Answers.astro";
+import Footer from "../components/Footer.astro";
+import Shore from "../components/Shore.astro";
+import Wordmark from "../components/Wordmark.astro";
+import { BackButton } from "../glass/BackButton";
+import { htmlOf } from "../glass/html";
+import Page from "../layouts/Page.astro";
+import { heroShore } from "../lib/coast";
+---
+
+<Page
+  title="Help · islnd"
+  description="Answers about islnd: making Mac apps from websites, signing in, notifications, blocking ads, and what to do when a website doesn’t work."
+  path="help/"
+>
+  <main>
+    <div class="water shallow">
+      <canvas aria-hidden="true"></canvas>
+      <Shore {...heroShore} />
+      <Wordmark />
+      <div class="content">
+        <h1>Help</h1>
+        <div class="actions" set:html={htmlOf(BackButton)} />
+      </div>
+    </div>
+    <Answers />
+  </main>
+  <Footer />
+</Page>

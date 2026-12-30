@@ -14,6 +14,11 @@ export function useFocusReturn(isCovered: boolean) {
     goal.current = { element, index: item ? [...item.parentElement!.children].indexOf(item) : 0 };
   }, []);
 
+  /** For what can also open on top of something else, which then has said already where focus goes. */
+  const rememberFocused = useCallback(() => {
+    if (!goal.current) remember(document.activeElement as HTMLElement);
+  }, [remember]);
+
   const sendTo = useCallback((app: string) => {
     goal.current = { app };
   }, []);
@@ -33,5 +38,5 @@ export function useFocusReturn(isCovered: boolean) {
     item?.querySelector("button")?.focus();
   }, [isCovered]);
 
-  return { remember, sendTo };
+  return { remember, rememberFocused, sendTo };
 }

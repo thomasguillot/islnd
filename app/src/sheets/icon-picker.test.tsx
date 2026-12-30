@@ -56,7 +56,7 @@ describe("the sheet on the sheet", () => {
     await picker();
     expect(name.isConnected).toBe(true);
     expect(name.value).toBe("Pomelo");
-    expect(isInert(name)).toBe(true);
+    await waitFor(() => expect(isInert(name)).toBe(true));
     await user.keyboard("{Escape}");
     expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Name" })).toBe(name);
     expect(isInert(name)).toBe(false);
@@ -104,7 +104,7 @@ describe("the sheet on the sheet", () => {
 
   test("Save waits for a picture that is on its way", async () => {
     const { user } = await start();
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     let answer!: (picture: string) => void;
     backend.choosePicture.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
@@ -429,7 +429,7 @@ describe("a custom color", () => {
       expect(hex().value).toBe("#1a2b3c");
     }
     await user.click(color("Pink"));
-    for (const other of ["Symbol", "Picture", "Letter"]) await user.click(kind(other));
+    for (const other of ["Symbol", "Image", "Letter"]) await user.click(kind(other));
     await user.click(color("Custom"));
     expect(hex().value).toBe("#1a2b3c");
   });
@@ -490,7 +490,7 @@ describe("a picture", () => {
   test("changes nothing until there is one", async () => {
     const { user } = await start();
     const before = drawing();
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     expect(drawing()).toBe(before);
     backend.choosePicture.mockResolvedValueOnce(null);
     await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
@@ -499,7 +499,7 @@ describe("a picture", () => {
 
   test("comes from a file, and can fill the icon or not", async () => {
     const { user } = await start();
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     backend.choosePicture.mockResolvedValueOnce(aPicture);
     await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
     const fill = await sheet().findByRole("switch", { name: "Fill the icon" });
@@ -526,7 +526,7 @@ describe("a picture", () => {
     ["paste", "a file without a type", "", "<svg/>"],
   ])("comes from a %s of %s, read by the maker", async (how, _, type, contents) => {
     const { user } = await start();
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     give(how, new File([contents], "logo", { type }));
     await waitFor(() => expect(from()).toBe("picture"));
     expect(backend.readPicture).toHaveBeenCalledExactlyOnceWith(btoa(contents));
@@ -536,7 +536,7 @@ describe("a picture", () => {
 
   test("that is too large isn't even read", async () => {
     const { user } = await start();
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     const large = file();
     Object.defineProperty(large, "size", { value: 10 * 1024 * 1024 + 1 });
     give("drop", large);
@@ -547,24 +547,24 @@ describe("a picture", () => {
   test("that takes long says so, leaves the rest usable, and explains when it fails", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { user } = await start();
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     let refuse!: (failure: unknown) => void;
     backend.choosePicture.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
     await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
     await act(() => vi.advanceTimersByTimeAsync(1100));
-    expect(sheet().getByText("Getting the picture…")).toBeTruthy();
+    expect(sheet().getByText("Getting the image…")).toBeTruthy();
     await user.click(kind("Letter"));
     expect(from()).toBe("letter");
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     await act(async () => refuse({ code: "picture_unsupported", detail: "it couldn't be drawn in time" }));
     expect(sheet().getByRole("alert").textContent).toContain("can't be used");
     expect(sheet().getByText("it couldn't be drawn in time")).toBeTruthy();
-    expect(sheet().queryByText("Getting the picture…")).toBeNull();
+    expect(sheet().queryByText("Getting the image…")).toBeNull();
   });
 
   test("that comes late doesn't replace what was picked meanwhile", async () => {
     const { user } = await start();
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     let answer!: (picture: string) => void;
     backend.choosePicture.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
@@ -575,13 +575,13 @@ describe("a picture", () => {
     expect(isOn(kind("Letter"))).toBe(true);
     expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Letter" }).value).toBe("K");
     expect(color("Pink")).toHaveProperty("checked", true);
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     expect(from()).toBe("picture");
   });
 
   test("that was asked for earlier doesn't replace a later one", async () => {
     const { user } = await start();
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     let answer!: (picture: string) => void;
     backend.choosePicture.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const choose = sheet().getByRole("button", { name: "Choose a file…" });
@@ -599,7 +599,7 @@ describe("a picture", () => {
     ["busy", "already being chosen"],
   ] as const)("%s is explained in place", async (code, words) => {
     const { user } = await start();
-    await user.click(kind("Picture"));
+    await user.click(kind("Image"));
     backend.choosePicture.mockRejectedValueOnce({ code, detail: "12 MB" });
     await user.click(sheet().getByRole("button", { name: "Choose a file…" }));
     expect((await sheet().findByRole("alert")).textContent).toContain(words);
@@ -704,7 +704,7 @@ describe("the Letter choice", () => {
     const { user } = await start();
     await rename(user, name);
     const wanted = drawn(letter, colorFor("example.com"));
-    for (const one of ["Site", "Symbol", "Picture", "Letter"]) {
+    for (const one of ["Site", "Symbol", "Image", "Letter"]) {
       await user.click(kind(one));
       expect(letterOf(), one).toBe(wanted);
     }
