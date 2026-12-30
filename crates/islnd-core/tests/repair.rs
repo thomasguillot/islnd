@@ -84,6 +84,7 @@ fn setup() -> Setup {
             runtime,
             presets,
             version: "1.0.0".into(),
+            hash: Some("a1".into()),
             macos: 26,
         },
         dir,

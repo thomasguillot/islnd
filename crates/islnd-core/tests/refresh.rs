@@ -63,6 +63,7 @@ fn setup() -> Setup {
         runtime,
         presets,
         version: "1.0.0".into(),
+        hash: Some("a1".into()),
         macos: 26,
     };
     Setup {
@@ -396,6 +397,38 @@ fn refresh_updates_an_old_app_and_keeps_its_bundle_id() {
     assert_eq!(installed_version(&app), Some("2.0.0".into()));
     assert_eq!(bundle_id(&app), record.id.bundle_id());
     assert_eq!(s.entries(), ["Mail.app"]);
+}
+
+#[test]
+fn refresh_brings_another_program_of_the_same_version() {
+    let mut s = setup();
+    let record = record("Mail");
+    let app = s.create(&record).unwrap();
+    let program = app.join("Contents/MacOS/islnd-runtime");
+    let before = fs::read(&program).unwrap();
+    fs::copy("/usr/bin/false", &s.template.runtime).unwrap();
+    s.template.hash = Some("b2".into());
+    let refresh = || s.refresh(&record, &Fake(false)).unwrap();
+    assert_eq!(
+        s.refresh(&record, &Fake(true)).unwrap(),
+        Refreshed::Deferred
+    );
+    assert_eq!(refresh(), Refreshed::Updated);
+    assert_ne!(fs::read(&program).unwrap(), before);
+    assert_eq!(bundle_id(&app), record.id.bundle_id());
+    assert_eq!(refresh(), Refreshed::Current);
+}
+
+#[test]
+fn refresh_updates_an_app_without_a_hash_once() {
+    let mut s = setup();
+    let record = record("Mail");
+    let hash = s.template.hash.take();
+    s.create(&record).unwrap();
+    s.template.hash = hash;
+    let refresh = || s.refresh(&record, &Fake(false)).unwrap();
+    assert_eq!(refresh(), Refreshed::Updated);
+    assert_eq!(refresh(), Refreshed::Current);
 }
 
 #[test]

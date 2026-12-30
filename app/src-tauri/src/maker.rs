@@ -14,7 +14,7 @@ use std::{
 use islnd_core::{
     AppId, AppRecord, Error, Filters, IconSource, Installed, Paths, Running, SessionState,
     SiteData, Store, Template, Trash, blocks, change, clear_data, create, delete, installed,
-    installed_all, installed_version, known, lock_app, parse_address, parse_name, presets, repair,
+    installed_all, is_current, known, lock_app, parse_address, parse_name, presets, repair,
     set_blocking, unrecorded,
 };
 use islnd_site::SiteInfo;
@@ -284,6 +284,7 @@ impl Maker {
             runtime,
             presets: dir.join("presets"),
             version: version.trim().to_owned(),
+            hash: Template::hash_in(dir),
             macos: self.setup.macos,
         })
     }
@@ -354,7 +355,7 @@ impl Maker {
             }
         });
         let (app, saved) = changed.map_err(|e| self.change_failure(&id, e))?;
-        if installed_version(&app).as_ref() == Some(&template.version) {
+        if is_current(&app, &saved, &template) {
             locked(&self.waiting).remove(&id);
         }
         Ok(self.current(&saved))

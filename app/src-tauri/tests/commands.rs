@@ -1262,6 +1262,28 @@ fn an_update_reaches_closed_apps_and_waits_for_open_ones() {
 }
 
 #[test]
+fn another_program_of_the_same_version_reaches_every_app() {
+    let f = fixture();
+    let open = f.make("Mail");
+    f.make("Work");
+    f.open_now(&open);
+    let hash = f.dir.path().join("template/runtime-hash");
+    fs::write(hash, "b2\n").unwrap();
+    let report = f.maker.refresh_all();
+    assert_eq!((report.updated, report.waiting, report.failed), (1, 1, 0));
+
+    let change = with(draft("t3", "Mail"), "icon", json!("keep"));
+    let change = with(change, "tabs", json!(false));
+    let changed = f.ok("change_app", json!({ "id": open, "draft": change }));
+    assert_eq!(changed["waitingForUpdate"], true);
+
+    f.mac.open.lock().unwrap().clear();
+    let report = f.maker.app_quit(&bundle_id(&open)).unwrap();
+    assert_eq!((report.updated, report.waiting), (1, 0));
+    assert_eq!(f.maker.refresh_all(), Default::default());
+}
+
+#[test]
 fn the_first_list_starts_one_update_and_reports_it() {
     let f = fixture();
     f.make("Mail");

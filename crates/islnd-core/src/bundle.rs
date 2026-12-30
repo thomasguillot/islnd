@@ -29,6 +29,8 @@ const ENTITLEMENTS: [&str; 2] = [
     "com.apple.security.device.camera",
     "com.apple.security.device.audio-input",
 ];
+const VERSION: &str = "CFBundleShortVersionString";
+const RUNTIME_HASH: &str = "IslndRuntimeHash";
 const FORMAT_KEY: &str = "IslndFormat";
 // Raise it when installed apps need their Info.plist written or their signature made again.
 const FORMAT: u64 = 3;
@@ -37,8 +39,18 @@ pub struct Template {
     pub runtime: PathBuf,
     pub presets: PathBuf,
     pub version: String,
+    /// Tells builds of the same version apart. Of the runtime before any app is signed.
+    pub hash: Option<String>,
     /// The major version of macOS that apps are built for.
     pub macos: u32,
+}
+
+impl Template {
+    /// The hash that a template folder says its runtime has. One made by hand has none.
+    pub fn hash_in(dir: &Path) -> Option<String> {
+        let hash = fs::read_to_string(dir.join("runtime-hash")).ok()?;
+        Some(hash.trim().to_owned())
+    }
 }
 
 pub fn macos_major() -> u32 {
@@ -55,14 +67,14 @@ pub(crate) fn icon_set(icon: &IconSource, macos: u32) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn has_current_format(app: &Path) -> bool {
-    info(app).is_some_and(|info| {
-        info.get(FORMAT_KEY).and_then(Value::as_unsigned_integer) == Some(FORMAT)
-    })
-}
-
-pub(crate) fn installed_icon_set(app: &Path) -> Option<String> {
-    info(app)?.get(ICON_SET)?.as_string().map(str::to_owned)
+/// Whether building the app again would change nothing.
+pub fn is_current(app: &Path, record: &AppRecord, template: &Template) -> bool {
+    let info = info(app).unwrap_or_default();
+    let text = |key| info.get(key).and_then(Value::as_string);
+    text(VERSION) == Some(&template.version)
+        && text(RUNTIME_HASH) == template.hash.as_deref()
+        && info.get(FORMAT_KEY).and_then(Value::as_unsigned_integer) == Some(FORMAT)
+        && text(ICON_SET) == icon_set(&record.icon, template.macos)
 }
 
 // Moved aside and checked before deleting, so nothing else that took its place is lost.
@@ -132,10 +144,7 @@ pub fn find_installed(record: &AppRecord, paths: &Paths) -> Option<PathBuf> {
 }
 
 pub fn installed_version(app: &Path) -> Option<String> {
-    info(app)?
-        .get("CFBundleShortVersionString")?
-        .as_string()
-        .map(str::to_owned)
+    info(app)?.get(VERSION)?.as_string().map(str::to_owned)
 }
 
 pub(crate) fn icon_file(
@@ -554,7 +563,7 @@ fn info_plist(record: &AppRecord, template: &Template) -> Dictionary {
         ("CFBundleIconFile", ICON),
         ("CFBundlePackageType", "APPL"),
         ("CFBundleInfoDictionaryVersion", "6.0"),
-        ("CFBundleShortVersionString", version),
+        (VERSION, version),
         ("CFBundleVersion", version),
         ("LSMinimumSystemVersion", "13.0"),
         (
@@ -571,6 +580,9 @@ fn info_plist(record: &AppRecord, template: &Template) -> Dictionary {
     .collect();
     info.insert("NSHighResolutionCapable".to_owned(), true.into());
     info.insert(FORMAT_KEY.to_owned(), FORMAT.into());
+    if let Some(hash) = &template.hash {
+        info.insert(RUNTIME_HASH.to_owned(), hash.as_str().into());
+    }
     // Lets the sites load over plain http, without relaxing anything for the app itself.
     let mut transport = Dictionary::new();
     transport.insert("NSAllowsArbitraryLoadsInWebContent".to_owned(), true.into());

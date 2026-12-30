@@ -101,6 +101,8 @@ cp "$runtime" "$stage/new/islnd-runtime"
 chmod 755 "$stage/new/islnd-runtime"
 cp "$root/assets/presets/"*.icns "$stage/new/presets/"
 printf '%s\n' "$version" >"$stage/new/version"
+# Signing changes the program, so an app can't be compared with the template by its contents.
+shasum -a 256 <"$runtime" | cut -d ' ' -f 1 >"$stage/new/runtime-hash"
 # Every app made from the template carries these.
 node "$root/scripts/licenses.mjs" "$stage/new/THIRD-PARTY-LICENSES.txt"
 
