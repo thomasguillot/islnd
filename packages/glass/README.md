@@ -10,8 +10,13 @@ Gürşen (MIT), with a thin layer of islnd's own size, tint and type on top.
   the kit, so that islnd's stricter type checks end there.
 - `glass.css` is the one stylesheet to import. It takes its colors from
   `@islnd/ui/tokens.css` and brings along `kit.css`, which Tailwind builds from the
-  classes in `kit/`, and `kit-runtime.css`, the rules that the kit would otherwise
-  add to the page while it runs.
+  classes in `kit/`, and `kit-runtime.css` and `kit-popup.css`, the rules that the
+  kit would otherwise add to the page while it runs.
+
+The website takes less of it, to stay light: `@islnd/glass/page` has the few parts that
+its page uses, and `page.css` their styles. Both are light only and need no
+`followMac()`. A server writes the parts into the page first, without their style
+attributes, which `page.css` stands in for.
 
 `followMac()` has to run before the page is drawn. WebKit doesn't tell a page about
 "Reduce transparency", so whoever knows passes it to `setReduceTransparency()`.

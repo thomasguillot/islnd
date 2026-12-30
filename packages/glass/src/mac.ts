@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { announceGlass, CARD, glassTokens, PANEL_DARK } from "./kit.js";
 import { looks } from "./looks";
+import { still, useQuery } from "./query";
 
 const dark = "(prefers-color-scheme: dark)";
 const contrast = "(prefers-contrast: more)";
@@ -43,14 +44,6 @@ export function onMac(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-const stillness = "(prefers-reduced-motion: reduce)";
-
-function watchStillness(listener: () => void) {
-  const query = matchMedia(stillness);
-  query.addEventListener("change", listener);
-  return () => query.removeEventListener("change", listener);
-}
-
-export const useStillness = () => useSyncExternalStore(watchStillness, () => matchMedia(stillness).matches);
+export const useStillness = () => useQuery(still);
 
 export const useSolid = () => useSyncExternalStore(onMac, () => isSolid);

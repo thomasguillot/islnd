@@ -9,8 +9,14 @@ type Optics = {
   borderColor?: string;
   borderAlpha?: number;
   cursorLight?: boolean;
+  tintColor?: string;
+  caustic?: number;
+  refraction?: number;
+  rim?: number;
+  saturation?: number;
   frostMix?: number;
   mirror?: number;
+  pointerLight?: boolean;
   inner?: number;
   reflection?: number;
   shadow?: number;
@@ -18,13 +24,15 @@ type Optics = {
 };
 
 export function announceGlass(...parts: string[]): void;
+export const GLOW: { amount: number };
+export const GLOW_SMALL: { amount: number };
 
 type Glass = { material?: Material; surface?: Surface; backdrop?: string; optics?: Optics };
 
 type Tokens = Record<"track" | "accent" | "surface" | "frostCenter" | "frostEdge", string>;
 export const glassTokens: { light: Tokens; dark: Tokens };
 
-export const GlassButton: ComponentType<ButtonProps & Glass & { size?: Size; pull?: boolean; icon?: ReactNode; iconPosition?: "start" | "end" }>;
+export const GlassButton: ComponentType<ButtonProps & Glass & { size?: Size; pull?: boolean; icon?: ReactNode; iconPosition?: "start" | "end"; asChild?: boolean; tint?: number }>;
 
 export type CardLook = { surface?: Surface | "clear"; tint?: number; blur?: number; optics?: Optics };
 export const GlassCard: ComponentType<HTMLAttributes<HTMLDivElement> & CardLook & { ref?: Ref<HTMLDivElement> }>;
@@ -53,10 +61,13 @@ export const GlassInput: ComponentType<
   Omit<ComponentProps<"input">, "size"> & Glass & {
     size?: Size;
     clearable?: boolean;
+    tint?: number;
     onValueChange?: (value: string, details: { event?: Event }) => void;
     inputClassName?: string;
   }
 >;
+
+export function GlassLayer(props: { surface?: Surface; swell?: boolean; floating?: boolean; look?: { color?: string } }): ReactNode;
 
 export const GLASS_CSS: string;
 export const POPUP_CSS: string;
