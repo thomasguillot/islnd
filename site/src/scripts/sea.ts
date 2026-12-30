@@ -6,6 +6,7 @@ const vertexShader = "#version 300 es\nin vec2 corner;void main(){gl_Position=ve
 const uniformNames = ["resolution", "density", "time", "swell", "islands", "islandTurns", "islandCount", "shoreline", "islndI", "colors"] as const;
 const bandColors = ["--deep", "--shelf", "--outer", "--inner", "--wet-sand", "--land"];
 const frameGap = { hero: 42, footer: 59 };
+const glassGap = 5;
 const stillTime = 41;
 const reducedMotion = matchMedia("(prefers-reduced-motion:reduce)");
 
@@ -63,7 +64,7 @@ const readColor = (name: string) => {
 };
 
 function startSea(sea: Sea): boolean {
-  const gl = sea.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "low-power" });
+  const gl = sea.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "low-power", preserveDrawingBuffer: !sea.ball });
   if (!gl) return false;
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertexShader], [gl.FRAGMENT_SHADER, fillShader(waterSource)]] as const) {
@@ -157,10 +158,11 @@ function drawSea(sea: Sea, { gl, uniforms }: Drawing): boolean {
   gl.uniform1f(uniforms.time, reducedMotion.matches ? stillTime : time);
   gl.uniform1f(uniforms.swell, reducedMotion.matches ? 0 : 1);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (reducedMotion.matches || sea.frame % glassGap === 0) sea.element.querySelector(".is-clear[data-glass-ready]")?.dispatchEvent(new Event("glass-measure"));
   if (sea.ball) {
     if (reducedMotion.matches || sea.frame % 2 === 0) moveBall(sea, sea.ball);
-    sea.frame += 1;
   }
+  sea.frame += 1;
   sea.element.classList.add("live");
   return isGrowing;
 }

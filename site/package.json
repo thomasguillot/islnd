@@ -10,16 +10,22 @@
     "preview": "astro preview --host 127.0.0.1",
     "typecheck": "astro check",
     "lint": "eslint .",
+    "check:glass": "astro build && node checks/glass.mjs",
     "check:narrow": "astro build && node checks/narrow.mjs",
     "test": "vitest run"
   },
   "dependencies": {
+    "@islnd/glass": "workspace:*",
     "@islnd/ui": "workspace:*",
-    "astro": "^7.5.3"
+    "astro": "^7.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@eslint/js": "^10.0.0",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "eslint": "^10.0.0",
     "eslint-plugin-astro": "^3.2.3",
     "globals": "^17.15.1",

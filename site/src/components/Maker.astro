@@ -1,6 +1,8 @@
 ---
 import { tileColors, type TileColor } from "@islnd/ui/palette";
 import { findSymbol } from "@islnd/ui/symbols";
+import { AddressField, NameField } from "../glass/fields";
+import { htmlOf } from "../glass/html";
 import { demo } from "../lib/app";
 import { iconUri } from "../lib/icons";
 import AppWindow from "./AppWindow.astro";
@@ -30,10 +32,10 @@ const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
   <div class="maker-form">
     <div>
       <label class="label" for="address">Address</label>
-      <input class="field" id="address" value={demo.host} autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" aria-describedby="address-hint" />
+      <div data-glass="address" set:html={htmlOf(AddressField)} />
       <p class="hint" id="address-hint" aria-live="polite">Any website works. Type one of yours.</p>
       <label class="label second" for="app-name">Name</label>
-      <input class="field" id="app-name" value={demo.name} maxlength="24" autocomplete="off" spellcheck="false" />
+      <div data-glass="name" set:html={htmlOf(NameField)} />
     </div>
     <div class="icon-form">
       <Icon src={yours} alt="The icon for your app" data-your-icon />
@@ -66,7 +68,7 @@ const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
         <Postcard />
       </div>
     </AppWindow>
-    <div class="dock" role="img" aria-label="The Dock, with islnd, a few other apps and your new one">
+    <div class="dock" role="img" aria-label="The Dock, with islnd, a few other apps and your new one" data-glass="dock" data-glass-host>
       <div><Icon src="/islnd-icon.svg" /></div>
       {dock.map(([name, color], index) => <div class:list={{ "desktop-only": index > 2 }}><Icon src={picture(name, color)} /></div>)}
       <div class="separator"></div>
