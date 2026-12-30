@@ -3,9 +3,12 @@
 use std::{thread::sleep, time::Duration};
 
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSTextInputClient, NSTextView,
+    NSWindow,
+};
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags};
-use objc2_foundation::{NSPoint, NSProcessInfo, NSString};
+use objc2_foundation::{NSPoint, NSProcessInfo, NSRange, NSString};
 use tauri::Webview;
 
 use super::driver::{Driver, js, main_thread};
@@ -138,10 +141,18 @@ impl Driver {
         self.main(move |window| {
             let sheet = window.attachedSheet();
             let window = sheet.as_deref().unwrap_or(window);
-            // While the person uses another app, a sheet leaves Return to nobody.
+            // While the person uses another app, a sheet takes neither Return nor letters.
             let away = !window.isKeyWindow();
             if let Some(button) = window.defaultButtonCell().filter(|_| away && text == "\r") {
                 return unsafe { button.performClick(None) };
+            }
+            let field = window.firstResponder();
+            let field = field.and_then(|field| field.downcast::<NSTextView>().ok());
+            if let Some(field) = field.filter(|_| away) {
+                let end = NSRange::new(isize::MAX as usize, 0);
+                return unsafe {
+                    field.insertText_replacementRange(&NSString::from_str(&text), end);
+                };
             }
             for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
                 let event = key_event(window, kind, &text, code, flags);
