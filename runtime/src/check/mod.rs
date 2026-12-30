@@ -5,6 +5,7 @@ mod clipboard;
 mod dialogs;
 mod downloads;
 mod driver;
+mod ending;
 mod events;
 mod fullscreen;
 mod page;
@@ -16,7 +17,14 @@ mod signing_in;
 mod still;
 mod tabs;
 
-use std::{env, fs, io::Write, path::PathBuf, sync::Mutex, thread};
+use std::{
+    env, fs,
+    io::Write,
+    path::PathBuf,
+    sync::Mutex,
+    thread::{self, sleep},
+    time::Duration,
+};
 
 use islnd_core::{AppRecord, Store};
 use objc2_foundation::NSURL;
@@ -130,6 +138,8 @@ pub fn start(app: &App) {
             driver.wait("the first page", || {
                 wanted.starts_with("restored") || driver.title().starts_with("Home")
             });
+            // The top row ignores clicks until it has been drawn.
+            sleep(Duration::from_millis(500));
             for part in wanted.split(',') {
                 log(&format!("== {part}"));
                 match part {
@@ -141,6 +151,7 @@ pub fn start(app: &App) {
                     "signing_in" => driver.signing_in(),
                     "settings" => driver.settings(),
                     "hiding" => driver.hiding(),
+                    "ending" => driver.ending(),
                     "quitting" => driver.quitting(),
                     "restored" => driver.restored(),
                     "fullscreen" => driver.fullscreen(),
