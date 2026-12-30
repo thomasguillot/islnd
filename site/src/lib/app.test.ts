@@ -13,7 +13,7 @@ describe("readHost", () => {
     ["192.168.1.10", "192.168.1.10"],
     ["münchen.de", "münchen.de"],
     ["пример.рф", "пример.рф"],
-    ["例え.jp", "例え.jp"],
+    ["例え.jp", "xn--r8jz45g.jp"],
     ["xn--mnchen-3ya.de", "münchen.de"],
   ])("reads %j", (text, host) => expect(readHost(text)).toBe(host));
 
@@ -31,6 +31,7 @@ describe("suggestName", () => {
     ["münchen.de", "München"],
     ["localhost", "Localhost"],
     ["192.168.1.10", "192.168.1.10"],
+    ["xn--pple-43d.com", "xn--pple-43d.com"],
   ])("names %s", (host, name) => expect(suggestName(host)).toBe(name));
 
   it("keeps to the 24 characters a name may have", () => {

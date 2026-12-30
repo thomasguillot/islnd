@@ -17,6 +17,7 @@ export function suggestName(host: string): string {
   const parts = host.split(".").filter((part) => part !== "" && part !== "www");
   const isNumber = /^[\d.]+$/.test(host);
   const word = (isNumber ? host : parts.length > 1 ? parts.at(-2) : parts[0]) ?? "";
+  if (word.startsWith("xn--")) return host.slice(0, longestName);
   const [first = "", ...rest] = [...word].slice(0, longestName);
   return first.toUpperCase() + rest.join("");
 }
