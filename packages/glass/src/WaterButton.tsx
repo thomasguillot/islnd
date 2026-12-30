@@ -13,9 +13,9 @@ const calm = { mirror: 0, pointerLight: false } as const;
 const looks = {
   white: { tint: 1, solid: "#ffffff", optics: { ...calm, tintColor: "#ffffff", inner: 0.2, reflection: 0, caustic: 0, shadow: 2 } },
   clear: {
-    tint: 0.1,
+    tint: 0.08,
     solid: "#0f5061",
-    optics: { ...calm, tintColor: "#c8f1f3", inner: 0, rim: 2, refraction: 2, saturation: 1.15, borderColor: "#ffffff", borderAlpha: 0.45 },
+    optics: { ...calm, tintColor: "#ffffff", inner: 0, reflection: 0, rim: 2, refraction: 2, borderColor: "#ffffff", borderAlpha: 0.6 },
   },
 } as const;
 
