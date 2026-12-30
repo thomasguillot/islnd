@@ -37,6 +37,15 @@ fn is_certificate_problem(error: &NSError) -> bool {
         .contains(&error.code())
 }
 
+pub fn is_cancelled(error: &NSError) -> bool {
+    *error.domain() == *unsafe { NSURLErrorDomain } && error.code() == NSURLErrorCancelled
+}
+
+/// A block list keeps the page itself from loading. The numbers are only named in old headers.
+pub fn is_blocked(error: &NSError) -> bool {
+    error.domain().to_string() == "WebKitErrorDomain" && error.code() == 104
+}
+
 /// Says why a page failed to load, unless it was only given up for another one.
 pub fn report(webview: &WKWebView, error: &NSError) {
     let Some(url) = failed_page(error) else {

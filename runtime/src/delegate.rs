@@ -6,25 +6,25 @@ use std::{
 
 use block2::DynBlock;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
     rc::{Retained, Weak},
     runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel},
     sel,
 };
 use objc2_foundation::{
     NSDictionary, NSError, NSHTTPURLResponse, NSKeyValueObservingOptions,
-    NSObjectNSKeyValueObserverRegistration, NSString,
+    NSObjectNSKeyValueObserverRegistration, NSString, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
-    WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKUIDelegate,
-    WKWebView, WKWebViewConfiguration, WKWindowFeatures,
+    WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType,
+    WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 use tauri::Url;
 
 use crate::{
     address::readable_host,
-    closing,
+    blocking, closing,
     dialogs::{self, Patience, Turn},
     downloads, failure,
     later::later,
@@ -54,6 +54,9 @@ pub struct Ivars {
     push_planned: Cell<bool>,
     patience: RefCell<Patience>,
     crashed_at: Cell<Option<Instant>>,
+    /// What was asked for and isn't on screen yet, and how many times something was.
+    arriving: RefCell<Option<Retained<NSURLRequest>>>,
+    loads: Cell<u32>,
 }
 
 define_class!(
@@ -143,6 +146,9 @@ define_class!(
                 });
             }
             let allowed = self.allows(action, &url) && !new_window::open_as_tab(self.ivars().id, webview, action, &url);
+            if allowed {
+                self.expect(webview, action, &request);
+            }
             handler.call((if allowed {
                 WKNavigationActionPolicy::Allow
             } else {
@@ -187,6 +193,7 @@ define_class!(
             if links::page(webview).is_some_and(|url| url.scheme() != "about") {
                 self.ivars().empty.set(false);
             }
+            self.ivars().arriving.take();
             if let Some(wry) = self.ivars().navigation.load() {
                 let _: () =
                     unsafe { msg_send![&wry, webView: webview, didCommitNavigation: navigation] };
@@ -219,9 +226,11 @@ define_class!(
         fn crashed(&self, webview: &WKWebView) {
             questions::forget(self.ivars().id);
             let before = self.ivars().crashed_at.replace(Some(Instant::now()));
-            if before.is_none_or(|at| at.elapsed() >= CRASHED_AGAIN) {
-                unsafe { webview.reload() };
-            } else if let Some(url) = links::page(webview).as_ref().and_then(links::native) {
+            let is_first = before.is_none_or(|at| at.elapsed() >= CRASHED_AGAIN);
+            // A damaged block list stops a page as well, so it gets one more turn without.
+            if is_first || blocking::give_up() {
+                self.load_again(webview);
+            } else if let Some(url) = self.address(webview) {
                 failure::show_instead(webview, &url, failure::stopped_page);
             }
         }
@@ -233,6 +242,14 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
+            // Only a damaged list blocks the page a person goes to. One that a page opened in a
+            // window of its own may be an ad.
+            if failure::is_blocked(error) && !self.ivars().empty.get() && blocking::give_up() {
+                return self.load_again(webview);
+            }
+            if !failure::is_cancelled(error) {
+                self.ivars().arriving.take();
+            }
             failure::report(webview, error);
         }
     }
@@ -299,6 +316,36 @@ impl SiteDelegate {
             .find(|delegate| responds(delegate, selector))
     }
 
+    /// Notes the page that comes next. A jump within the one on screen brings none.
+    fn expect(&self, webview: &WKWebView, action: &WKNavigationAction, request: &NSURLRequest) {
+        let is_main =
+            unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() });
+        let reloads = unsafe { action.navigationType() } == WKNavigationType::Reload;
+        if !is_main || !reloads && is_jump(links::page(webview), request) {
+            return;
+        }
+        let load = self.ivars().loads.get().wrapping_add(1);
+        self.ivars().loads.set(load);
+        self.ivars().arriving.replace(Some(request.retain()));
+        blocking::watch_load(self.ivars().id, load);
+    }
+
+    /// Loads the page that didn't arrive once more, or the one on screen.
+    fn load_again(&self, webview: &WKWebView) {
+        let arriving = self.ivars().arriving.borrow().clone();
+        match arriving {
+            // What a form sent isn't sent twice.
+            Some(request) if gets(&request) => unsafe { drop(webview.loadRequest(&request)) },
+            Some(_) => unsafe { webview.stopLoading() },
+            None => unsafe { drop(webview.reload()) },
+        }
+    }
+
+    fn address(&self, webview: &WKWebView) -> Option<Retained<NSURL>> {
+        let page = links::page(webview).as_ref().and_then(links::native);
+        page.or_else(|| self.ivars().arriving.borrow().as_ref()?.URL())
+    }
+
     fn allows(&self, action: &WKNavigationAction, url: &Url) -> bool {
         match classify(url) {
             LinkAction::Web | LinkAction::Blank => true,
@@ -333,6 +380,22 @@ fn responds(object: &AnyObject, selector: Sel) -> bool {
     unsafe { msg_send![object, respondsToSelector: selector] }
 }
 
+fn is_jump(page: Option<Url>, request: &NSURLRequest) -> bool {
+    let url = request.URL().and_then(|url| links::parse(&url));
+    let (Some(mut page), Some(mut url)) = (page, url) else {
+        return false;
+    };
+    let has_place = url.fragment().is_some();
+    page.set_fragment(None);
+    url.set_fragment(None);
+    has_place && page == url
+}
+
+fn gets(request: &NSURLRequest) -> bool {
+    let method = request.HTTPMethod();
+    method.is_none_or(|method| method.to_string() == "GET")
+}
+
 fn is_attachment(response: &NSHTTPURLResponse) -> bool {
     let header = response.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition"));
     header.is_some_and(|header| {
@@ -363,6 +426,8 @@ impl Attached {
             push_planned: Cell::new(false),
             patience: RefCell::default(),
             crashed_at: Cell::new(None),
+            arriving: RefCell::default(),
+            loads: Cell::new(0),
         });
         let delegate: Retained<SiteDelegate> = unsafe { msg_send![super(delegate), init] };
         unsafe {
@@ -382,6 +447,22 @@ impl Attached {
 
     pub fn is_empty(&self) -> bool {
         self.delegate.ivars().empty.get()
+    }
+
+    /// What was asked for, if this load of it hasn't arrived yet.
+    pub fn arriving(&self, load: u32) -> Option<Retained<NSURLRequest>> {
+        let ivars = self.delegate.ivars();
+        let arriving = ivars.arriving.borrow();
+        arriving.clone().filter(|_| ivars.loads.get() == load)
+    }
+
+    pub fn load_again(&self) {
+        self.delegate.load_again(&self.webview);
+    }
+
+    /// The next crash counts as the first one.
+    pub fn forgive(&self) {
+        self.delegate.ivars().crashed_at.set(None);
     }
 
     pub fn turn(&self, pressed: Option<Instant>, now: Instant) -> Turn {

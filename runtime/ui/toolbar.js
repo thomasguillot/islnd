@@ -48,6 +48,15 @@ const renderDownload = () => {
 download.addEventListener("mouseleave", () => renderDownload());
 download.addEventListener("focusout", () => setTimeout(renderDownload));
 
+const renderShield = (isBlocking) => {
+  const shield = button("blocking");
+  const hadFocus = shield === document.activeElement;
+  shield.hidden = !isBlocking;
+  if (hadFocus && !isBlocking) focusButton("open_in_browser");
+};
+
+window.focusButton = (command) => button(command).focus();
+
 window.render = (state) => {
   button("back").ariaDisabled = String(!state.canGoBack);
   button("forward").ariaDisabled = String(!state.canGoForward);
@@ -61,4 +70,5 @@ window.render = (state) => {
   renderSite(state.site);
   latestDownload = state.download;
   renderDownload();
+  renderShield(state.blocking);
 };

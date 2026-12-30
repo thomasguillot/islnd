@@ -6,6 +6,7 @@
 <button id="popup">Sign in with ID in a pop-up</button>
 <button id="unsized">Sign in with ID in a new tab</button>
 <a id="redirect">Sign in with ID</a>
+<script id="client"></script>
 <script>
 const id = `http://id.test:${location.port}`;
 const back = `http://shop.test:${location.port}/shop/back`;
@@ -14,8 +15,8 @@ if ((headers.cookie ?? "").includes("shop=in")) state.textContent = "signed in b
 addEventListener("message", (event) => {
   if (event.origin === id) state.textContent = `signed in as ${event.data}`;
 });
-popup.onclick = () => { window.w = window.open(`${id}/id?how=popup`, "id", "width=420,height=340"); };
-unsized.onclick = () => { window.w = window.open(`${id}/id?how=popup`); };
-redirect.href = `${id}/id?back=${encodeURIComponent(back)}`;
+popup.onclick = () => signIn("width=420,height=340");
+unsized.onclick = () => signIn();
+client.src = `${id}/id/client.js`;
 </script>
 </html>

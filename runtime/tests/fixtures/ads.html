@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ads</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 32px; font: 16px/28px -apple-system, sans-serif; }
+</style>
+<h1>A page with ads</h1>
+<p class="banner">Buy</p>
+<a id="blank" href="/ads" target="_blank" rel="opener">New tab</a>
+<button id="sized">Pop-up</button>
+<script>
+const loaded = [];
+for (const name of ["ad", "needed"]) {
+  const script = document.createElement("script");
+  script.src = `http://ads.test:${location.port}/${name}.js`;
+  document.head.append(script);
+}
+sized.onclick = () => { window.popup = window.open("/ads", "", "width=420,height=340"); };
+const seen = () => `${loaded.sort().join()} ${getComputedStyle(document.querySelector(".banner")).display}`;
+</script>
+</html>

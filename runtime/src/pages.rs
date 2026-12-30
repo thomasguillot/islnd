@@ -17,7 +17,7 @@ use objc2_web_kit::{
 };
 
 use crate::{
-    links,
+    blocking, links,
     notifier::{self, Reply},
     site,
 };
@@ -71,6 +71,9 @@ pub fn configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> 
             ns_string!("islndNotifications"),
         );
         controller.addUserScript(&script(mtm));
+    }
+    for list in blocking::lists() {
+        unsafe { controller.addContentRuleList(&list) };
     }
     if works_in_background() {
         keep_awake(&configuration);

@@ -91,14 +91,18 @@
   font-weight: var(--weight-strong);
 }
 
+header:has([data-command="blocking"]:not([hidden])) {
+  --shield: 32px;
+}
+
 .tab #site {
   flex: none;
-  max-width: min(400px, 100vw - 388px);
+  max-width: min(400px, 100vw - 388px - var(--shield, 0px));
   padding-right: var(--space-4);
 }
 
 header:has(#download:not([hidden])) .tab #site {
-  max-width: min(400px, 100vw - 456px);
+  max-width: min(400px, 100vw - 456px - var(--shield, 0px));
 }
 
 .close {

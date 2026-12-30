@@ -1576,6 +1576,8 @@ dependencies = [
  "block2",
  "idna",
  "islnd-core",
+ "islnd-filters",
+ "islnd-rules",
  "libc",
  "objc2",
  "objc2-app-kit",

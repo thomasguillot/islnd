@@ -7,6 +7,9 @@ use super::{
     expect,
 };
 
+/// What a shop loads from the identity site, as Google's and Apple's buttons need theirs.
+const CLIENT: &str = "window.signIn=(size)=>{window.w=window.open(`${id}/id?how=popup`,'id',size)};\
+                      redirect.href=`${id}/id?back=${encodeURIComponent(back)}`";
 const REPORT_BACK: &str =
     "<title>ID</title><script>opener.postMessage('Robin','*');close()</script>";
 
@@ -31,6 +34,7 @@ pub fn answer(path: &str, query: &str, headers: &HashMap<String, String>) -> Opt
             "/id",
             "Set-Cookie: id=robin; HttpOnly; Path=/\r\n",
         )),
+        "/id/client.js" => Some(page(CLIENT)),
         "/id" if !has_session => Some(page("<title>ID</title>signed out")),
         "/id" => Some(match query.split_once("back=") {
             Some((_, back)) => {

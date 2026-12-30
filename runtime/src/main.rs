@@ -1,5 +1,6 @@
 mod actions;
 mod address;
+mod blocking;
 mod center;
 #[cfg(debug_assertions)]
 mod check;
@@ -38,8 +39,10 @@ mod session;
 mod settings;
 mod shell;
 mod site;
+mod trial;
 mod unread;
 mod unsaved;
+mod watcher;
 mod window;
 mod zoom;
 
@@ -122,6 +125,7 @@ fn run(record: AppRecord, held: File) {
             commands::select_tab,
             commands::close_tab,
             commands::show_download,
+            commands::ask_about_blocking,
             commands::open_in_browser,
             commands::open_address,
             commands::find,
@@ -166,10 +170,13 @@ fn open(app: &mut App, record: AppRecord) -> tauri::Result<()> {
     site::start(app.handle(), &record, &saved);
     notifier::start(app.handle(), record.notifications, saved.mac_refuses);
     window::build(app, &record.name, saved.frame)?;
-    site::show_first();
-    for name in private::missing() {
-        eprintln!("this version of macOS lacks {name}");
-    }
+    blocking::start(app.handle(), &paths(), &record);
+    blocking::prepare(|| {
+        site::show_first();
+        for name in private::missing() {
+            eprintln!("this version of macOS lacks {name}");
+        }
+    });
     settings::follow(app.handle().clone(), &paths(), record);
     Ok(())
 }

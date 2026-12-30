@@ -11,6 +11,7 @@
     "allow-select-tab",
     "allow-close-tab",
     "allow-show-download",
+    "allow-blocking",
     "allow-open-in-browser",
     "allow-open-address",
     "allow-find",

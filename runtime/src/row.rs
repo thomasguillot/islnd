@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::{
     address::{self, Shown},
-    comfort,
+    blocking, comfort,
     downloads::{self, Line},
     fullscreen, links, popup, session,
     site::{self, Site, Sites, change, read},
@@ -27,6 +27,7 @@ pub struct Row {
     pub progress: f64,
     pub site: Option<Shown>,
     pub download: Option<Line>,
+    pub blocking: bool,
 }
 
 #[derive(Serialize)]
@@ -136,6 +137,7 @@ impl Sites {
             progress: unsafe { webview.estimatedProgress() },
             site: self.name_to_show(site),
             download: downloads::line(),
+            blocking: blocking::is_active(),
         })
     }
 }
@@ -164,6 +166,7 @@ mod tests {
                 secure: false,
             }),
             download: None,
+            blocking: true,
         };
         let script = call("render", &row);
         assert!(!script.contains(['<', '\u{2028}']));
@@ -181,6 +184,7 @@ mod tests {
             serde_json::json!({"host": "evil.net", "secure": false})
         );
         assert_eq!(value["download"], serde_json::Value::Null);
+        assert_eq!(value["blocking"], true);
     }
 
     #[test]

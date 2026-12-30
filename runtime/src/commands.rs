@@ -3,7 +3,7 @@ use tauri::AppHandle;
 
 use crate::{
     actions::{self, Action},
-    address, closing, downloads, field, opening, site,
+    address, blocking, closing, downloads, field, opening, site,
 };
 
 #[tauri::command]
@@ -19,6 +19,11 @@ pub fn forward(app: AppHandle) {
 #[tauri::command]
 pub fn reload(app: AppHandle) {
     site::on_active(&app, act(Action::Reload));
+}
+
+#[tauri::command(rename = "blocking")]
+pub fn ask_about_blocking(app: AppHandle) {
+    site::on_active(&app, |_| blocking::ask());
 }
 
 #[tauri::command]

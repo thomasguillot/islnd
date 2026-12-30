@@ -45,6 +45,9 @@ A debug build with `ISLND_DATA` set doesn't download the block lists. To try
 that, serve `easylist.txt` and `easyprivacy.txt` on this Mac and set
 `ISLND_FILTERS` to their address, which has to start with `http://127.0.0.1`.
 
+While islnd is closed, the apps it made start it to refresh the lists. A debug
+build of the runtime only does so with the program in `ISLND_PROGRAM`.
+
 To try the app's screens in a browser with made-up apps:
 
 ```sh
