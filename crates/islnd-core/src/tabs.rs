@@ -112,22 +112,6 @@ impl TabList {
         self.active().id
     }
 
-    pub fn move_to(&mut self, id: u32, index: usize) -> bool {
-        let Some(from) = self.position(id) else {
-            return false;
-        };
-        let to = index.min(self.tabs.len() - 1);
-        if to == from {
-            return true;
-        }
-        let active = self.active().id;
-        let tab = self.tabs.remove(from);
-        self.tabs.insert(to, tab);
-        self.active = self.position(active).unwrap_or_default();
-        self.opened_in_background.clear();
-        true
-    }
-
     pub fn set_title(&mut self, id: u32, title: String) -> bool {
         let Some(index) = self.position(id) else {
             return false;

@@ -1,14 +1,6 @@
 :root {
   --glass: linear-gradient(#ffffffe6, #ffffffa6 40%, #ffffffcc);
   --lens: linear-gradient(#ffffffeb, #ffffffb3 40%, #ffffffd9);
-  --hair: 0.5px;
-  --rim:
-    inset 0 var(--hair) 0 #ffffff,
-    inset 0 calc(-1 * var(--hair)) 0 #ffffff,
-    var(--hair) 0 0 #00000038,
-    calc(-1 * var(--hair)) 0 0 #00000038,
-    0 0 0 var(--hair) #0000001a,
-    0 2px 5px #00000012;
   --lens-rim:
     inset 0 var(--hair) 0 #ffffff,
     inset 0 calc(-1 * var(--hair)) 0 #ffffff,
@@ -28,12 +20,6 @@
   :root {
     --glass: linear-gradient(#ffffff24, #ffffff17 30%, #ffffff17 70%, #ffffff24);
     --lens: linear-gradient(#ffffff33, #ffffff24 30%, #ffffff24 70%, #ffffff30);
-    --rim:
-      inset 0 var(--hair) 0 #ffffff47,
-      inset 0 calc(-1 * var(--hair)) 0 #ffffff47,
-      var(--hair) 0 0 #00000080,
-      calc(-1 * var(--hair)) 0 0 #00000080,
-      0 2px 5px #0000001f;
     --lens-rim:
       inset 0 var(--hair) 0 #ffffff61,
       inset 0 calc(-1 * var(--hair)) 0 #ffffff47,
@@ -47,12 +33,6 @@
       0 var(--hair) 0 #ffffff1f;
     --press: #ffffff1f;
     --touched: #ffffff1a;
-  }
-}
-
-@media (max-resolution: 1.5dppx) {
-  :root {
-    --hair: 1px;
   }
 }
 
@@ -301,13 +281,12 @@ svg {
 }
 
 .plain {
-  --glass: linear-gradient(#fdfdfd, #f8f8f8 40%, #fcfcfc);
+  --glass: var(--solid-glass);
   --lens: linear-gradient(#ffffff, #f9f9f9 40%, #fdfdfd);
 }
 
 @media (prefers-color-scheme: dark) {
   .plain {
-    --glass: linear-gradient(#484744, #3e3d3a 30%, #3e3d3a 70%, #484744);
     --lens: linear-gradient(#565451, #4c4a47 30%, #4c4a47 70%, #54524f);
   }
 }

@@ -8,6 +8,7 @@ use std::{
 };
 
 use block2::RcBlock;
+use islnd_core::log;
 use objc2::{
     ClassType, MainThreadMarker, ffi, msg_send,
     rc::Retained,
@@ -92,7 +93,7 @@ pub fn watch(mtm: MainThreadMarker) {
     // SAFETY: as above.
     let app_added = unsafe { add_method(&app, sel!(terminate:), terminate as *const (), c"v@:@") };
     if !added || !app_added {
-        eprintln!("can't take part in quitting, so pages may not be asked about unsaved changes");
+        log("can't take part in quitting, so pages may not be asked about unsaved changes");
     }
 }
 

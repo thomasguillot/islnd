@@ -1,6 +1,9 @@
 //! Clicks and keys, made inside the app and sent to nothing else.
 
-use std::{thread::sleep, time::Duration};
+use std::{
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -12,6 +15,9 @@ use objc2_foundation::{NSPoint, NSProcessInfo, NSRange, NSString};
 use tauri::Webview;
 
 use super::driver::{Driver, js, main_thread};
+
+const COUNT_PRESSES: &str = "(window.presses??=(\
+    addEventListener('mousedown',()=>presses+=1,true),addEventListener('mouseup',()=>releases+=1,true),0))";
 
 impl Driver {
     /// Clicks with a modifier key or another button. The event never leaves the app.
@@ -88,9 +94,26 @@ impl Driver {
     }
 
     pub fn click_at(&self, view: &Webview, element: &str, top: f64) {
-        let (x, y) = spot(view, element);
-        for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
-            self.mouse(kind, x, top + y);
+        let click = || {
+            let (x, y) = spot(view, element);
+            for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+                self.mouse(kind, x, top + y);
+            }
+        };
+        // On a busy Mac the web engine now and then gets the release of a click without its press.
+        // Only the top row is watched for that, as a script in a site counts as a click there.
+        if view.label() != "toolbar" {
+            return click();
+        }
+        js(view, COUNT_PRESSES);
+        for _ in 0..3 {
+            js(view, "(presses=releases=0)");
+            click();
+            self.until(|| js(view, "releases") != "0");
+            if js(view, "presses") != "0" {
+                return;
+            }
+            super::log(&format!("a press was lost: {element}"));
         }
     }
 
@@ -136,6 +159,18 @@ impl Driver {
         self.send_key(text, 0, NSEventModifierFlags::empty());
     }
 
+    /// An app that waits to quit and isn't in front loses the keys sent to it, as macOS then has no
+    /// window to give them to. These go to the window itself, past the menus.
+    pub fn type_straight(&self, text: &'static str, code: u16) {
+        self.main(move |window| {
+            for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
+                let flags = NSEventModifierFlags::empty();
+                window.sendEvent(&key_event(window, kind, text, code, flags));
+            }
+        });
+        sleep(Duration::from_millis(80));
+    }
+
     fn send_key(&self, text: &str, code: u16, flags: NSEventModifierFlags) {
         let text = text.to_owned();
         self.main(move |window| {
@@ -164,15 +199,28 @@ impl Driver {
     }
 }
 
+/// Where to click an element, once it is there and stays put. A button of the top row moves when
+/// a title arrives, and a click beside it drags the window.
 fn spot(view: &Webview, element: &str) -> (f64, f64) {
-    let spot = js(
-        view,
-        &format!(
-            "(()=>{{const r={element}.getBoundingClientRect();return (r.x+24<r.right?r.x+16:r.x+5)+' '+(r.y+12)}})()"
-        ),
-    );
-    let (x, y) = spot.split_once(' ').unwrap();
-    (x.parse().unwrap(), y.parse().unwrap())
+    let start = Instant::now();
+    let mut before = None;
+    while start.elapsed() < Duration::from_secs(8) {
+        let spot = js(
+            view,
+            &format!(
+                "(()=>{{const r={element}.getBoundingClientRect();return (r.x+24<r.right?r.x+16:r.x+5)+' '+(r.y+12)}})()"
+            ),
+        );
+        let place = spot
+            .split_once(' ')
+            .and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)));
+        if let Some(place) = place.filter(|_| place == before) {
+            return place;
+        }
+        before = place;
+        sleep(Duration::from_millis(100));
+    }
+    panic!("nothing to click: {element}");
 }
 
 pub fn mouse_event(

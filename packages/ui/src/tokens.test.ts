@@ -108,7 +108,10 @@ const sheetsIn = (folder: string) =>
 test.each([
   ["the app", sheetsIn("../../../app/src/styles/")],
   ["the top row", sheetsIn("../../../runtime/ui/")],
-  ["our pages in a site's view", [readFileSync(new URL("../../../runtime/src/notice.html", import.meta.url), "utf8")]],
+  [
+    "our pages in a site's view",
+    ["src/notice.html", "ui/glass.css"].map((file) => readFileSync(new URL(`../../../runtime/${file}`, import.meta.url), "utf8")),
+  ],
 ])("%s asks only for tokens that exist", (_, sheets) => {
   const all = [css, ...sheets].join("\n");
   const defined = new Set([...all.matchAll(/(--[\w-]+)\s*:/g)].map(([, name]) => name));

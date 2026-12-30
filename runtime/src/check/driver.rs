@@ -55,6 +55,8 @@ fn stand_in_as_key_window() {
 impl Driver {
     pub fn new(app: &AppHandle) -> Self {
         stand_in_as_key_window();
+        // macOS now and then takes a click on the top row for the start of moving the window.
+        window::native().unwrap().setMovable(false);
         Self {
             app: app.clone(),
             window: app.get_window("main").unwrap(),

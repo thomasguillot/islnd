@@ -21,7 +21,7 @@ pub fn reload(app: AppHandle) {
     site::on_active(&app, act(Action::Reload));
 }
 
-#[tauri::command(rename = "blocking")]
+#[tauri::command]
 pub fn ask_about_blocking(app: AppHandle) {
     site::on_active(&app, |_| blocking::ask());
 }

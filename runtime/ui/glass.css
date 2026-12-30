@@ -1,0 +1,29 @@
+:root {
+  --hair: 0.5px;
+  --solid-glass: linear-gradient(#fdfdfd, #f8f8f8 40%, #fcfcfc);
+  --rim:
+    inset 0 var(--hair) 0 #ffffff,
+    inset 0 calc(-1 * var(--hair)) 0 #ffffff,
+    var(--hair) 0 0 #00000038,
+    calc(-1 * var(--hair)) 0 0 #00000038,
+    0 0 0 var(--hair) #0000001a,
+    0 2px 5px #00000012;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --solid-glass: linear-gradient(#484744, #3e3d3a 30%, #3e3d3a 70%, #484744);
+    --rim:
+      inset 0 var(--hair) 0 #ffffff47,
+      inset 0 calc(-1 * var(--hair)) 0 #ffffff47,
+      var(--hair) 0 0 #00000080,
+      calc(-1 * var(--hair)) 0 0 #00000080,
+      0 2px 5px #0000001f;
+  }
+}
+
+@media (max-resolution: 1.5dppx) {
+  :root {
+    --hair: 1px;
+  }
+}

@@ -8,7 +8,8 @@ It runs on macOS 13 or later, on Apple silicon.
 
 ## Install
 
-Move `islnd.app` to the Applications folder, either `/Applications` or the one in
+There is no download yet, so build it first, as described below. Then move
+`islnd.app` to the Applications folder, either `/Applications` or the one in
 your home folder. The apps it makes look for it only there, to refresh the block
 lists while islnd is closed. Anywhere else, the lists are only refreshed while
 islnd is open.
@@ -46,8 +47,8 @@ scripts/build-app.sh
 
 This makes `target/release/islnd.app`, signed ad hoc, with the runtime template
 and the license texts inside. It checks the signature, and stops if a file in the
-repo or in the app holds the address of a private package registry. It does not
-install anything.
+repo or in the app holds the address of a private package registry, or if the app
+holds a path of the Mac that built it. It does not install anything.
 
 `scripts/build-app.sh --for-tests` makes `target/debug/islnd.app` with its own
 bundle ID. It takes its folders from `ISLND_DATA`, `ISLND_APPS` and
@@ -76,13 +77,32 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+`scripts/check-app.sh` tries what only a real app can show: clicks and keys, tabs,
+pop-ups, downloads, blocking, quitting, and coming back afterwards. It builds
+the runtime for tests, makes a few apps in a temporary folder, has them use
+themselves with pages they serve on this Mac, and removes everything at the end.
+Your own apps and the clipboard aren't touched, but windows open and close for a
+few minutes. Name parts to run only those, like
+`scripts/check-app.sh ending hostile`; `--help` lists them.
+
 One test, of the sandbox that draws pictures, needs a logged-in Mac.
 
 `pnpm --dir app check:focus` checks where keyboard focus goes, in WebKit, which
-the other tests can't show. It needs Playwright's WebKit, installed once with:
+the other tests can't show. The website's own checks are in
+[its README](site/README.md). Both need Playwright's browsers. WebKit is installed
+once with:
 
 ```sh
 pnpm --dir app exec playwright-core install webkit
+```
+
+## Errors
+
+islnd and the apps it makes write errors to macOS's log, without the site, page or
+file an error was about. To read those of the last day:
+
+```sh
+/usr/bin/log show --last 1d --predicate 'subsystem == "com.thomasguillot.islnd"'
 ```
 
 ## License

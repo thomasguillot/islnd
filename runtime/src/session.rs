@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, time::SystemTime};
 
-use islnd_core::{AppId, AppRecord, Paths, SessionState};
+use islnd_core::{AppId, AppRecord, Paths, SessionState, log_error};
 use tauri::Url;
 
 use crate::{later::later, site, window, zoom};
@@ -117,7 +117,7 @@ fn differs(now: &SessionState, saved: &SessionState) -> bool {
 impl Keeper {
     fn write(&self) {
         if let Err(e) = self.saved.save(&self.paths, &self.id) {
-            eprintln!("can't save the window: {e}");
+            log_error("can't save the window", &e);
         }
     }
 }

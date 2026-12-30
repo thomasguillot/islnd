@@ -6,7 +6,7 @@ use std::{
     rc::Rc,
 };
 
-/// Rust can't unwind through the web engine. What went wrong is on the error output by then.
+/// Rust can't unwind through the web engine. What went wrong is in the log by then.
 pub fn guarded<T>(otherwise: T, act: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(act)).unwrap_or(otherwise)
 }

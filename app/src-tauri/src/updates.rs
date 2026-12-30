@@ -1,7 +1,8 @@
 use std::{thread, time::Instant};
 
 use islnd_core::{
-    AppId, AppRecord, Error, Refreshed as Outcome, Store, Template, clear_unplaced_builds, refresh,
+    AppId, AppRecord, Error, Refreshed as Outcome, Store, Template, clear_unplaced_builds, log,
+    log_error, refresh,
 };
 
 use crate::{
@@ -40,8 +41,8 @@ impl Maker {
         }
         let template = match self.template() {
             Ok(template) => template,
-            Err(failure) => {
-                eprintln!("Apps weren't updated: {:?}", failure.detail);
+            Err(_) => {
+                log("the apps weren't updated, as the template can't be read");
                 report.failed = records.len() as u32;
                 return report;
             }
@@ -104,7 +105,7 @@ impl Maker {
             Err(Error::NotInstalled(_)) => Update::Gone,
             Err(_) if !Store::new(paths).file(&record.id).exists() => Update::Gone,
             Err(e) => {
-                eprintln!("{} wasn't updated: {e}", record.name);
+                log_error("an app wasn't updated", &e);
                 return Update::Failed;
             }
         };

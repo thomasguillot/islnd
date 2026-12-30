@@ -104,6 +104,7 @@ impl Driver {
         tab.click(&tab.site, "sized");
         self.until(|| self.popups().len() == 1);
         let popup = self.popups()[0].clone();
+        self.until(|| js(&popup.site, "location.pathname+document.readyState") == "/popupcomplete");
         self.close_tab(&self.tab_ids()[1]);
         self.until(|| self.tab_ids().len() == 1);
         js(

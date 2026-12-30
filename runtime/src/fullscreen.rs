@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 
+use islnd_core::log;
 use objc2::{MainThreadMarker, MainThreadOnly, Message, rc::Retained};
 use objc2_app_kit::{
     NSBackingStoreType, NSBox, NSBoxType, NSColor, NSFont, NSPanel, NSStandardKeyBindingResponding,
@@ -98,7 +99,7 @@ fn leave(view: &WKWebView) {
     let view = view.retain();
     later(HANGS_AFTER.as_secs_f64(), move || {
         if fills(&view) {
-            eprintln!("a page hangs and keeps the screen, so it is ended");
+            log("a page hangs and keeps the screen, so it is ended");
             private::end_process(&view);
         }
     });

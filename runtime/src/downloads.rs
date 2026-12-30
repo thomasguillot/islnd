@@ -5,7 +5,7 @@ use std::{
 };
 
 use block2::DynBlock;
-use islnd_core::free_name;
+use islnd_core::{free_name, log_error};
 use objc2::{
     MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
@@ -258,7 +258,7 @@ fn begin(download: &WKDownload, suggested: &str, refused: bool) -> Option<PathBu
                 Some(file)
             }
             Err(e) => {
-                eprintln!("can't download to {}: {e}", folder.display());
+                log_error("can't start a download", &e);
                 None
             }
         }
@@ -279,7 +279,7 @@ fn end(download: &WKDownload, complete: bool) {
                     State::Saved(path, now)
                 }
                 Err(e) => {
-                    eprintln!("can't keep the download: {e}");
+                    log_error("can't keep a download", &e);
                     State::Failed(now)
                 }
             },

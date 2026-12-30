@@ -517,6 +517,7 @@ impl SiteDelegate {
     ) {
         let request = unsafe { action.request() };
         if send {
+            self.note_asked(action, &request);
             self.expect(webview, action, &request);
             return answer.give(WKNavigationActionPolicy::Allow);
         }
