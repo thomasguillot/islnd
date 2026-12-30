@@ -63,7 +63,7 @@ impl Driver {
         for (name, kinds) in [
             (
                 "a banner with no way to reject at once stays",
-                &["only", "choices", "notice", "unknown"][..],
+                &["only", "settings", "notice", "unknown"][..],
             ),
             (
                 "what costs money or isn't about cookies stays",
@@ -87,7 +87,9 @@ impl Driver {
             ("nor what can't be seen", &["behind", "covered"]),
             (
                 "nor what stands for something else",
-                &["label", "labeled", "link", "drawn", "base", "compose"],
+                &[
+                    "label", "publish", "labeled", "link", "drawn", "base", "compose",
+                ],
             ),
             (
                 "a page that breaks the script hears nothing",

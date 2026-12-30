@@ -42,6 +42,18 @@
       press("#onetrust-accept-btn-handler", "accepted", onetrust);
       press("#onetrust-pc-btn-handler", "opened");
     },
+    settings() {
+      banner("onetrust-banner-sdk", `${accept}<button id="onetrust-pc-btn-handler">Cookie settings</button>`);
+      document.querySelector("#onetrust-pc-btn-handler").onclick = () =>
+        setTimeout(() => {
+          banner(
+            "onetrust-consent-sdk",
+            `<input type="checkbox" class="category-switch-handler" checked>
+             <button class="save-preference-btn-handler">Accept all and save</button>`,
+          );
+          press(".save-preference-btn-handler", "accepted");
+        }, 1500);
+    },
     slow() {
       banner("cookie-notice", '<button id="cookie-notice-reject">Reject</button>');
       press("#cookie-notice-reject", "rejected");
@@ -167,6 +179,10 @@
       document.body.insertAdjacentHTML("beforeend", '<button id="delete">Delete</button>');
       banner("onetrust-banner-sdk", '<label id="onetrust-reject-all-handler" for="delete">Reject all</label>');
       press("#delete", "deleted");
+    },
+    publish() {
+      document.body.insertAdjacentHTML("beforeend", '<form method="post" action="/sent"><button id="go">Publish</button></form>');
+      banner("onetrust-banner-sdk", '<label id="onetrust-reject-all-handler" for="go">Reject all</label>');
     },
     labeled() {
       document.body.insertAdjacentHTML("beforeend", '<button id="delete">Delete</button>');
