@@ -181,7 +181,6 @@ fn report_unreadable(store: &Store) -> Result<ExitCode, String> {
     Ok(code)
 }
 
-// The system folders are only looked at when needed, as finding them writes a test file.
 fn paths() -> Result<Paths, String> {
     let (data, apps) = (folder("ISLND_DATA")?, folder("ISLND_APPS")?);
     Ok(match (data, apps) {
