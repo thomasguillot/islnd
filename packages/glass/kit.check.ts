@@ -2,10 +2,10 @@ import type { createMenuController } from "@ui-sdk/react/menu";
 import type { GlassButton } from "./kit/glass-button";
 import type { GlassCard } from "./kit/glass-card";
 import type { GlassDialog, GlassDialogContent } from "./kit/glass-dialog";
-import type { announceGlass } from "./kit/engine";
+import type { announceGlass, GLOW, GLOW_SMALL } from "./kit/engine";
 import type { drawDom } from "./kit/dom-snapshot";
 import type { GlassInput } from "./kit/glass-input";
-import type { GLASS_CSS } from "./kit/glass-layer";
+import type { GLASS_CSS, GlassLayer } from "./kit/glass-layer";
 import type { GlassMenu, GlassMenuContent, GlassMenuItem, GlassMenuTrigger } from "./kit/glass-menu";
 import type { CARD, CSS, surfaceCard } from "./kit/glass-popup";
 import type { FROSTED, PANEL_DARK } from "./kit/glass-surface";
@@ -19,6 +19,8 @@ type Real = {
   createMenuController: typeof createMenuController;
   drawDom: typeof drawDom;
   announceGlass: typeof announceGlass;
+  GLOW: typeof GLOW;
+  GLOW_SMALL: typeof GLOW_SMALL;
   glassTokens: typeof glassTokens;
   GlassButton: typeof GlassButton;
   GlassCard: typeof GlassCard;
@@ -26,6 +28,7 @@ type Real = {
   GlassDialogContent: typeof GlassDialogContent;
   GlassInput: typeof GlassInput;
   GLASS_CSS: typeof GLASS_CSS;
+  GlassLayer: typeof GlassLayer;
   GlassMenu: typeof GlassMenu;
   GlassMenuContent: typeof GlassMenuContent;
   GlassMenuItem: typeof GlassMenuItem;
@@ -69,6 +72,6 @@ type Props = {
 export const missing: [Names, Props] extends [never, never] ? true : [Names, Props] = true;
 
 /** The kit's own values and functions have to fit what is declared. */
-type Values = "drawDom" | "announceGlass" | "glassTokens" | "GLASS_CSS" | "CARD" | "POPUP_CSS" | "FROSTED" | "PANEL_DARK";
+type Values = "drawDom" | "announceGlass" | "GLOW" | "GLOW_SMALL" | "glassTokens" | "GLASS_CSS" | "CARD" | "POPUP_CSS" | "FROSTED" | "PANEL_DARK";
 declare const real: Real;
 export const fits: () => Pick<Declared, Values> = () => real;

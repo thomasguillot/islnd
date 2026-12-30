@@ -5,10 +5,12 @@
   color-scheme: light;
   --dry-sand: #faf0d8;
   --wet-sand: #f5e6bf;
-  --sand-hover: #f0e0b6;
   --sand-line: #e0d1a8;
   --sand-edge: #8a7a4f;
   --sand-shadow: #c7a765;
+  --glass-edge: #7d7972;
+  --glass-bad: #6e0e09;
+  --accent: #186a7f;
   --ink: #1c1b19;
   --muted: #575140;
   --error: #a32018;

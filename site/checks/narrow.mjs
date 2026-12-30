@@ -1,10 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright-core";
-import { PNG } from "pngjs";
-import { apca, toRgb } from "../../packages/ui/src/contrast.fixture.ts";
+import { toRgb } from "../../packages/ui/src/contrast.fixture.ts";
+import { lowestContrast, pixels, setMedia, within } from "./pixels.mjs";
+import { serve } from "./serve.mjs";
 
 const widths = Array.from({ length: 81 }, (_, index) => 320 + index);
 const partsPerBrowser = 4;
@@ -13,34 +10,7 @@ const clearance = 8;
 const leastContrast = 75;
 const deepWater = ["#125f73", "#146378"].map(toRgb);
 
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
-const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
-const server = createServer(async (request, response) => {
-  const path = normalize(new URL(request.url, "http://localhost").pathname);
-  try {
-    const file = join(dist, path === "/" ? "index.html" : path);
-    const body = await readFile(file);
-    response.writeHead(200, { "content-type": types[extname(file)] });
-    response.end(body);
-  } catch {
-    response.writeHead(404).end();
-  }
-});
-await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-const address = `http://127.0.0.1:${server.address().port}/`;
-
-const pixels = async (page) => PNG.sync.read(await page.screenshot());
-
-function* within(image, box, margin) {
-  const bottom = Math.min(image.height, Math.ceil(box.bottom + margin));
-  const right = Math.min(image.width, Math.ceil(box.right + margin));
-  for (let y = Math.max(0, Math.floor(box.top - margin)); y < bottom; y++) {
-    for (let x = Math.max(0, Math.floor(box.left - margin)); x < right; x++) {
-      const at = (y * image.width + x) * 4;
-      yield [image.data[at], image.data[at + 1], image.data[at + 2]];
-    }
-  }
-}
+const { address, close } = await serve();
 
 const isDeep = (color) => deepWater.some((water) => water.every((value, at) => Math.abs(value - color[at]) <= 2));
 
@@ -48,13 +18,14 @@ async function measure(page, width) {
   await page.setViewportSize({ width, height: 800 });
   await page.goto(address);
   await page.locator(".water.hero.live").waitFor();
+  await page.locator(".button.is-clear[data-glass-ready]").waitFor();
   await page.evaluate(() => document.fonts.ready);
 
   const boxes = await page.evaluate(() => {
     const plain = ({ top, bottom, left, right }) => ({ top, bottom, left, right });
     const textOf = (element) => {
       const range = document.createRange();
-      range.selectNodeContents(element);
+      range.selectNodeContents(element.lastChild);
       return [...range.getClientRects()].map(plain);
     };
     const hex = (element) =>
@@ -87,8 +58,7 @@ async function measure(page, width) {
   await page.addStyleTag({ content: ".intro .facts, .intro .button { color: transparent !important; transition: none !important }" });
   const ground = await pixels(page);
   for (const { name, color, text } of boxes) {
-    let lowest = Infinity;
-    for (const box of text) for (const behind of within(ground, box, 0)) lowest = Math.min(lowest, apca(toRgb(color), behind));
+    const lowest = lowestContrast(ground, color, text);
     if (lowest < leastContrast) problems.push(`${name}: APCA ${lowest.toFixed(1)}`);
   }
   return problems;
@@ -102,7 +72,8 @@ await Promise.all(
     const left = [...widths];
     await Promise.all(
       Array.from({ length: partsPerBrowser }, async () => {
-        const page = await browser.newPage({ reducedMotion: "reduce" });
+        const page = await browser.newPage({ reducedMotion: "reduce", bypassCSP: true });
+        await setMedia(page, true, false);
         for (let width = left.shift(); width; width = left.shift()) {
           for (const problem of await measure(page, width)) failures.push(`${type.name()} ${width} ${problem}`);
         }
@@ -111,7 +82,7 @@ await Promise.all(
     await browser.close();
   }),
 );
-server.close();
+close();
 
 console.log(failures.sort().join("\n"));
 console.log(`${widths.length} widths in Chromium and WebKit, ${failures.length} problems, ${Math.round((Date.now() - started) / 1000)} s`);

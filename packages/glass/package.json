@@ -4,12 +4,17 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": "./src/index.ts",
-    "./glass.css": "./glass.css"
+    "./glass.css": "./glass.css",
+    "./page": "./src/page.ts",
+    "./page.css": "./page.css"
   },
   "scripts": {
-    "build:css": "tailwindcss --input tailwind.css --output kit.css",
+    "build:css": "tailwindcss --input tailwind.css --output kit.css && tailwindcss --input tailwind-page.css --output kit-page.css",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit --project tsconfig.kit.json"
   },

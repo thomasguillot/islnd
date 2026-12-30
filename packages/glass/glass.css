@@ -1,5 +1,7 @@
 @import "./kit.css";
 @import "./kit-runtime.css";
+@import "./kit-popup.css";
+@import "./field.css";
 
 [data-glass-host]:focus-visible,
 .glass-switch button:focus-visible,
@@ -57,47 +59,6 @@
 
 .glass-button[aria-disabled="true"] {
   opacity: var(--faded);
-}
-
-.glass-field {
-  height: 2.5rem !important;
-  color: var(--ink);
-  font-size: inherit;
-}
-
-.glass-field::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border: 1px solid var(--glass-edge);
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-.glass-field:has([aria-invalid="true"])::after {
-  border-color: var(--glass-bad);
-}
-
-.glass-field:has(:focus-visible)::after {
-  border: 2px solid var(--accent);
-}
-
-.glass-field:has([aria-invalid="true"]:focus-visible)::after {
-  border-color: var(--glass-bad);
-}
-
-.glass-field input {
-  height: 100%;
-  outline: 0;
-  font-weight: inherit;
-}
-
-.glass-field input::placeholder {
-  color: var(--sub);
-}
-
-.glass-field input::-webkit-search-cancel-button {
-  appearance: none;
 }
 
 .glass-switch {

@@ -9,10 +9,11 @@ pnpm --filter @islnd/site build     # type check, then build into site/dist
 pnpm --filter @islnd/site preview
 pnpm --filter @islnd/site test
 pnpm --filter @islnd/site lint
+pnpm --filter @islnd/site check:glass   # builds, then checks how the glass takes over, its contrast and its stillness
 pnpm --filter @islnd/site check:narrow  # builds, then measures the hero at every width from 320 to 400 px
 ```
 
-`check:narrow` needs Playwright's Chromium and WebKit on the machine.
+`check:glass` and `check:narrow` need Playwright's Chromium and WebKit on the machine.
 
 ## Where things are
 
@@ -27,6 +28,8 @@ pnpm --filter @islnd/site check:narrow  # builds, then measures the hero at ever
 | `src/lib/shader.ts` | Fills the shapes and sizes into the shader. |
 | `src/scripts/sea.ts` | Runs the water, the ball and the island a visitor makes. |
 | `src/scripts/water.glsl` | The water. |
+| `src/glass/` | The parts of the page that are made of the glass components in `packages/glass`. |
+| `src/scripts/glass.ts` | Loads the glass when the page is idle and the part is near. |
 | `src/scripts/maker.ts` | Keeps the icon, window and Dock in step with the fields. |
 
 Icons are drawn by the app's own icon maker, from `packages/ui`.
@@ -43,6 +46,20 @@ The coasts come from the same formulas in `water.glsl` and `coast.ts`, so the st
 - Without JavaScript or WebGL 2, the still drawing stays.
 - With Reduce transparency on, the buttons use solid colors. Safari doesn't report this setting.
 
+## How the glass works
+
+The two buttons on the sea, the two fields and the Dock use the same components as islnd's own window, from `packages/glass`. They need React and WebGL 2, so they come last:
+
+1. The build writes each part into the page as plain HTML (`htmlOf`). `buttons.css` and `maker.css` give it a look close to the glass, so the page is complete without a script.
+2. Once the page has loaded and is idle, `glass.ts` loads React and the glass for the parts near the screen. Without WebGL 2 nothing more is loaded.
+3. React takes over the HTML that is there. Nothing moves, and what was typed stays. On the buttons the plain look fades into the glass.
+
+Astro's own `client:` directives aren't used, as they write inline scripts and styles, which the policy refuses.
+
+The sea tells the clear button on every fifth frame that the water has moved, and only then does the glass look again. Drawing it 20 times a second would cost more than the sea itself.
+
+The app windows on the page are pictures, so their top row is drawn in CSS, with the values of the real one in `runtime/ui`.
+
 ## Content security policy
 
 `public/_headers` sends this header with every response on Spacefast. Another host needs it set there:
@@ -51,7 +68,7 @@ The coasts come from the same formulas in `water.glsl` and `coast.ts`, so the st
 Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 ```
 
-The build writes no inline scripts, style elements or style attributes, so keep `inlineStylesheets` and `assetsInlineLimit` as they are in `astro.config.ts`. `data:` is needed for the icons, which are SVG images.
+The build writes no inline scripts, style elements or style attributes, and `htmlOf` removes the ones that the glass components bring, so keep `inlineStylesheets` and `assetsInlineLimit` as they are in `astro.config.ts`. `data:` is needed for the icons, which are SVG images.
 
 The site makes no requests to other servers, sets no cookies and has no analytics.
 
@@ -65,4 +82,4 @@ Indexing is blocked for now. To allow it, set `indexable` to `true` in `src/site
 
 ## Licenses
 
-The licenses for the fonts and symbols are in `public/licenses`.
+The licenses for the fonts, the symbols, the glass and React are in `public/licenses`.

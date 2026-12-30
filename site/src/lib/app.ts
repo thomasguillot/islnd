@@ -1,11 +1,12 @@
 import { hostOf, readAddress } from "@islnd/ui/address";
 import { letterOf } from "@islnd/ui/letters";
 import type { TileColor } from "@islnd/ui/palette";
+import { demo } from "./demo";
+
+export { demo };
 
 export type App = { host: string; symbol: string; color: TileColor };
 export type Chosen = { name: boolean; symbol: boolean; color: boolean };
-
-export const demo = { host: "postcard.example", name: "Postcard", symbol: "envelope", color: "red" } as const;
 
 const suggestedColors: TileColor[] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "graphite"];
 const longestName = 24;
