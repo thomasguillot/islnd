@@ -257,6 +257,18 @@ describe("a custom color", () => {
     expect(hex().value).toBe("#1a2b3c");
   });
 
+  test("typed with three digits gives its hue to a press in the area", async () => {
+    const { user } = await start();
+    await open(user, "Red");
+    await user.clear(hex());
+    await user.type(hex(), "#0f0");
+    const area = sheet().getByRole("group", { name: "Custom color" }).querySelector<HTMLElement>(".color-area")!;
+    area.setPointerCapture = () => undefined;
+    vi.spyOn(area, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    fireEvent(area, new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 50, clientY: 0 }));
+    expect(hex().value).toBe("#80ff80");
+  });
+
   test("that the app has is found again after another swatch, and is no change", async () => {
     backend.appDetails.mockImplementation(async () => ({
       app: library.apps[0]!,

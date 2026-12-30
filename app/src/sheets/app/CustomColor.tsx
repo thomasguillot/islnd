@@ -1,6 +1,6 @@
 import { TextField } from "@islnd/glass";
 import type { HexColor } from "@islnd/ui";
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { canBeHex, readHex, toHex, toHsv, type Hsv } from "../../icon/hsv";
 
@@ -23,16 +23,23 @@ export function CustomColor({ color, onChange }: Props) {
   // Kept beside the color, as black and gray say nothing about the hue.
   const hsv = toHex(held) === color ? held : toHsv(color, held.hue);
   const isInvalid = typed !== null && (isLeft ? !readHex(typed, true) : !canBeHex(typed));
+  // A press takes focus from the field and picks a color before React has drawn the field's.
+  const latest = useRef(hsv);
+  useLayoutEffect(() => {
+    latest.current = hsv;
+  });
 
   function move(more: Partial<Hsv>) {
-    const next = { ...hsv, ...more };
+    const next = { ...latest.current, ...more };
+    latest.current = next;
     setHeld(next);
     setTyped(null);
     onChange(toHex(next));
   }
 
   function take(next: HexColor) {
-    setHeld(toHsv(next, hsv.hue));
+    latest.current = toHsv(next, latest.current.hue);
+    setHeld(latest.current);
     onChange(next);
   }
 
@@ -57,7 +64,7 @@ export function CustomColor({ color, onChange }: Props) {
     if (!arrow || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     const [key, way] = arrow;
-    const percent = Math.round(hsv[key] * 100) + way * (event.shiftKey ? 10 : 1);
+    const percent = Math.round(latest.current[key] * 100) + way * (event.shiftKey ? 10 : 1);
     inputs[key].current!.focus();
     move({ [key]: Math.min(100, Math.max(0, percent)) / 100 });
   }
