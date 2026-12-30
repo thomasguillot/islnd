@@ -49,7 +49,7 @@ mod watcher;
 mod window;
 mod zoom;
 
-use std::{fs::File, time::Duration};
+use std::{fs::File, io::ErrorKind, time::Duration};
 
 use islnd_core::{AppId, AppRecord, Error, Paths, Store, hold_open, log, log_error, log_panics};
 use objc2::MainThreadMarker;
@@ -59,7 +59,6 @@ use tauri::{App, RunEvent};
 
 /// How long to wait for islnd to finish changing this app.
 const PATIENCE: Duration = Duration::from_secs(10);
-const MISSING: &str = "This app's settings are missing. Open islnd to repair it.";
 
 fn main() {
     log_panics();
@@ -68,11 +67,28 @@ fn main() {
         Ok((record, held)) => run(record, held),
         Err(reason) => {
             log_error("can't start", &reason);
-            match reason {
-                Error::Changing => stop(&reason.to_string(), mtm),
-                _ => stop(MISSING, mtm),
-            }
+            stop(&explained(&reason), mtm);
         }
+    }
+}
+
+/// What to tell the person. It only names a way out that islnd has.
+fn explained(reason: &Error) -> String {
+    let start_again = "islnd can't repair it. Delete it in islnd, then add the website again.";
+    match reason {
+        Error::Changing => reason.to_string(),
+        Error::InvalidId => "Part of this app is damaged. Open islnd to repair it.".to_owned(),
+        Error::Io(e) if e.kind() == ErrorKind::NotFound => {
+            format!("This app's settings are missing. {start_again}")
+        }
+        Error::Format(_)
+        | Error::InvalidName(_)
+        | Error::InvalidAddress(_)
+        | Error::DesignTooLarge
+        | Error::UnreadableDesign => {
+            format!("This app's settings can't be read. {start_again}")
+        }
+        _ => "This app couldn't be started. Try again in a moment.".to_owned(),
     }
 }
 
@@ -189,6 +205,22 @@ fn open(app: &mut App, record: AppRecord) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_islnd_can_do_is_promised() {
+        let said = |reason: Error| {
+            let text = explained(&reason);
+            (text.contains("to repair it"), text.contains("Delete it"))
+        };
+        let io = |kind: ErrorKind| Error::Io(kind.into());
+        assert_eq!(said(Error::InvalidId), (true, false));
+        assert_eq!(said(io(ErrorKind::NotFound)), (false, true));
+        assert_eq!(said(Error::Format("cut".into())), (false, true));
+        assert_eq!(said(Error::InvalidAddress("x".into())), (false, true));
+        assert_eq!(said(io(ErrorKind::PermissionDenied)), (false, false));
+        assert_eq!(said(Error::Changing), (false, false));
+        assert!(!explained(&Error::InvalidAddress("me.test".into())).contains("me.test"));
+    }
 
     #[test]
     fn the_top_row_may_call_every_command_and_little_else() {
