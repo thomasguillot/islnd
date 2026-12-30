@@ -4,7 +4,7 @@ use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{NSApplication, NSPrintInfo};
 use objc2_web_kit::WKWebView;
 
-use crate::{closing, field, input, links, opening, site, window, zoom};
+use crate::{closing, delegate::Step, field, input, links, opening, site, window, zoom};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Action {
@@ -68,8 +68,8 @@ impl Now {
             asking,
             tabs_on,
             tabs,
-            can_go_back: page.is_some_and(|page| unsafe { page.canGoBack() }),
-            can_go_forward: page.is_some_and(|page| unsafe { page.canGoForward() }),
+            can_go_back: page.is_some_and(|page| can_step(page, Step::Back)),
+            can_go_forward: page.is_some_and(|page| can_step(page, Step::Forward)),
             on_web_page: page.is_some_and(links::is_on_web),
             can_find_again: field::can_find_again(),
             zoom: zoom::now(),
@@ -175,9 +175,20 @@ pub fn on_page(action: Action, page: &WKWebView) {
         Action::OpenInBrowser => links::open_in_browser(page),
         Action::Print => print(page),
         Action::Reload => unsafe { drop(page.reload()) },
-        Action::Back => unsafe { drop(page.goBack()) },
-        Action::Forward => unsafe { drop(page.goForward()) },
+        Action::Back => step(page, Step::Back),
+        Action::Forward => step(page, Step::Forward),
         _ => {}
+    }
+}
+
+fn can_step(page: &WKWebView, step: Step) -> bool {
+    site::id_of(page).and_then(|id| site::read_site(id, |site| site.attached.can_step(step)))
+        == Some(true)
+}
+
+fn step(page: &WKWebView, step: Step) {
+    if let Some(id) = site::id_of(page) {
+        site::read_site(id, |site| site.attached.step(step));
     }
 }
 

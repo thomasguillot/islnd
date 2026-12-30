@@ -17,10 +17,14 @@ use super::{
 const STOPPED: &str = "This page stopped working.";
 
 impl Driver {
-    pub fn crashes(&self) {
+    fn start_blocking(&self) {
         self.compile("rules", RULES.to_owned());
         name_lists(&["rules"]);
         self.wait("blocking is on", || self.has_shield());
+    }
+
+    pub fn crashes(&self) {
+        self.start_blocking();
         self.by_itself("/crash", "a page that crashes by itself");
         self.by_itself("/crash-frame", "a page with a frame that crashes");
         self.abandoned();
@@ -29,6 +33,12 @@ impl Driver {
         self.form_on_its_way();
         self.form_and_history();
         self.form_and_turning_off();
+    }
+
+    pub fn crashes_and_history(&self) {
+        self.start_blocking();
+        self.form_and_moves();
+        self.back_from_our_page();
     }
 
     fn end_program(&self) {
@@ -210,6 +220,115 @@ impl Driver {
             tab.has_stopped()
         });
         expect("which a crash doesn't send", posts(), "2");
+        self.close_front();
+    }
+}
+
+impl Driver {
+    fn form_and_moves(&self) {
+        for (name, act) in [
+            ("a jump", "location.hash='a'"),
+            ("pushState", "history.pushState({},'','/pushed')"),
+            ("replaceState", "history.replaceState({},'','/replaced')"),
+        ] {
+            let moved = || {
+                let tab = self.ordered();
+                js(&tab.site, &format!("({act},window.same=1)"));
+                sleep(Duration::from_millis(300));
+                tab
+            };
+            let tab = moved();
+            tab.end_program();
+            self.wait(&format!("after {name} a crash still says so"), || {
+                tab.has_stopped()
+            });
+            expect("with one form sent", posts(), "1");
+            self.click_command("back");
+            self.wait("Back once leads to the form", || tab.title() == "Order");
+            expect("without sending it", posts(), "1");
+            self.close_front();
+
+            let tab = moved();
+            js(&tab.site, "(location.href='/two',1)");
+            self.until(|| tab.title() == "Second page");
+            js(&tab.site, "(history.back(),1)");
+            self.until(|| tab.title() == "Thank you");
+            let before = posts();
+            tab.end_program();
+            self.wait(&format!("also back at the place {name} made"), || {
+                tab.has_stopped()
+            });
+            expect("with none sent by the crash", posts(), &before);
+            self.close_front();
+
+            let tab = moved();
+            self.until(|| self.has_shield());
+            self.turn_off();
+            self.until(|| !self.has_shield());
+            sleep(Duration::from_millis(1000));
+            expect(
+                &format!("after {name} turning blocking off leaves the page"),
+                format!(
+                    "{} {}",
+                    js(&tab.site, "document.title+window.same"),
+                    posts()
+                ),
+                "Thank you1 1",
+            );
+            self.close_front();
+            self.ask_again();
+        }
+    }
+
+    fn back_from_our_page(&self) {
+        let tab = self.ordered();
+        tab.end_program();
+        self.until(|| tab.has_stopped());
+        self.click_command("back");
+        self.wait("Back once from our page leads to the form", || {
+            tab.title() == "Order"
+        });
+        expect("which isn't sent", posts(), "1");
+        self.click_command("forward");
+        self.wait("Forward opens our page or its address", || {
+            tab.has_stopped() || tab.title() == "Thank you"
+        });
+        expect("still without the form", posts(), "1");
+        self.close_front();
+
+        let tab = self.ordered();
+        tab.end_program();
+        self.until(|| tab.has_stopped());
+        tab.click_at(&tab.site, "document.querySelector('button')", tab.top);
+        self.until(|| tab.title() == "Thank you");
+        self.click_command("back");
+        self.wait("so does Back after our button", || tab.title() == "Order");
+        expect("without sending either", posts(), "1");
+        self.close_front();
+
+        let tab = self.open_tab();
+        tab.open("/two");
+        tab.end_program();
+        self.until(|| tab.title() == "Second page");
+        tab.end_program();
+        self.until(|| tab.has_stopped());
+        self.click_command("back");
+        self.wait("Back once leaves an ordinary page that crashed", || {
+            tab.title().starts_with("Home")
+        });
+        self.close_front();
+
+        let tab = self.open_tab();
+        tab.end_program();
+        self.until(|| tab.title().starts_with("Home"));
+        tab.end_program();
+        self.until(|| tab.has_stopped());
+        sleep(Duration::from_millis(300));
+        expect(
+            "with nothing before it, Back is off",
+            self.row(),
+            "true true false",
+        );
         self.close_front();
     }
 }

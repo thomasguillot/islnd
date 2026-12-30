@@ -186,6 +186,7 @@ fn start_with_a_page(app: AppHandle) {
                     "unread" => driver.unread(),
                     "blocking" => driver.blocking(),
                     "crashes" => driver.crashes(),
+                    "crashes_and_history" => driver.crashes_and_history(),
                     "still_off" => driver.still_off(),
                     "cut" => driver.cut(),
                     "damaged_middle" | "damaged_end" => driver.damaged(),

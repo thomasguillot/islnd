@@ -63,9 +63,14 @@ pub struct Ivars {
     /// What was asked for and isn't on screen yet, and how many times something was.
     arriving: RefCell<Option<Arriving>>,
     loads: Cell<u32>,
-    /// The places in the history whose page answered a form.
-    forms: RefCell<Vec<Retained<WKBackForwardListItem>>>,
+    /// Whether the page on screen answered a form, and the places in the history of such pages.
+    is_form: Cell<bool>,
+    forms: RefCell<Vec<Place>>,
+    /// The places that a page of ours stands in for. Back and Forward skip them.
+    replaced: RefCell<Vec<Place>>,
 }
+
+type Place = Retained<WKBackForwardListItem>;
 
 #[derive(Clone)]
 struct Arriving {
@@ -101,10 +106,11 @@ define_class!(
         fn changed(
             &self,
             _key: Option<&NSString>,
-            _object: Option<&AnyObject>,
+            object: Option<&AnyObject>,
             _change: Option<&NSDictionary<NSString, AnyObject>>,
             _context: *mut c_void,
         ) {
+            guarded((), || self.note_move(object));
             if !self.ivars().push_planned.replace(true) {
                 let _: () = unsafe {
                     msg_send![
@@ -374,7 +380,7 @@ impl SiteDelegate {
         questions::forget(self.ivars().id);
         let before = self.ivars().crashed_at.replace(Some(Instant::now()));
         let is_first = before.is_none_or(|at| at.elapsed() >= CRASHED_AGAIN);
-        if self.has_form(webview) {
+        if self.has_form() {
             self.show_stopped(webview);
         } else if is_first {
             self.load_again(webview);
@@ -423,27 +429,48 @@ impl SiteDelegate {
 
     /// Remembers whether the page that just arrived answered a form.
     fn note_form(&self, webview: &WKWebView) {
-        let arriving = self.ivars().arriving.take();
-        let place = unsafe { webview.backForwardList().currentItem() };
-        let (Some(arriving), Some(place)) = (arriving, place) else {
+        let ivars = self.ivars();
+        let list = unsafe { webview.backForwardList() };
+        let (Some(arriving), Some(place)) = (ivars.arriving.take(), unsafe { list.currentItem() })
+        else {
             return;
         };
-        let mut forms = self.ivars().forms.borrow_mut();
-        if !arriving.from_history {
-            forms.retain(|form| *form != place);
+        let mut forms = ivars.forms.borrow_mut();
+        let mut replaced = ivars.replaced.borrow_mut();
+        let known = unsafe { [list.backList(), list.forwardList()] };
+        let is_known = |place: &Place| known.iter().any(|places| places.containsObject(place));
+        replaced.retain(is_known);
+        let was_form = forms.contains(&place);
+        forms.retain(is_known);
+        let is_form = !gets(&arriving.request) || arriving.from_history && was_form;
+        if is_form {
+            forms.push(place);
         }
-        if !gets(&arriving.request) && !forms.contains(&place) {
+        ivars.is_form.set(is_form);
+    }
+
+    /// A page can make new places in the history without another one arriving.
+    fn note_move(&self, webview: Option<&AnyObject>) {
+        let ivars = self.ivars();
+        let webview = webview.and_then(|webview| webview.downcast_ref::<WKWebView>());
+        if !ivars.is_form.get() || ivars.arriving.borrow().is_some() {
+            return;
+        }
+        let place = webview.and_then(|view| unsafe { view.backForwardList().currentItem() });
+        let mut forms = ivars.forms.borrow_mut();
+        if let Some(place) = place.filter(|place| !forms.contains(place)) {
             forms.push(place);
         }
     }
 
     /// Whether loading once more what is on its way, or else on screen, would send a form again.
-    fn has_form(&self, webview: &WKWebView) -> bool {
-        if let Some(arriving) = &*self.ivars().arriving.borrow() {
-            return !gets(&arriving.request);
-        }
-        let place = unsafe { webview.backForwardList().currentItem() };
-        place.is_some_and(|place| self.ivars().forms.borrow().contains(&place))
+    fn has_form(&self) -> bool {
+        let arriving = self.ivars().arriving.borrow();
+        arriving
+            .as_ref()
+            .map_or(self.ivars().is_form.get(), |arriving| {
+                !gets(&arriving.request)
+            })
     }
 
     /// Loads the page that didn't arrive once more, or the one on screen. A form on its way is
@@ -467,8 +494,33 @@ impl SiteDelegate {
 
     fn show_stopped(&self, webview: &WKWebView) {
         if let Some(url) = self.address(webview) {
-            failure::show_instead(webview, &url, failure::stopped_page);
+            self.stand_in(webview, &url, self.replaced(webview));
         }
+    }
+
+    fn stand_in(&self, webview: &WKWebView, url: &NSURL, replaced: Vec<Place>) {
+        self.ivars().replaced.borrow_mut().extend(replaced);
+        failure::show_instead(webview, url, failure::stopped_page);
+    }
+
+    /// The place of the page on screen, if it is the one that failed. A form's answer can have made
+    /// more of them, and each would send the form.
+    fn replaced(&self, webview: &WKWebView) -> Vec<Place> {
+        let arriving = self.ivars().arriving.borrow();
+        let is_other = arriving
+            .as_ref()
+            .is_some_and(|arriving| gets(&arriving.request));
+        let list = unsafe { webview.backForwardList() };
+        let Some(place) = unsafe { list.currentItem() }.filter(|_| !is_other) else {
+            return Vec::new();
+        };
+        let mut places = vec![place];
+        if self.ivars().is_form.get() {
+            let forms = self.ivars().forms.borrow();
+            let before = unsafe { list.backList() }.to_vec().into_iter().rev();
+            places.extend(before.take_while(|place| forms.contains(place)));
+        }
+        places
     }
 
     /// The page crashed again. Loads it without the rules if they are to blame.
@@ -477,9 +529,11 @@ impl SiteDelegate {
             return;
         };
         let (id, load) = (self.ivars().id, self.ivars().loads.get());
-        let page = url.clone();
+        let (page, replaced) = (url.clone(), self.replaced(webview));
         blocking::examine(blocking::lists(), &url, move |verdict| {
-            site::read_site(id, |site| site.attached.judged(load, &page, verdict));
+            site::read_site(id, |site| {
+                site.attached.judged(load, &page, replaced, verdict)
+            });
         });
     }
 
@@ -560,6 +614,12 @@ fn is_attachment(response: &NSHTTPURLResponse) -> bool {
     })
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Step {
+    Back,
+    Forward,
+}
+
 /// A webview with its delegate. Drop it before closing the webview.
 pub struct Attached {
     pub webview: Retained<WKWebView>,
@@ -583,7 +643,9 @@ impl Attached {
             crashed_at: Cell::new(None),
             arriving: RefCell::default(),
             loads: Cell::new(0),
+            is_form: Cell::new(false),
             forms: RefCell::default(),
+            replaced: RefCell::default(),
         });
         let delegate: Retained<SiteDelegate> = unsafe { msg_send![super(delegate), init] };
         unsafe {
@@ -620,21 +682,59 @@ impl Attached {
     }
 
     pub fn has_form(&self) -> bool {
-        self.delegate.has_form(&self.webview)
+        self.delegate.has_form()
     }
 
     /// Goes on after a crash, unless something else was loaded meanwhile. The web view has forgotten
     /// its page by now.
-    fn judged(&self, load: u32, page: &NSURL, verdict: Verdict) {
+    fn judged(&self, load: u32, page: &NSURL, replaced: Vec<Place>, verdict: Verdict) {
         if self.delegate.ivars().loads.get() != load {
             return;
         }
         if verdict == Verdict::Passed {
-            failure::show_instead(&self.webview, page, failure::stopped_page);
+            self.delegate.stand_in(&self.webview, page, replaced);
         } else {
             let request = NSURLRequest::requestWithURL(page);
             unsafe { self.webview.loadRequest(&request) };
         }
+    }
+
+    /// Whether there is a page to go back to, or forward.
+    pub fn can_step(&self, step: Step) -> bool {
+        self.skipping(step).map_or_else(
+            || match step {
+                Step::Back => unsafe { self.webview.canGoBack() },
+                Step::Forward => unsafe { self.webview.canGoForward() },
+            },
+            |place| place.is_some(),
+        )
+    }
+
+    pub fn step(&self, step: Step) {
+        match (self.skipping(step), step) {
+            (Some(place), _) => {
+                if let Some(place) = place {
+                    unsafe { self.webview.goToBackForwardListItem(&place) };
+                }
+            }
+            (None, Step::Back) => unsafe { drop(self.webview.goBack()) },
+            (None, Step::Forward) => unsafe { drop(self.webview.goForward()) },
+        }
+    }
+
+    /// Where a step leads that has to skip a place, if there is anywhere.
+    fn skipping(&self, step: Step) -> Option<Option<Place>> {
+        let list = unsafe { self.webview.backForwardList() };
+        let replaced = self.delegate.ivars().replaced.borrow();
+        let mut places = match step {
+            Step::Back => unsafe { list.backList() }.to_vec(),
+            Step::Forward => unsafe { list.forwardList() }.to_vec(),
+        };
+        if step == Step::Back {
+            places.reverse();
+        }
+        let skips = places.first().is_some_and(|place| replaced.contains(place));
+        skips.then(|| places.into_iter().find(|place| !replaced.contains(place)))
     }
 
     pub fn load_again(&self) {

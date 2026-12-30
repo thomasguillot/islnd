@@ -286,7 +286,7 @@ impl Driver {
         self.wait("and comes back", || self.has_shield());
     }
 
-    fn ask_again(&self) {
+    pub fn ask_again(&self) {
         self.change_record(|record| record.blocking_asked += 1);
     }
 
