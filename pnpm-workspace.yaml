@@ -2,5 +2,7 @@ packages:
   - "app"
   - "packages/*"
   - "site"
+
 allowBuilds:
-  esbuild: true
+  "@parcel/watcher": false
+  esbuild: false
