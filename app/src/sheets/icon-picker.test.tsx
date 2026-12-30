@@ -1,11 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { svgDataUrl, tileSvg } from "@islnd/ui";
 import { colorFor } from "../icon/choice";
 import { anApp } from "../test/apps";
 import { backend, isOn, library, renderPage, resetBackend } from "../test/page";
 import { passTime } from "../test/time";
 import { aPicture } from "../test/pictures";
+
+beforeAll(() => import("./app/IconSheet"));
 
 beforeEach(() => {
   resetBackend(anApp("Gmail"));
