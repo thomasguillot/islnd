@@ -91,6 +91,7 @@ export function AppSheet({ app, preset, iconSet, blockLists, refresh, onDone, on
           blockLists={blockLists}
           draft={draft}
           work={work}
+          isPicking={isPicking}
           onChangeIcon={() => setPicking(true)}
           onCancel={leave}
           onUnchanged={onClose}

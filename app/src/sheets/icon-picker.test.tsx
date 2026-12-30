@@ -34,6 +34,7 @@ async function start() {
 
 async function make(user: Awaited<ReturnType<typeof start>>["user"]) {
   await user.click(sheet().getByRole("button", { name: "Save" }));
+  passTime(600);
   await user.click(sheet().getByRole("button", { name: "Make app" }));
   await waitFor(() => expect(backend.makeApp).toHaveBeenCalled());
   return backend.makeApp.mock.calls.at(-1)![0];
@@ -123,6 +124,27 @@ describe("the sheet on the sheet", () => {
     expect(drawing()).toBe(before);
     expect(sheet().getByRole<HTMLInputElement>("textbox", { name: "Name" }).value).toBe("example.com");
   });
+});
+
+test("Cancel doesn't bring back a question to the site that nobody waits for", async () => {
+  const { user } = renderPage();
+  await user.click(await screen.findByRole("button", { name: "New app" }));
+  backend.lookUpSite.mockReturnValue(new Promise(() => undefined));
+  await user.type(sheet().getByRole("combobox"), "example.com{Enter}");
+  const address = sheet().getByRole<HTMLInputElement>("textbox", { name: "Address" });
+  const goTo = (to: string) => fireEvent.input(address, { target: { value: to } });
+  const lookAgain = () => sheet().getByRole("button", { name: "Look again" });
+  goTo("mail.google.com");
+  await user.click(sheet().getByRole("button", { name: "Change icon" }));
+  await picker();
+  await user.click(kind("Site"));
+  await user.click(lookAgain());
+  await user.click(sheet().getByRole("button", { name: "Cancel" }));
+  goTo("example.com");
+  await user.click(sheet().getByRole("button", { name: "Change icon" }));
+  await picker();
+  expect(lookAgain().getAttribute("aria-disabled")).toBe("false");
+  expect(sheet().queryByText(/^Asking/)).toBeNull();
 });
 
 describe("a symbol", () => {
@@ -640,6 +662,7 @@ test("an app keeps its icon until another one is chosen", async () => {
   expect(from()).toBe("kept");
   await user.click(color("Red"));
   await user.click(sheet().getByRole("button", { name: "Save" }));
+  passTime(600);
   await user.click(sheet().getByRole("button", { name: "Save" }));
   await waitFor(() => expect(backend.changeApp).toHaveBeenCalledOnce());
   expect(backend.changeApp.mock.calls[0]![1].iconDesign).toMatchObject({ kind: "letter", color: "red" });

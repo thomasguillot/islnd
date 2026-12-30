@@ -37,7 +37,8 @@ knows by the sums in `kit.sha256`.
 - `engine.ts`: color from beside a sheet reaches its rim only as far as the sheet lets
   color through.
 - `glass-lens.tsx`: the lens also shows the pictures of the options it passes, not only
-  their words and inline icons.
+  their words and inline icons. Its rim bends half as far, or those pictures would show a
+  second time along it.
 - `glass-popup.tsx`: no `<style>` element either. `CSS` and `CARD` are exported.
 - `glass-button.tsx`, `glass-input.tsx`: `backdrop` is passed on to the glass, and
   the button's `optics` too.
