@@ -299,11 +299,21 @@ ${[...users].map(([text, by]) => `${line}\n\nUsed by ${by.join(", ")}:\n\n${text
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [first, second] = process.argv.slice(2);
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  if (first === "--check-rust") {
+    try {
+      rustLibrary(toolchain(root));
+    } catch (e) {
+      console.error(e.message);
+      process.exit(1);
+    }
+    process.exit(0);
+  }
   const [out, text] = first === "--about" ? [second, about] : [first, document];
   if (!out) {
-    console.error("Usage: node licenses.mjs [--about] <out>");
+    console.error("Usage: node licenses.mjs [--about] <out>, or --check-rust");
     process.exit(1);
   }
   mkdirSync(dirname(resolve(out)), { recursive: true });
-  writeFileSync(out, text(fileURLToPath(new URL("..", import.meta.url))));
+  writeFileSync(out, text(root));
 }

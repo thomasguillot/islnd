@@ -69,6 +69,7 @@ need git "It comes with the Xcode command line tools."
 need codesign "It comes with macOS."
 need plutil "It comes with macOS."
 need rustc "Install it from https://rustup.rs."
+node "$root/scripts/licenses.mjs" --check-rust || fail "Nothing was built."
 
 # Panic messages and C code carry the paths they were built from, so these are renamed. The
 # later of two that both fit wins.

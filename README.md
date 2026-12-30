@@ -22,7 +22,10 @@ It runs on macOS 13 or later, on Apple silicon.
 ## What you need
 
 - The Xcode command line tools.
-- Rust, from [rustup.rs](https://rustup.rs).
+- Rust, from [rustup.rs](https://rustup.rs). Homebrew's Rust works too, but needs
+  the `rust-src` files, as its own license notice leaves out part of the standard
+  library. They belong in `lib/rustlib/src/rust/library`, in the folder that
+  `rustc --print sysroot` names.
 - Node 22 or later and pnpm.
 - `librsvg`, only to redraw the committed icons: `brew install librsvg`.
 
