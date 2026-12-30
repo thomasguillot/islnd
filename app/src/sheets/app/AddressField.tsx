@@ -66,7 +66,7 @@ export function AddressField({ address, failure, note, isBusy, isFirst, isSettle
 
   function onReturn(event: KeyboardEvent) {
     const isAddress = readAddress(address) !== null;
-    const chosen = found[active] ?? (isAddress ? undefined : found[0]);
+    const chosen = isShown ? (found[active] ?? (isAddress ? undefined : found[0])) : undefined;
     if (!chosen && isSettled) return close();
     event.preventDefault();
     if (chosen) settle(shorten(chosen.url), "return");

@@ -107,6 +107,14 @@ describe("the address", () => {
     expect(sheet().getAllByRole("option")[0]!.getAttribute("aria-selected")).toBe("true");
   });
 
+  test("Return after Escape takes the text as it is, not a suggestion", async () => {
+    const { user, address } = await start();
+    passTime(600);
+    await user.type(address, "goo{Escape}{Enter}");
+    expect(address.value).toBe("goo");
+    expect(sheet().getByRole("alert").textContent).toContain("isn't a web address");
+  });
+
   test("is asked about when it is settled, not while it is typed", async () => {
     const { user, address } = await start();
     await user.type(address, "example.co");
