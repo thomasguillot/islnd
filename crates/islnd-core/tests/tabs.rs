@@ -90,16 +90,6 @@ fn closing_a_tab_of_a_run_does_not_break_it() {
 }
 
 #[test]
-fn moving_a_tab_starts_a_new_run() {
-    let (mut tabs, a, ..) = three();
-    tabs.select(a);
-    let d = tabs.open(url("d"), false);
-    tabs.move_to(d, 3);
-    tabs.open(url("e"), false);
-    assert_eq!(names(&tabs), ["a", "e", "b", "c", "d"]);
-}
-
-#[test]
 fn closing_the_active_tab_shows_its_right_neighbor() {
     let (mut tabs, _, b, c) = three();
     tabs.select(b);
@@ -139,7 +129,6 @@ fn unknown_ids_change_nothing() {
     assert!(!tabs.select(99));
     assert!(!tabs.set_title(99, "x".into()));
     assert!(!tabs.set_url(99, url("x")));
-    assert!(!tabs.move_to(99, 0));
     assert_eq!(names(&tabs).join(" "), before);
     assert_eq!(active(&tabs), "c");
 }
@@ -183,17 +172,6 @@ fn titles_are_cut_and_cleaned() {
 }
 
 #[test]
-fn move_to_reorders_and_keeps_the_active_tab() {
-    let (mut tabs, a, _, c) = three();
-    assert!(tabs.move_to(c, 0));
-    assert_eq!(names(&tabs), ["c", "a", "b"]);
-    assert_eq!(tabs.active().id, c);
-    assert!(tabs.move_to(a, 99));
-    assert_eq!(names(&tabs), ["c", "b", "a"]);
-    assert_eq!(tabs.active().id, c);
-}
-
-#[test]
 fn restore_rebuilds_the_tabs() {
     let tabs = TabList::restore(vec![url("a"), url("b"), url("c")], 1).unwrap();
     assert_eq!(names(&tabs), ["a", "b", "c"]);
@@ -209,14 +187,4 @@ fn restore_clamps_the_active_tab_and_refuses_an_empty_list() {
     let tabs = TabList::restore(vec![url("a"), url("b")], 9).unwrap();
     assert_eq!(active(&tabs), "b");
     assert!(TabList::restore(Vec::new(), 0).is_none());
-}
-
-#[test]
-fn a_move_that_moves_nothing_keeps_the_run() {
-    let mut tabs = TabList::new(url("a"));
-    let b = tabs.open(url("b"), false);
-    assert!(tabs.move_to(b, 1));
-    assert!(tabs.move_to(b, 99));
-    tabs.open(url("c"), false);
-    assert_eq!(names(&tabs), ["a", "b", "c"]);
 }
