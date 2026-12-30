@@ -259,7 +259,8 @@ pub fn received(message: &WKScriptMessage, reply: Reply) {
     };
     let frame = unsafe { message.frameInfo() };
     let is_main = unsafe { frame.isMainFrame() };
-    if is_main && !matches!(said, Message::Close { .. } | Message::Wait { .. }) {
+    let is_news = !matches!(said, Message::Close { .. } | Message::Wait { .. });
+    if is_main && is_news && site::read_site(site, |site| site.is_from_before) == Some(false) {
         session::keep(|state| state.detected.notifications = true);
     }
     let origin = origin(&frame);
@@ -390,6 +391,7 @@ pub fn clicked(key: &str) {
 
 /// A tab shows another page now. One that comes back from the history asks again.
 pub fn left(site: u32) {
+    site::change_site(site, |site| site.is_from_before = false);
     with(|notifier| notifier.recent.leave(site));
     take_waiting(|page| page.site == site);
 }

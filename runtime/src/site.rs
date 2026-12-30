@@ -23,6 +23,8 @@ pub struct Site {
     pub popup: Option<Window>,
     pub stage: Stage,
     pub unread: Unread,
+    /// Its page was there before the app's address changed, so it says nothing about the new one.
+    pub is_from_before: bool,
     pub attached: Attached,
     pub webview: Webview,
 }

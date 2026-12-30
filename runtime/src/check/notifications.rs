@@ -611,6 +611,23 @@ impl Driver {
         self.open("/two");
         title(self, "Inbox", "none");
         self.set_unread(false);
+        self.moved();
+    }
+
+    fn moved(&self) {
+        let seen = || self.state().1.detected.unread_count;
+        self.change_record(|record| record.url.set_host(Some("localhost")).unwrap());
+        self.wait("another host forgets what was detected", || !seen());
+        js(&self.site, "(document.title='Inbox (4)',1)");
+        sleep(Duration::from_millis(400));
+        check("a page from before says nothing about it", !seen(), "");
+        self.open("/notify");
+        self.open("/two");
+        js(&self.site, "(document.title='Inbox (4)',1)");
+        self.wait("one that loads after it does", seen);
+        self.change_record(|record| record.url.set_host(Some("127.0.0.1")).unwrap());
+        self.until(|| !seen());
+        self.open("/");
     }
 
     fn set_unread(&self, on: bool) {

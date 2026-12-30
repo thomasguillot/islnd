@@ -5,7 +5,7 @@ use std::{path::Path, thread};
 use islnd_core::{AppRecord, Paths, Store};
 use tauri::AppHandle;
 
-use crate::{blocking, menu, notifier, row::push_row, site, watcher::watch, window};
+use crate::{blocking, menu, notifier, row::push_row, session, site, watcher::watch, window};
 
 pub fn follow(app: AppHandle, paths: &Paths, record: AppRecord) {
     let store = Store::new(paths);
@@ -33,12 +33,18 @@ fn changed(store: &Store, last: &AppRecord) -> Option<AppRecord> {
 
 fn apply(record: &AppRecord) {
     site::change(|sites| {
+        if sites.home.host_str() != record.url.host_str() {
+            for site in &mut sites.open {
+                site.is_from_before = true;
+            }
+        }
         sites.toolbar = record.toolbar;
         sites.tabs_on = record.tabs;
         sites.unread_on = record.unread_count;
         sites.home = record.url.clone();
         Some(())
     });
+    session::keep(|state| state.move_to(&record.url));
     window::arrange();
     menu::show_new_tab(record.tabs);
     notifier::switch(record.notifications);

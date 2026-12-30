@@ -57,6 +57,8 @@ pub struct SessionState {
     pub active: usize,
     pub zoom: f64,
     pub detected: Detected,
+    /// The host of the app's address when that was seen.
+    pub detected_for: Option<String>,
     /// macOS blocks this app's notifications.
     pub mac_refuses: bool,
     pub told_refused: bool,
@@ -78,6 +80,8 @@ struct Stored {
     zoom: Value,
     #[serde(default)]
     detected: Value,
+    #[serde(default)]
+    detected_for: Value,
     #[serde(default)]
     mac_refuses: Value,
     #[serde(default)]
@@ -107,6 +111,7 @@ impl From<Stored> for SessionState {
             active,
             zoom: usable_zoom(stored.zoom.as_f64()),
             detected: serde_json::from_value(stored.detected).unwrap_or_default(),
+            detected_for: stored.detected_for.as_str().map(str::to_owned),
             mac_refuses: stored.mac_refuses.as_bool().unwrap_or_default(),
             told_refused: stored.told_refused.as_bool().unwrap_or_default(),
             blocking_refused: stored
@@ -127,6 +132,7 @@ impl Default for SessionState {
             active: 0,
             zoom: 1.0,
             detected: Detected::default(),
+            detected_for: None,
             mac_refuses: false,
             told_refused: false,
             blocking_refused: None,
@@ -154,6 +160,7 @@ impl SessionState {
             active: self.active,
             zoom: usable_zoom(Some(self.zoom)),
             detected: self.detected,
+            detected_for: self.detected_for.clone(),
             mac_refuses: self.mac_refuses,
             told_refused: self.told_refused,
             blocking_refused: self.blocking_refused,
@@ -161,6 +168,21 @@ impl SessionState {
         let json = serde_json::to_vec_pretty(&state).map_err(|e| Error::Format(e.to_string()))?;
         write_atomically(&path, &json)?;
         Ok(())
+    }
+
+    /// What was seen, unless the app has moved to another host since.
+    pub fn detected_at(&self, home: &Url) -> Detected {
+        let same = self.detected_for.is_none() || self.detected_for.as_deref() == home.host_str();
+        if same {
+            self.detected
+        } else {
+            Detected::default()
+        }
+    }
+
+    pub fn move_to(&mut self, home: &Url) {
+        self.detected = self.detected_at(home);
+        self.detected_for = home.host_str().map(str::to_owned);
     }
 
     pub fn restorable(&self, home: &Url) -> (Vec<SavedTab>, usize) {

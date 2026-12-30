@@ -125,6 +125,7 @@ pub fn build(
                 popup,
                 stage: Stage::Open,
                 unread: Unread::default(),
+                is_from_before: false,
                 attached,
                 webview: child,
             });

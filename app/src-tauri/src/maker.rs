@@ -161,6 +161,7 @@ impl Maker {
         // An app that isn't whole still has the icon it was made from.
         let icon = bundle.map_or_else(|| self.source_icon(record), |app| bundle_icon(app));
         let state = SessionState::load(&self.setup.paths, id);
+        let detected = state.detected_at(&record.url);
         let known = known(&record.url);
         App {
             id: id.as_str().to_owned(),
@@ -175,8 +176,8 @@ impl Maker {
             unread_count: record.unread_count,
             blocking: blocks(record, &state),
             detected: Detected {
-                notifications: state.detected.notifications || known.notifications,
-                unread_count: state.detected.unread_count || known.unread_count,
+                notifications: detected.notifications || known.notifications,
+                unread_count: detected.unread_count || known.unread_count,
             },
             notifications_refused: state.mac_refuses,
             icon: self.icons.data_url(&icon),

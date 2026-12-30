@@ -74,6 +74,7 @@ fn a_saved_state_loads_back_equal() {
             notifications: true,
             unread_count: true,
         },
+        detected_for: Some("mail.test".into()),
         mac_refuses: true,
         told_refused: true,
         blocking_refused: Some(3),
@@ -82,6 +83,26 @@ fn a_saved_state_loads_back_equal() {
     saved.save(&paths, &id).unwrap();
     assert_eq!(SessionState::load(&paths, &id), saved);
     assert_eq!(fs::read_dir(paths.data.join("state")).unwrap().count(), 1);
+}
+
+#[test]
+fn another_host_forgets_what_was_detected() {
+    let seen = Detected {
+        notifications: true,
+        unread_count: true,
+    };
+    let mut state = SessionState {
+        detected: seen,
+        ..SessionState::default()
+    };
+    state.move_to(&url("https://mail.test/inbox"));
+    assert_eq!(state.detected, seen);
+    let (same, other) = (url("https://mail.test/other"), url("https://chat.test/"));
+    assert_eq!(state.detected_at(&same), seen);
+    assert_eq!(state.detected_at(&other), Detected::default());
+    state.move_to(&other);
+    assert_eq!(state.detected, Detected::default());
+    assert_eq!(state.detected_for.as_deref(), Some("chat.test"));
 }
 
 #[test]

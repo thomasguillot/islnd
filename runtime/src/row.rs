@@ -99,7 +99,7 @@ impl Sites {
             let title = unsafe { webview.title() }.map(|title| text(&title));
             let title = title.unwrap_or_default();
             let host = url.host_str().unwrap_or_default();
-            counts |= site.unread.title(host, &title).is_some();
+            counts |= site.unread.title(host, &title).is_some() && !site.is_from_before;
             if !title.is_empty() || !unsafe { webview.isLoading() } {
                 let title = tab_title(&title, url.host_str(), &self.name);
                 self.tabs.set_title(site.id, title);

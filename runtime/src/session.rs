@@ -3,6 +3,7 @@
 use std::{cell::RefCell, time::SystemTime};
 
 use islnd_core::{AppId, AppRecord, Paths, SessionState};
+use tauri::Url;
 
 use crate::{later::later, site, window, zoom};
 
@@ -20,8 +21,9 @@ thread_local! {
 }
 
 /// Reads what was saved last time and notes that the app was opened now.
-pub fn start(paths: Paths, id: AppId) -> SessionState {
+pub fn start(paths: Paths, id: AppId, home: &Url) -> SessionState {
     let mut saved = SessionState::load(&paths, &id);
+    saved.move_to(home);
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     saved.last_opened = now.ok().map(|now| now.as_secs());
     let keeper = Keeper {
@@ -145,7 +147,8 @@ mod tests {
         };
         let id = AppId::random();
         let file = dir.path().join(format!("state/{}.json", id.as_str()));
-        start(paths(), id.clone());
+        let home = |host| Url::parse(&format!("https://{host}.test/")).unwrap();
+        start(paths(), id.clone(), &home("old"));
         keep(|state| state.detected.notifications = true);
         assert!(SessionState::load(&paths(), &id).detected.notifications);
         std::fs::remove_file(&file).unwrap();
@@ -156,6 +159,12 @@ mod tests {
         let saved = SessionState::load(&paths(), &id);
         assert!(saved.detected.notifications && saved.told_refused);
         assert!(saved.last_opened.is_some());
+        assert!(
+            start(paths(), id.clone(), &home("old"))
+                .detected
+                .notifications
+        );
+        assert!(!start(paths(), id, &home("new")).detected.notifications);
     }
 
     #[test]

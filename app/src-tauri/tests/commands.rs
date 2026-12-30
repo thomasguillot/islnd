@@ -1411,6 +1411,16 @@ fn what_an_app_noticed_and_what_is_known_of_its_site_are_listed() {
     );
     let noticed = json!({ "notifications": true, "unreadCount": false });
     assert_eq!(listed(1), json!([noticed, true]));
+    let moved = SessionState {
+        detected: Detected {
+            notifications: true,
+            unread_count: true,
+        },
+        detected_for: Some("old.example.com".into()),
+        ..SessionState::default()
+    };
+    f.state(&other, moved);
+    assert_eq!(listed(1), json!([none, false]));
     assert_eq!(f.apps()[0]["id"], *id);
 }
 
