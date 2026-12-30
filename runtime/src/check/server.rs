@@ -128,6 +128,7 @@ fn answer(mut stream: &TcpStream) -> std::io::Result<()> {
             );
         }
         "/ads" => include_str!("../../tests/fixtures/ads.html"),
+        "/cookies" | "/index.html" => include_str!("../../tests/fixtures/cookies.html"),
         "/ad.js" => "loaded.push('ad')",
         "/needed.js" => "loaded.push('needed')",
         "/file" => return file(stream, query),

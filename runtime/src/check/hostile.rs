@@ -25,7 +25,7 @@ impl Driver {
     }
 
     /// The page's own title, read without running anything in it, as that counts as a click.
-    fn quiet_title(&self) -> String {
+    pub fn quiet_title(&self) -> String {
         self.native(|view| unsafe { view.title() }.map_or_else(String::new, |title| text(&title)))
     }
 
@@ -40,7 +40,7 @@ impl Driver {
         );
     }
 
-    fn go(&self, path: &str) {
+    pub fn go(&self, path: &str) {
         let home = self
             .main(|_| site::read(|sites| Some(sites.home.clone())))
             .unwrap();
