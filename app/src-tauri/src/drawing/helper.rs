@@ -4,7 +4,8 @@ use std::{
     io::{self, Read, Write},
     mem::zeroed,
     process::exit,
-    ptr, slice,
+    ptr::{self, NonNull},
+    slice,
     sync::atomic::{AtomicI32, Ordering},
     thread,
     time::{Duration, Instant},
@@ -244,7 +245,8 @@ fn png(image: &NSImage, size: NSSize) -> Option<Vec<u8>> {
         NSGraphicsContext::setCurrentContext(Some(&context));
         image.drawInRect(NSRect::new(NSPoint::ZERO, size));
         context.flushGraphics();
-        let bytes = slice::from_raw_parts(pixels.bitmapData(), (width * height * 4) as usize);
+        let start = NonNull::new(pixels.bitmapData())?;
+        let bytes = slice::from_raw_parts(start.as_ptr(), (width * height * 4) as usize);
         if bytes.iter().skip(3).step_by(4).all(|&alpha| alpha == 0) {
             return None;
         }
