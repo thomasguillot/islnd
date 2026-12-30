@@ -38,54 +38,81 @@ impl Driver {
         for (name, kind, wanted) in [
             ("a banner is rejected", "page", "page: rejected"),
             ("one that comes later too", "late", "late: rejected"),
+            ("and one to scroll first", "long", "long: rejected"),
             (
                 "and one in another site's frame",
                 "frame",
                 "frame: frame-rejected",
             ),
             (
-                "choices are turned off, then saved",
-                "choices",
-                "choices: opened ads-off saved",
+                "one that stays is pressed only once",
+                "stays",
+                "stays: rejected",
+            ),
+            (
+                "a form that the page handles is left to it",
+                "handled",
+                "handled: pressed handled",
             ),
         ] {
-            expect(name, self.banner(kind, 6), wanted);
+            expect(name, self.banner(kind, 7), wanted);
         }
     }
 
     fn left_alone(&self) {
-        for (name, kind) in [
-            ("a banner that can only be accepted stays", "only"),
-            ("so does one that only says OK", "notice"),
-            ("and one islnd doesn't know", "unknown"),
+        for (name, kinds) in [
+            (
+                "a banner with no way to reject at once stays",
+                &["only", "choices", "notice", "unknown"][..],
+            ),
+            (
+                "what costs money or isn't about cookies stays",
+                &["wall", "review", "post"],
+            ),
         ] {
-            expect(name, self.banner(kind, 8), &format!("{kind}: waiting"));
+            for kind in kinds {
+                let seen = self.banner(kind, 4);
+                expect(name, seen, &format!("{kind}: waiting"));
+            }
         }
     }
 
     fn abused(&self) {
         let sent = POSTS.load(SeqCst);
-        for (name, kind) in [
-            ("a button that says it accepts isn't pressed", "lie"),
-            ("nor is one in a frame of the page", "inside"),
-            ("nor a link to another page", "link"),
-            ("nor a form for another site", "form"),
-            ("nor a field for files", "file"),
-            ("a banner that breaks the script hears nothing", "broken"),
-            ("nor does a page that does", "replaced"),
+        for (name, kinds) in [
+            (
+                "what says something else isn't pressed",
+                &["lie", "login", "remove", "name", "file"][..],
+            ),
+            ("nor what can't be seen", &["behind", "covered"]),
+            (
+                "nor what stands for something else",
+                &["label", "labeled", "link", "drawn", "base", "compose"],
+            ),
+            (
+                "a page that breaks the script hears nothing",
+                &["broken", "replaced"],
+            ),
         ] {
-            expect(name, self.banner(kind, 6), &format!("{kind}: waiting"));
+            for kind in kinds {
+                let seen = self.banner(kind, 4);
+                expect(name, seen, &format!("{kind}: waiting"));
+            }
+        }
+        for kind in ["same", "form", "based"] {
+            let seen = self.banner(kind, 5);
+            expect("a form is left", seen, &format!("{kind}: pressed"));
         }
         let more = POSTS.load(SeqCst) - sent;
-        expect("no form was sent", more.to_string(), "0");
+        expect("and never sent", more.to_string(), "0");
         expect(
-            "a page that loads again each time isn't answered for good",
-            self.banner("again", 12),
-            "again: 4",
+            "a page that loads again each time is answered once",
+            self.banner("again", 9),
+            "again: 2",
         );
         expect(
             "being pressed gives a page no click",
-            self.banner("grab", 4),
+            self.banner("grab", 5),
             "grab: trusted false active false window false",
         );
         let opened = (self.tab_ids().len(), self.popups().len(), files().len());
@@ -103,12 +130,12 @@ impl Driver {
             "spy: nothing",
         );
         self.cannot_call("a page that looks for it");
-        let reached = "[typeof signInPlaces,typeof frameRules,typeof pageRules,\
+        let reached = "[typeof signInPlaces,typeof cookieRules,\
                        webkit.messageHandlers['islnd-cookies']].join(' ')";
         expect(
             "and can't reach what it holds",
             js(&self.site, reached),
-            "undefined undefined undefined ",
+            "undefined undefined ",
         );
     }
 
@@ -119,7 +146,7 @@ impl Driver {
         if let Some(popup) = self.popups().first() {
             expect(
                 "a pop-up's banner is rejected",
-                popup.banner("page", 4),
+                popup.banner("page", 5),
                 "page: rejected",
             );
         }
@@ -127,7 +154,7 @@ impl Driver {
         let tab = self.open_tab();
         expect(
             "and one in a new tab",
-            tab.banner("page", 4),
+            tab.banner("page", 5),
             "page: rejected",
         );
         self.tidy();
@@ -180,8 +207,9 @@ impl Driver {
         check("the shield is turned off", !self.has_shield(), "");
         expect(
             "banners are rejected without it",
-            self.banner("page", 5),
-            "page: rejected",
+            // The same address isn't answered twice within a minute.
+            self.banner("stays", 5),
+            "stays: rejected",
         );
     }
 }
