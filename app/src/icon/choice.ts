@@ -1,6 +1,6 @@
 import {
   isFinished,
-  letterIn,
+  letterOf,
   presetIcon,
   tileColors,
   type IconSpec,
@@ -86,9 +86,9 @@ export function pickKind(choice: IconChoice, kind: IconKind, sources: IconSource
   return { ...choice, kind, before: canShow(choice.kind, choice, sources) ? choice.kind : choice.before };
 }
 
-/** The letter that was picked, or else the first one that the name or the host has. */
+/** The letter that was picked, or else the one that the name or the host gives. */
 export const letterFor = ({ letter }: IconChoice, { name, host }: IconSources) =>
-  letter ?? letterIn(name) ?? letterIn(host) ?? "";
+  letter ?? letterOf(name, host);
 
 /** The icon that a choice comes to with what is known by now. */
 export function iconFor(choice: IconChoice, sources: IconSources): Icon {

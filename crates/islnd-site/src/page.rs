@@ -2,7 +2,7 @@ use std::{borrow::Cow, cmp::Reverse, sync::Arc};
 
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE};
 use html5ever::{driver, tendril::TendrilSink};
-use islnd_core::{NAME_BYTE_LIMIT, NAME_LIMIT, parse_name};
+use islnd_core::{NAME_BYTE_LIMIT, NAME_LIMIT, parse_name, readable_host};
 use scraper::{ElementRef, Html, HtmlTreeSink, Selector};
 use url::{Host, Url};
 
@@ -224,7 +224,7 @@ pub(crate) fn host_name(url: &Url) -> Option<String> {
     match url.host()? {
         Host::Domain(name) => {
             let name = name.strip_suffix('.').unwrap_or(name);
-            clean(name.strip_prefix("www.").unwrap_or(name))
+            clean(&readable_host(name.strip_prefix("www.").unwrap_or(name)))
         }
         Host::Ipv4(ip) => Some(ip.to_string()),
         Host::Ipv6(_) => None,

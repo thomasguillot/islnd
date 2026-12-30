@@ -2,6 +2,8 @@ use islnd_core::parse_address;
 use serde::Serialize;
 use tauri::Url;
 
+pub use islnd_core::readable_host;
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Shown {
     pub host: String,
@@ -61,20 +63,6 @@ pub fn shortened(host: &str, fits: impl Fn(&str) -> bool) -> String {
     cut(first.copied().unwrap_or_default())
 }
 
-pub fn readable_host(host: &str) -> String {
-    let (readable, valid) = idna::domain_to_unicode(host);
-    let mut scripts = readable
-        .chars()
-        .filter(|c| !matches!(c, '0'..='9' | '-' | '.'))
-        .map(script);
-    let first = scripts.next().flatten();
-    if valid.is_ok() && first.is_some() && scripts.all(|script| script == first) {
-        readable
-    } else {
-        host.to_owned()
-    }
-}
-
 fn page(url: &Url) -> Option<Url> {
     let inner = match url.scheme() {
         "blob" => Url::parse(url.path()).ok()?,
@@ -102,34 +90,6 @@ fn site(host: &str) -> &str {
 fn is_local(host: &str) -> bool {
     let host = host.strip_suffix('.').unwrap_or(host);
     matches!(host, "localhost" | "127.0.0.1") || host.ends_with(".test")
-}
-
-#[derive(PartialEq)]
-enum Script {
-    Latin,
-    Greek,
-    Cyrillic,
-    Devanagari,
-    Thai,
-    EastAsian,
-    Korean,
-}
-
-// Letters outside these ranges, and Latin ones that pass for others, keep a host in punycode. So
-// do scripts written from right to left, where the end of a host isn't where it is looked for.
-fn script(c: char) -> Option<Script> {
-    Some(match c {
-        'ı' | 'ĸ' | 'ŋ' | 'ſ' => return None,
-        'a'..='z' | '\u{DF}'..='\u{F6}' | '\u{F8}'..='\u{17F}' => Script::Latin,
-        '\u{386}'..='\u{3CE}' => Script::Greek,
-        '\u{400}'..='\u{45F}' | '\u{490}'..='\u{4FF}' => Script::Cyrillic,
-        '\u{904}'..='\u{939}' | '\u{93E}'..='\u{94D}' => Script::Devanagari,
-        '\u{E01}'..='\u{E3A}' | '\u{E40}'..='\u{E4E}' => Script::Thai,
-        '々' | '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FA}' | 'ー' => Script::EastAsian,
-        '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' => Script::EastAsian,
-        '\u{AC00}'..='\u{D7A3}' => Script::Korean,
-        _ => return None,
-    })
 }
 
 #[cfg(test)]
@@ -202,40 +162,6 @@ mod tests {
             "http://shop.test/",
         ] {
             assert!(seen(url).unwrap().1, "{url}");
-        }
-    }
-
-    #[test]
-    fn a_host_in_one_script_is_readable() {
-        for (ascii, readable) in [
-            ("example.com", "example.com"),
-            ("xn--mnchen-3ya.de", "münchen.de"),
-            ("xn--e1afmkfd.xn--p1ai", "пример.рф"),
-            ("xn--r8jz45g.xn--zckzah", "例え.テスト"),
-        ] {
-            assert_eq!(readable_host(ascii), readable);
-        }
-    }
-
-    #[test]
-    fn a_host_that_could_mislead_stays_in_punycode() {
-        for lookalike in [
-            "аррӏе.com",
-            "gооgle.com",
-            "example.рф",
-            "ɡoogle.com",
-            "gıthub.com",
-            "εxample.com",
-            "пример.example",
-            "例えб.テスト",
-            "דוגמה.com",
-            "דוגמה.קום",
-            "مثال.إختبار",
-        ] {
-            let url = Url::parse(&format!("https://{lookalike}")).unwrap();
-            let ascii = url.host_str().unwrap();
-            assert!(ascii.contains("xn--"), "{lookalike}");
-            assert_eq!(readable_host(ascii), ascii);
         }
     }
 

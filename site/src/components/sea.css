@@ -1,0 +1,90 @@
+.water { position: relative; isolation: isolate; overflow: hidden; background: var(--deep); color: #fff }
+.water :focus-visible { outline: 3px solid #fff }
+.water ::selection { background: #fff; color: var(--deep) }
+.water canvas { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; opacity: 0 }
+.water.live canvas { opacity: 1 }
+
+.outer { fill: var(--outer) }
+.inner { fill: var(--inner) }
+.sand { fill: var(--wet-sand) }
+.live :is(.outer, .inner, .sand), .live .islnd-i { visibility: hidden }
+.shore, .beach { position: absolute; left: 0; width: 3200px; height: 320px; overflow: visible }
+.shore { z-index: -3 }
+.beach { z-index: -1; fill: var(--dry-sand) }
+
+.hero { height: calc(max(100svh, 800px) + 130px); max-height: 1240px }
+.hero :is(.shore, .beach), .lost :is(.shore, .beach) { bottom: 0 }
+.water header { display: flex; align-items: center; height: 80px }
+.wordmark { display: flex; align-items: center; gap: 11px; font-size: 23px; line-height: 28px; font-weight: 560; font-variation-settings: "ROND" 100; letter-spacing: -.012em }
+.wordmark .icon { width: 32px; border-radius: 22.5%; box-shadow: 0 0 0 1px #ffffff66 }
+.intro { position: absolute; left: max(var(--gutter), (100% - 1224px) / 2); top: calc(max(100svh, 800px) * .27); width: min(42%, 540px) }
+.intro p { margin-top: 24px; max-width: 36ch; font-size: 19px; line-height: 28px }
+.intro .facts { margin-top: 0; max-width: none; font-size: 14px; line-height: 20px; color: var(--on-water-muted) }
+
+.lost { min-height: max(72svh, 620px) }
+.lost h1 { margin-top: clamp(48px, 10svh, 120px) }
+.lost p { margin-top: 24px; font-size: 19px; line-height: 28px }
+
+.islands { position: absolute; inset: 0; z-index: -1 }
+.island { --size: var(--desktop-size); position: absolute; left: var(--x); top: var(--y); width: var(--size); height: var(--size); transition: scale 1.4s var(--ease) }
+.island > svg { position: absolute; left: -100%; top: -100%; width: 300%; height: 300%; overflow: visible }
+.island > * { rotate: var(--turn) }
+.island .icon { width: 100%; border-radius: 22.5%; box-shadow: calc(var(--size) * .035 * var(--shadow-x)) calc(var(--size) * .035 * var(--shadow-y)) calc(var(--size) * .07) calc(var(--size) * -.01) var(--sand-shadow) }
+.island.made { scale: 0 }
+.island.made.risen { scale: 1 }
+
+.footer { display: flex; align-items: flex-end; min-height: max(36svh, 570px); margin-top: clamp(56px, 6vw, 88px); font-size: 15px; line-height: 22px }
+.footer :is(.shore, .beach) { top: 0 }
+.footer .content { padding: 230px 0 36px }
+.footer nav { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 2px 0 10px }
+.footer nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-decoration-color: #ffffff80; text-decoration-thickness: 1px; text-underline-offset: 4px; transition: text-decoration-color .15s }
+.footer nav a:hover { text-decoration-color: currentColor }
+
+.islnd-i { position: absolute; z-index: -1; left: min(70%, 100% - 400px); top: 246px; width: 300px; height: 300px; overflow: visible; stroke-linecap: round }
+.islnd-i path { fill: none }
+.islnd-i .outer { stroke: var(--outer) }
+.islnd-i .inner { stroke: var(--inner) }
+.islnd-i .sand { stroke: var(--wet-sand) }
+.islnd-i .land { stroke: var(--land) }
+
+.ball { --size: 28px; position: absolute; z-index: 0; left: var(--x); top: var(--y); width: 0; height: 0; will-change: transform }
+.ball > * { position: absolute; left: calc(var(--size) * -.5); top: calc(var(--size) * -.78); width: var(--size); height: var(--size) }
+.ball .shadow { left: calc(var(--size) * -.4); top: calc(var(--size) * -.6); width: calc(var(--size) * .92); height: calc(var(--size) * .88); border-radius: 50%; background: #6b562452 }
+.ball .skin { fill: #fff }
+.ball .seams { fill: none; stroke: #8fa9b5; stroke-width: 2; stroke-linecap: round; will-change: transform }
+.ball .shade path { fill: #12343d; opacity: .09 }
+.ball .shade circle { fill: none; stroke: #8fa9b5; stroke-width: 1.8 }
+
+@media (max-width: 1430px), (max-height: 880px) {
+  .island { --size: calc(var(--desktop-size) * .84) }
+  .island.near-shore { top: 61% }
+  .island.made { --size: 44px; top: 61.5% }
+}
+@media (max-height: 880px) {
+  .intro { top: calc(max(100svh, 800px) * .225) }
+}
+@media (max-width: 1100px) {
+  .hero { --sea-top: 440px; height: calc(var(--sea-top) + 920px); max-height: none }
+  .intro { top: 96px; width: min(560px, 100% - 2 * var(--gutter)) }
+  .island:is(*, .made, .near-shore) { --size: calc(var(--phone-size) * 1.4); left: var(--phone-x); top: calc(var(--sea-top) + var(--phone-y) * 1.35) }
+  .island.beside-headline { --size: 90px; left: 84%; top: 150px }
+  .island.desktop-only { display: none }
+  .footer .content { padding-top: 300px }
+  .islnd-i { left: min(76%, 100% - 222px); top: 262px; width: 200px; height: 200px }
+}
+@media (max-width: 700px) {
+  .hero { --sea-top: 452px; height: calc(var(--sea-top) + 748px) }
+  .intro { top: 116px }
+  .intro p { font-size: 18px; line-height: 27px }
+  .island:is(*, .made, .near-shore) { --size: var(--phone-size); top: calc(var(--sea-top) + var(--phone-y)) }
+  .island.beside-headline { --size: 44px; left: 89%; top: 64px }
+  .footer .content { padding: 446px 0 40px }
+  .islnd-i { left: 52%; width: 160px; height: 160px }
+  .ball { --size: 25px; left: var(--phone-x); top: var(--phone-y) }
+}
+@media (max-width: 374px) {
+  .intro .facts { letter-spacing: -.01em }
+}
+@media (max-width: 359.98px) {
+  .hero { --sea-top: 572px }
+}

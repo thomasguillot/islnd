@@ -4,6 +4,7 @@ mod agent;
 mod bundle;
 mod downloads;
 mod filters;
+mod host;
 mod icns;
 mod leftovers;
 mod lifecycle;
@@ -23,6 +24,7 @@ pub use bundle::{
 };
 pub use downloads::free_name;
 pub use filters::{Current, Filters, wants_filters};
+pub use host::readable_host;
 pub use icns::{IconPng, IconSet, pack_icns};
 pub use leftovers::{clear_unplaced_builds, unrecorded};
 pub use lifecycle::{

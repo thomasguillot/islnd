@@ -18,6 +18,7 @@ It runs on macOS 13 or later, on Apple silicon.
   WebKit's rules, which `crates/islnd-rules` compiles and opens.
 - `packages/ui` holds the colors, type and icon artwork.
 - `packages/glass` holds the glass buttons, switches, fields, menus and sheets.
+- `site/` is the website, with a README of its own.
 
 ## What you need
 

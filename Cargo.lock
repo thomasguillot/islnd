@@ -1523,6 +1523,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "icu_normalizer",
+ "idna",
  "libc",
  "objc2-app-kit",
  "objc2-foundation",
@@ -1575,7 +1576,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
- "idna",
  "islnd-core",
  "islnd-filters",
  "islnd-rules",

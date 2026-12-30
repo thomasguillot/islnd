@@ -1,0 +1,9 @@
+---
+import type { HTMLAttributes } from "astro/types";
+
+type Props = HTMLAttributes<"span"> & { src: string; alt?: string };
+
+const { src, alt = "", ...attributes } = Astro.props;
+---
+
+<span class="icon" {...attributes}><img src={src} alt={alt} /></span>

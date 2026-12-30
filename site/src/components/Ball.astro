@@ -1,0 +1,10 @@
+---
+const panels = [0, 120, 240];
+---
+
+<div class="ball" aria-hidden="true">
+  <i class="shadow"></i>
+  <svg class="skin" viewBox="-24 -24 48 48"><circle r="21.8" /></svg>
+  <svg class="seams" viewBox="-24 -24 48 48">{panels.map((turn) => <path transform={`rotate(${turn})`} d="M0 0C-2.3 -6.9 -2.1 -14.2 .4 -21.3M-8.36 6.67C-12 0 -13.5 -9 -12 -18" />)}</svg>
+  <svg class="shade" viewBox="-24 -24 48 48"><path d="M17.5 -13A21.8 21.8 0 0 1 -13 17.5A24 24 0 0 0 17.5 -13Z" /><circle r="21.8" /></svg>
+</div>

@@ -4,6 +4,10 @@ use islnd_core::{
 };
 use url::Url;
 
+mod cases;
+
+use cases::cases;
+
 #[test]
 fn accepts_names() {
     assert_eq!(parse_name("  Work Gmail ").unwrap(), "Work Gmail");
@@ -90,59 +94,17 @@ fn address_errors_leave_out_credentials() {
 
 #[test]
 fn accepts_addresses() {
-    let ok = |input| parse_address(input).unwrap().to_string();
-    assert_eq!(ok("mail.google.com"), "https://mail.google.com/");
-    assert_eq!(
-        ok("  docs.google.com/a?b=1 "),
-        "https://docs.google.com/a?b=1"
-    );
-    assert_eq!(ok("HTTPS://Example.com"), "https://example.com/");
-    assert_eq!(ok("localhost:3000"), "https://localhost:3000/");
-    assert_eq!(ok("127.0.0.1:3000"), "https://127.0.0.1:3000/");
-    assert_eq!(ok("//example.com"), "https://example.com/");
-    assert_eq!(
-        ok("example.com/?next=http://other.com"),
-        "https://example.com/?next=http://other.com"
-    );
-    assert_eq!(ok("http://localhost:3000"), "http://localhost:3000/");
-    assert_eq!(ok("http://127.0.0.1:8080"), "http://127.0.0.1:8080/");
-    assert_eq!(ok("http://news.test/a"), "http://news.test/a");
+    for case in cases("accepted") {
+        let text = case[0].as_str().unwrap();
+        let url = parse_address(text).map(String::from);
+        assert_eq!(url.ok().as_deref(), case[1].as_str(), "{text:?}");
+    }
 }
 
 #[test]
 fn rejects_addresses() {
-    for bad in [
-        "",
-        "   ",
-        "http://example.com",
-        "http://test",
-        "http://.test",
-        "https://localhost./",
-        "http://news.test.example.com",
-        "http://localhost.example.com",
-        "file:///etc/passwd",
-        "ftp://example.com",
-        "javascript:alert(1)",
-        "data:text/html,hi",
-        "mailto:someone@example.com",
-        "https://user:pw@example.com",
-        "https://user@example.com",
-        "user:pw@example.com",
-        "gmail",
-        "gmail.",
-        "https://",
-        "my site.com",
-        "1234",
-        "1234.",
-        "1234/a.b",
-        "http://1234",
-        "0x7f000001",
-        "1.1",
-        "127.1",
-        "0x7f.1",
-        "0x7f.0.0.1",
-        "0177.0.0.1",
-    ] {
+    for case in cases("refused") {
+        let bad = case.as_str().unwrap();
         assert!(
             matches!(parse_address(bad), Err(Error::InvalidAddress(_))),
             "{bad:?}"

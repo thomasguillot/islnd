@@ -99,6 +99,19 @@ fn the_host_stands_in_for_a_name_without_www() {
 }
 
 #[test]
+fn a_host_that_stands_in_is_as_readable_as_in_the_top_row() {
+    for (host, name) in [
+        ("www.xn--e1afmkfd.xn--p1ai", "пример.рф"),
+        ("xn--pple-43d.com", "xn--pple-43d.com"),
+    ] {
+        let server = Server::new(|_| Reply::Status(404));
+        let net = Fake::new(&server, &[(host, PUBLIC.1)]);
+        let info = net.look_up(&format!("http://{host}/"));
+        assert_eq!(info.name.as_deref(), Some(name), "{host}");
+    }
+}
+
+#[test]
 fn a_public_name_that_leads_to_a_private_address_is_not_asked() {
     for ip in [
         "192.168.0.1",
