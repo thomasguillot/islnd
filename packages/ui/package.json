@@ -7,6 +7,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./symbols": "./src/icon/phosphor.ts",
+    "./tile": "./src/icon/tile.ts",
+    "./palette": "./src/icon/palette.ts",
+    "./letters": "./src/icon/letters.ts",
+    "./address": "./src/address.ts",
     "./fonts.css": "./fonts.css",
     "./tokens.css": "./tokens.css"
   },
@@ -14,6 +18,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build:data": "node scripts/build-phosphor.mjs && node scripts/build-letters.mjs"
+  },
+  "dependencies": {
+    "punycode": "2.3.1"
   },
   "devDependencies": {
     "@fontsource-variable/google-sans-flex": "6.0.1",

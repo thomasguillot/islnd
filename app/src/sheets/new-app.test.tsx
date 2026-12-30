@@ -139,11 +139,22 @@ describe("the name and icon of the site", () => {
 
   test("an address the maker refuses is explained at the address", async () => {
     backend.lookUpSite.mockRejectedValueOnce({ code: "address_invalid", detail: "http://example.com" });
-    await startWith("http://example.com");
+    await startWith("example.com");
     const address = field("Address");
     await waitFor(() => expect(address.getAttribute("aria-invalid")).toBe("true"));
     expect(document.getElementById(address.getAttribute("aria-describedby")!)!.textContent).toContain("isn't a web");
   });
+
+  test.each(["http://example.com", "1.1", "a..com", "example.", "user:pw@example.com", "ftp://example.com"])(
+    "%s is refused at the first step, as the core would",
+    async (text) => {
+      const { user, address } = await start();
+      await user.type(address, `${text}{Enter}`);
+      expect(sheet().getByRole("alert").textContent).toContain("isn't a web");
+      expect(sheet().queryByRole("textbox", { name: "Name" })).toBeNull();
+      expect(backend.lookUpSite).not.toHaveBeenCalled();
+    },
+  );
 
   test("are looked up again for another address, and an old answer is ignored", async () => {
     const answerFirst = lateSite();
@@ -256,6 +267,13 @@ describe("making the app", () => {
     await startWith("example.com");
     expect(fireEvent.keyDown(field("Name"), { key: "Enter", repeat: true })).toBe(false);
     expect(fireEvent.keyDown(field("Name"), { key: "Enter" })).toBe(true);
+  });
+
+  test("an address without Latin letters is named in its own, with A for a letter", async () => {
+    const { user } = await startWith("пример.рф");
+    expect(field("Name").value).toBe("пример.рф");
+    await user.click(button("Make app"));
+    await waitFor(() => expect(sent().iconDesign).toMatchObject({ kind: "letter", letter: "A" }));
   });
 
   test("a cleared name is the host, as the field suggests", async () => {

@@ -1,0 +1,13 @@
+---
+import type { Message } from "../lib/mail";
+
+type Props = { rows: Message[] };
+
+const { rows } = Astro.props;
+---
+
+<ul>
+  {rows.map(([from, subject, preview, time, unread]) => (
+    <li class:list={{ unread }}><b>{from}</b><time>{time}</time><span>{subject}<em>{preview}</em></span></li>
+  ))}
+</ul>
