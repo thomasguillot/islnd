@@ -47,6 +47,14 @@ heading=$(grep -F "## $version (" CHANGELOG.md || true)
 changes=$(awk -v heading="$heading" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md)
 [ -n "${changes//[[:space:]]/}" ] || fail "CHANGELOG.md says nothing about $version."
 
+# What the built app says is what counts, but by then the tests and the build have run.
+planned=$(sed -nE 's/.*<key>LSMinimumSystemVersion<\/key><string>([0-9.]+)<\/string>.*/\1/p' scripts/build-app.sh)
+[ -n "$planned" ] || fail "scripts/build-app.sh doesn't say which macOS islnd requires."
+promised=$(grep -oE 'Requires macOS [0-9.]*[0-9]' <<<"$changes" | sed 's/.* //' || true)
+if [ -n "$promised" ] && [ "$promised" != "${planned%.0}" ]; then
+  fail "CHANGELOG.md says that islnd requires macOS $promised, but the app requires $planned."
+fi
+
 pnpm test
 pnpm typecheck
 pnpm --dir app check:focus
@@ -60,6 +68,7 @@ stage=$(mktemp -d "${TMPDIR:-/tmp}/release.XXXXXX")
 mounted=
 finish() {
   status=$?
+  trap '' INT TERM HUP
   [ -z "$mounted" ] || hdiutil detach -quiet -force "$mounted" || true
   rm -rf "$stage"
   if [ "$status" -ne 0 ]; then
@@ -69,6 +78,8 @@ finish() {
   fi
 }
 trap finish EXIT
+# Otherwise bash ends as if all went well, and the version stays changed.
+trap 'exit 130' INT TERM HUP
 
 node -e '
   const { readFileSync, writeFileSync } = require("node:fs");
@@ -90,10 +101,7 @@ scripts/build-app.sh "$app"
 plist=$app/Contents/Info.plist
 minimum=$(plutil -extract LSMinimumSystemVersion raw -o - "$plist")
 [ "$(plutil -extract CFBundleShortVersionString raw -o - "$plist")" = "$version" ] || fail "The app doesn't have version $version."
-promised=$(grep -oE 'Requires macOS [0-9]+' <<<"$changes" | grep -oE '[0-9]+' || true)
-if [ -n "$promised" ] && [ "$promised" != "${minimum%%.*}" ]; then
-  fail "CHANGELOG.md says that islnd requires macOS $promised, but the app requires $minimum."
-fi
+[ "$minimum" = "$planned" ] || fail "The app requires macOS $minimum, not $planned."
 
 archive=$out/islnd.app.tar.gz
 COPYFILE_DISABLE=1 tar --no-xattrs -czf "$archive" -C "$stage/disk" islnd.app

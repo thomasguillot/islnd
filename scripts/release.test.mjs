@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,11 +11,16 @@ const script = fileURLToPath(new URL("release.sh", import.meta.url));
 const git = (root, ...args) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: root });
 
-function repo({ pubkey = "a key", changelog = "## 1.2.0 (2027-01-02)\n\n- New.\n" } = {}) {
+function repo({ macos = "26.0", pubkey = "a key", changelog = "## 1.2.0 (2027-01-02)\n\n- New.\n" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "release-"));
   mkdirSync(join(root, "scripts"));
   mkdirSync(join(root, "app/src-tauri"), { recursive: true });
   cpSync(script, join(root, "scripts/release.sh"));
+  writeFileSync(
+    join(root, "scripts/build-app.sh"),
+    `#!/bin/bash\n# <key>LSMinimumSystemVersion</key><string>${macos}</string>\ntouch "$STARTED"\nsleep 1\n`,
+    { mode: 0o755 },
+  );
   writeFileSync(join(root, "app/src-tauri/tauri.conf.json"), JSON.stringify({ plugins: { updater: { pubkey } } }));
   writeFileSync(join(root, "CHANGELOG.md"), changelog);
   git(root, "init", "--quiet");
@@ -60,6 +66,41 @@ test("the version needs a section with a date and words in the changelog", () =>
   assert.match(refused(repo({ changelog: "## 1.2.0 (unreleased)\n\n- New.\n" }), "1.2.0"), /no date/);
   assert.match(refused(repo({ changelog: "## 1.2.0 (2027-01-02)\n\n## 1.1.0 (2027-01-01)\n\n- Old.\n" }), "1.2.0"), /says nothing/);
 });
+
+test("a macOS that the app doesn't require stops it before anything runs", () => {
+  const says = (macos) => `## 1.2.0 (2027-01-02)\n\n- Requires macOS ${macos} (Tahoe) or later.\n`;
+  for (const [macos, said] of [["13.0", "26"], ["26.2", "26"], ["26.0", "26.2"]]) {
+    assert.match(refused(repo({ macos, changelog: says(said) }), "1.2.0"), new RegExp(`requires macOS ${said}, but the app requires ${macos}`));
+  }
+});
+
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  test(`${signal} puts the version back`, async () => {
+    const root = repo({ changelog: "## 1.2.0 (2027-01-02)\n\n- Requires macOS 26 (Tahoe) or later.\n" });
+    const outside = mkdtempSync(join(tmpdir(), "release-tools-"));
+    for (const tool of ["cargo", "pnpm"]) writeFileSync(join(outside, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(join(root, "scripts/check-update.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(join(root, "app/src-tauri/tauri.conf.json"), JSON.stringify({ version: "1.0.0", plugins: { updater: { pubkey: "a key" } } }, null, 2));
+    writeFileSync(join(root, "app/package.json"), JSON.stringify({ name: "app", version: "1.0.0" }, null, 2));
+    writeFileSync(join(root, "Cargo.toml"), '[workspace.package]\nversion = "1.0.0"\n');
+    writeFileSync(join(root, "Cargo.lock"), "");
+    git(root, "add", ".");
+    git(root, "commit", "--quiet", "-m", "more");
+    const started = join(outside, "started");
+    const env = { ...process.env, ...signing, STARTED: started, PATH: `${outside}:${process.env.PATH}` };
+    const release = spawn("bash", [join(root, "scripts/release.sh"), "1.2.0"], { env, stdio: "ignore" });
+    const ended = once(release, "exit");
+    for (let tries = 0; !existsSync(started); tries += 1) {
+      assert.ok(tries < 200, "the build never started");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.match(readFileSync(join(root, "Cargo.toml"), "utf8"), /1\.2\.0/);
+    release.kill(signal);
+    assert.deepEqual(await ended, [130, null]);
+    assert.equal(String(git(root, "status", "--porcelain")), "");
+    assert.match(readFileSync(join(root, "Cargo.toml"), "utf8"), /1\.0\.0/);
+  });
+}
 
 test("it only prints how to publish", () => {
   const text = readFileSync(script, "utf8");
