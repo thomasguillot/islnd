@@ -128,8 +128,40 @@ const plain = (html) =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
+// Parts of the library with license files of their own, and where the manifest of each is.
+const OWN_TEXTS = {
+  backtrace: "backtrace",
+  "compiler-builtins": "compiler-builtins/compiler-builtins",
+  "compiler-builtins/libm": "compiler-builtins/libm",
+  "portable-simd": "portable-simd/crates/core_simd",
+  stdarch: "stdarch/crates/core_arch",
+};
+const RUST_LICENSE = /^license = ["']MIT OR Apache-2\.0["']$/m;
+
+function described(dir, manifest) {
+  if (!existsSync(manifest)) throw new Error(`The Rust standard library has no ${manifest}. Install the rust-src component again.`);
+  const text = read(manifest);
+  const field = (name) => new RegExp(`^${name} = ["'](.+)["']$`, "m").exec(text)?.[1];
+  return { kind: "std", name: field("name"), version: field("version"), license: field("license") ?? "", repository: field("repository"), dir };
+}
+
+function ownTexts(library) {
+  const known = Object.keys(OWN_TEXTS);
+  const inside = readdirSync(library, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== "vendor");
+  const file = inside.flatMap(({ name }) => licenseFiles(join(library, name))).find(
+    (path) => !known.some((folder) => path.startsWith(join(library, folder, "/"))),
+  );
+  if (file) throw new Error(`${file} isn't known. Say in licenses.mjs which part of the standard library it is for.`);
+  return known.map((folder) => {
+    const dir = join(library, folder);
+    const found = described(dir, join(library, OWN_TEXTS[folder], "Cargo.toml"));
+    if (licenseFiles(dir).length === 0) throw new Error(`The license of ${found.name} isn't in ${dir}.`);
+    return found;
+  });
+}
+
 // What the standard library is built from.
-function vendored(sysroot) {
+function builtFrom(sysroot) {
   const library = join(sysroot, "lib/rustlib/src/rust/library");
   if (!existsSync(join(library, "vendor"))) {
     throw new Error("The crates of the Rust standard library aren't known. Install the rust-src component.");
@@ -140,7 +172,7 @@ function vendored(sysroot) {
     const version = /^version = "(.+)"$/m.exec(block)[1];
     const listed = /^dependencies = \[([^\]]*)\]/m.exec(block)?.[1] ?? "";
     const needs = [...listed.matchAll(/"([^" \n]+)[^"\n]*"/g)].map(([, dependency]) => dependency);
-    locked.set(name, { version, needs });
+    locked.set(name, { version, needs, isOutside: /^source = /m.test(block) });
   }
   const reached = new Set();
   const waiting = ["std"];
@@ -152,15 +184,20 @@ function vendored(sysroot) {
     if (!found) throw new Error(`Cargo.lock of the standard library has no ${name}.`);
     waiting.push(...found.needs);
   }
-  return [...reached].sort().flatMap((name) => {
-    const { version } = locked.get(name);
-    const dir = join(library, "vendor", `${name}-${version}`);
-    if (!existsSync(dir)) return [];
-    const manifest = read(join(dir, "Cargo.toml"));
-    const license = /^license = "(.+)"$/m.exec(manifest)?.[1] ?? "";
-    const repository = /^repository = "(.+)"$/m.exec(manifest)?.[1];
-    return [{ kind: "std", name, version, license, repository, dir }];
+  const own = ownTexts(library);
+  const outside = [...reached].flatMap((name) => {
+    const { version, isOutside } = locked.get(name);
+    if (isOutside) {
+      const dir = join(library, "vendor", `${name}-${version}`);
+      return [{ ...described(dir, join(dir, "Cargo.toml")), name, version }];
+    }
+    // The notice covers the parts under Rust's own license.
+    const manifest = join(library, name, "Cargo.toml");
+    const isCovered = own.some((found) => found.name === name) || (existsSync(manifest) && RUST_LICENSE.test(read(manifest)));
+    if (!isCovered) throw new Error(`The license of ${name}, a part of the Rust standard library, isn't known.`);
+    return [];
   });
+  return [...own, ...outside].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function rustLibrary(sysroot) {
@@ -180,7 +217,7 @@ export function rustLibrary(sysroot) {
     if (!existsSync(file)) throw new Error(`The Rust standard library's ${id} text isn't in ${doc}.`);
     return [id, read(file)];
   });
-  return { notice, licenses, crates: vendored(sysroot) };
+  return { notice, licenses, crates: builtFrom(sysroot) };
 }
 
 const toolchain = (root) => execFileSync("rustc", ["--print", "sysroot"], { cwd: root, encoding: "utf8" }).trim();
