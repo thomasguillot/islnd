@@ -157,6 +157,10 @@ node "$root/scripts/check-registry.mjs" "$app" "$root/app/dist" || fail "Nothing
 # A debug build is full of them and never leaves this Mac.
 if [ -z "$for_tests" ]; then
   node "$root/scripts/check-paths.mjs" "$app" "$root/app/dist" || fail "Nothing was built."
+  # The environment can send a test build elsewhere for its data, its lists and its updates.
+  if grep -qa 'ISLND_[A-Z]' "$app/Contents/MacOS/islnd" "$resources/template/islnd-runtime"; then
+    fail "The app takes something from the environment, as only a test build may. Nothing was built."
+  fi
 fi
 
 # From the inside out: a bundle's signature seals what is already signed.

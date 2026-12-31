@@ -1,4 +1,7 @@
-use std::{fmt::Display, io};
+use std::{
+    fmt::{self, Display, Formatter},
+    io,
+};
 
 use islnd_core::Error;
 use serde::Serialize;
@@ -43,6 +46,17 @@ codes!(
     OldVersionLeft,
     FilesLeft,
     LookUpCancelled,
+    UpdateNoKey,
+    UpdateCheckFailed,
+    UpdateNeedsMacos,
+    UpdateDownloadFailed,
+    UpdateNotTrusted,
+    UpdateCancelled,
+    UpdateNoPlace,
+    UpdateBusy,
+    UpdateNotAllowed,
+    UpdateNotInstalled,
+    UpdateNotRestored,
     FileError,
     Unexpected,
 );
@@ -52,6 +66,13 @@ pub struct Failure {
     pub code: ErrorCode,
     /// Technical, for a "Details" line.
     pub detail: Option<String>,
+}
+
+impl Display for Failure {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let detail = self.detail.as_deref().unwrap_or("no detail");
+        write!(f, "{:?}: {detail}", self.code)
+    }
 }
 
 impl Failure {

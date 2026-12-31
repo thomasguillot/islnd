@@ -35,7 +35,7 @@ export const topics: Topic[] = [
         id: "updates",
         question: "How do my apps get updates?",
         answer:
-          "They come with islnd, which doesn't update itself. When you install a newer version and open it, it updates the apps you made, and one that is open is updated after you quit it. You stay signed in.",
+          "They come with islnd, which looks for a new version once a day when you open it, an hour later if GitHub gave no answer, and when you choose *Check for Updates…* in the islnd menu. It shows what is new and installs nothing until you click *Install and relaunch*. The new islnd then updates the apps you made, an open one after you quit it, and you stay signed in.",
       },
       {
         id: "delete-an-app",
@@ -64,7 +64,13 @@ export const topics: Topic[] = [
         id: "what-islnd-sees",
         question: "Does islnd see or send what I do?",
         answer:
-          "islnd has no account and no tracking, and it doesn't collect your passwords or what you do on a page. It goes online to ask a site for its name and icon, and to download the lists it blocks ads with from easylist.to, also while islnd is closed. The websites you use see your visits, as in a browser, and macOS may check addresses for known fraud.",
+          "islnd has no account and no tracking, and it doesn't collect your passwords or what you do on a page. It goes online to ask a site for its name and icon, to ask GitHub for new versions of islnd, and to download the lists it blocks ads with from easylist.to, also while islnd is closed. The websites you use see your visits, as in a browser, and macOS may check addresses for known fraud.",
+      },
+      {
+        id: "what-github-sees",
+        question: "What does GitHub learn when islnd looks for updates?",
+        answer:
+          "Your IP address, as with any website you visit, and that islnd is asking. It isn't told which version you have, which apps you made or which websites you use. If islnd should only ask when you want it to, turn off *Check for Updates Automatically* in the islnd menu.",
       },
       {
         id: "passkeys",

@@ -1,4 +1,4 @@
-use std::{sync::Arc, thread};
+use std::{sync::Arc, thread, time::Duration};
 
 use islnd_core::{log_error, parse_address};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, async_runtime::spawn_blocking};
@@ -8,6 +8,7 @@ use crate::{
     error::{ErrorCode, Failure},
     filters,
     maker::Maker,
+    self_update::{Answer, Updates},
 };
 
 type Shared<'a> = State<'a, Arc<Maker>>;
@@ -44,13 +45,23 @@ pub fn report_transparency<R: Runtime>(app: &AppHandle<R>, is_reduced: bool) {
 const HELP_WANTED: &str = "help-wanted";
 
 pub fn show_help<R: Runtime>(app: &AppHandle<R>) {
-    // In the Dock, the window would open the help unseen.
+    ask_page(app, HELP_WANTED, "can't ask the page for the help");
+}
+
+fn ask_page<R: Runtime>(app: &AppHandle<R>, event: &str, failed: &'static str) {
+    // In the Dock, the window would show it unseen.
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
     }
-    if let Err(e) = app.emit(HELP_WANTED, ()) {
-        log_error("can't ask the page for the help", &e);
+    if let Err(e) = app.emit(event, ()) {
+        log_error(failed, &e);
     }
+}
+
+const UPDATE_WANTED: &str = "update-wanted";
+
+pub fn show_update<R: Runtime>(app: &AppHandle<R>) {
+    ask_page(app, UPDATE_WANTED, "can't ask the page for updates");
 }
 
 const SETTINGS_WANTED: &str = "settings-wanted";
@@ -176,4 +187,50 @@ pub async fn read_picture(maker: Shared<'_>, picture: String) -> Result<String, 
 #[tauri::command]
 pub async fn take_wanted_settings(maker: Shared<'_>) -> Result<Option<String>, Failure> {
     run(maker, |maker| Ok(maker.take_wanted_settings())).await
+}
+
+type SharedUpdates<'a> = State<'a, Arc<Updates>>;
+
+// How long replacing islnd waits for the changes to apps under way to end.
+const INSTALL_WAIT: Duration = Duration::from_secs(15);
+
+#[tauri::command]
+pub async fn look_for_update<R: Runtime>(
+    app: AppHandle<R>,
+    updates: SharedUpdates<'_>,
+    asked: bool,
+) -> Result<Answer, Failure> {
+    updates.look(&app, asked).await
+}
+
+#[tauri::command]
+pub async fn download_update<R: Runtime>(
+    app: AppHandle<R>,
+    updates: SharedUpdates<'_>,
+) -> Result<(), Failure> {
+    updates.download(&app).await
+}
+
+#[tauri::command]
+pub async fn cancel_update(updates: SharedUpdates<'_>) -> Result<(), Failure> {
+    updates.cancel();
+    Ok(())
+}
+
+/// Quits islnd once it is replaced, and the new one opens.
+#[tauri::command]
+pub async fn install_update<R: Runtime>(
+    app: AppHandle<R>,
+    maker: Shared<'_>,
+    updates: SharedUpdates<'_>,
+) -> Result<(), Failure> {
+    let updates = updates.inner().clone();
+    run(maker, move |maker| updates.install(maker, INSTALL_WAIT)).await?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn skip_update(updates: SharedUpdates<'_>, version: String) -> Result<(), Failure> {
+    updates.skip(&version)
 }

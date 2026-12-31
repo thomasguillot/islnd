@@ -14,4 +14,9 @@ pub const COMMANDS: &[&str] = &[
     "choose_picture",
     "read_picture",
     "take_wanted_settings",
+    "look_for_update",
+    "download_update",
+    "cancel_update",
+    "install_update",
+    "skip_update",
 ];

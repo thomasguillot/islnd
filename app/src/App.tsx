@@ -14,6 +14,7 @@ import { useHelpMenu } from "./hooks/useHelpMenu";
 import { useLibrary } from "./hooks/useLibrary";
 import { useOpening } from "./hooks/useOpening";
 import { useRedraw } from "./hooks/useRedraw";
+import { useUpdate } from "./hooks/useUpdate";
 import { useWantedSettings } from "./hooks/useWantedSettings";
 import { canRepair, hasSettings, keepsFromOpening, problemOf } from "./problems";
 import { AppSheet } from "./sheets/app/AppSheet";
@@ -21,6 +22,7 @@ import { DeleteSheet } from "./sheets/DeleteSheet";
 import { HelpSheet } from "./sheets/HelpSheet";
 import { LeftoverSheet } from "./sheets/LeftoverSheet";
 import { ProblemSheet } from "./sheets/ProblemSheet";
+import { UpdateSheet } from "./sheets/UpdateSheet";
 
 /** What covers the grid. Only one thing does at a time, and the help can open on top of it. */
 type Cover =
@@ -53,7 +55,9 @@ export function App() {
   useRedraw(library, refresh);
   const [cover, setCover] = useState<Cover | null>(null);
   const [isHelpOpen, setHelpOpen] = useState(false);
-  const { remember, rememberFocused, sendTo } = useFocusReturn(cover !== null || isHelpOpen);
+  const holds = useRef(false);
+  const [isUpdating, setUpdating] = useState(false);
+  const { remember, rememberFocused, sendTo } = useFocusReturn(cover !== null || isHelpOpen || isUpdating);
   const close = useCallback(() => setCover(null), []);
   // What was chosen in the menu may cover the grid by now.
   const closeMenu = useCallback(() => setCover((now) => (now?.kind === "menu" ? null : now)), []);
@@ -66,19 +70,28 @@ export function App() {
     }, [rememberFocused, closeMenu]),
   );
 
+  const showUpdate = useCallback(
+    (isShown: boolean) => {
+      if (isShown) rememberFocused();
+      closeMenu();
+      setUpdating(isShown);
+    },
+    [rememberFocused, closeMenu],
+  );
+  const update = useUpdate({ isFree: !cover && !isHelpOpen, holds, show: showUpdate });
+
   const [visit, setVisit] = useState<string | null>(null);
-  const holds = useRef(false);
   useWantedSettings(setVisit);
   useEffect(() => {
     if (visit === null || !library) return;
     setVisit(null);
     const app = library.apps.find(({ id }) => id === visit);
     const isFree = !cover || cover.kind === "menu" || ((cover.kind === "new" || cover.kind === "settings") && !holds.current);
-    if (!app || !isFree) return;
+    if (!app || !isFree || isUpdating) return;
     sendTo(app.id);
     setHelpOpen(false);
     setCover({ kind: hasSettings(app) ? "settings" : "problem", id: app.id, isVisit: true });
-  }, [visit, library, cover, sendTo]);
+  }, [visit, library, cover, isUpdating, sendTo]);
 
   function pressHelp({ currentTarget }: MouseEvent<HTMLElement>) {
     remember(currentTarget);
@@ -243,6 +256,7 @@ export function App() {
         />
       )}
       {cover?.kind === "leftovers" && <LeftoverSheet name={cover.name} paths={cover.paths} onClose={close} />}
+      {isUpdating && update.state && <UpdateSheet state={update.state} work={update} />}
       {isHelpOpen && <HelpSheet onClose={() => setHelpOpen(false)} />}
     </div>
   );

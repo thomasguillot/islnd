@@ -10,4 +10,7 @@ export const shortest = 250;
  */
 export const longestWait = 3500;
 
+/** How long after islnd opened it looks for an update by itself. */
+export const lookAfter = 5000;
+
 export const pause = (time: number) => new Promise<void>((resolve) => setTimeout(resolve, time));

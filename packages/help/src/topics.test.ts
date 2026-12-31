@@ -11,9 +11,10 @@ const everything = [...topics.map(({ title }) => title), ...questions.flatMap(({
 const texts = (value: unknown): string[] =>
   typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts);
 
-/** What the menus, questions and top row of a made app say. */
-function inMadeApps() {
-  const rust = ["menu", "blocking"].map((name) => read(`runtime/src/${name}.rs`)).join().replaceAll("\\u{2026}", "…");
+/** What the menus of islnd, and the menus, questions and top row of a made app say. */
+function outsideThePage() {
+  const files = ["app/src-tauri/src/menu.rs", "runtime/src/menu.rs", "runtime/src/blocking.rs"];
+  const rust = files.map(read).join().replaceAll("\\u{2026}", "…");
   const page = read("runtime/ui/index.html");
   return [...rust.matchAll(/"([^"\n]+)"/g), ...page.matchAll(/>([^<>\n]+)<\/button>/g)].map(([, text]) => text!);
 }
@@ -26,7 +27,7 @@ describe("the names of controls", () => {
   test("are found in the answers", () => expect(named.length).toBeGreaterThan(15));
 
   test.each(["en", "en-GB"])("are on a control that is there, in %s", (locale) => {
-    const known = new Set([...texts(JSON.parse(read(`app/src/locales/${locale}/common.json`))), ...inMadeApps()]);
+    const known = new Set([...texts(JSON.parse(read(`app/src/locales/${locale}/common.json`))), ...outsideThePage()]);
     expect(named.filter(([name]) => !known.has(name))).toEqual([]);
   });
 

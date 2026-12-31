@@ -30,12 +30,15 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKSnapshotConfiguration", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKWebsiteDataStore"] }
 quick-xml = { version = "0.43.0", default-features = false }
+semver = { version = "1.0", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 tauri = { version = "=2.13.1", default-features = false, features = ["compression", "custom-protocol", "wry"] }
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls"] }
 tempfile = "3.27.0"
 thiserror = "2.0.27"
+ureq = { version = "3.6.1", default-features = false, features = ["rustls"] }
 url = "2.5.9"
 
 [dev-dependencies]
@@ -43,6 +46,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSPa
 islnd-site = { path = "../../crates/islnd-site" }
 png = "0.18.1"
 tauri = { version = "=2.13.1", default-features = false, features = ["test"] }
+minisign = { version = "0.7", default-features = false }
 
 [[test]]
 name = "filters"

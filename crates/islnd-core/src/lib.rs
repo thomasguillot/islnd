@@ -23,7 +23,7 @@ mod visit;
 pub use agent::{safari_user_agent, safari_version};
 pub use bundle::{
     Installed, Template, find_installed, install, installed, installed_all, installed_version,
-    is_current, macos_major,
+    is_current, macos_major, macos_version,
 };
 pub use downloads::free_name;
 pub use filters::{Current, Filters, wants_filters};
@@ -43,7 +43,7 @@ pub use record::{
 pub use remove::{SiteData, SystemTrash, Trash, clear_data, delete, hold_open};
 pub use session::{Detected, Frame, SavedTab, SessionState};
 pub use sign_in::{SIGN_IN, SignIn};
-pub use store::Store;
+pub use store::{Store, write_atomically};
 pub use tabs::{Closed, Tab, TabList};
 pub use unread::{Unread, badge};
 pub use visit::{ask_for_settings, take_wanted_settings};

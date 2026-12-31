@@ -17,6 +17,11 @@ export const commandNames = [
   "choose_picture",
   "read_picture",
   "take_wanted_settings",
+  "look_for_update",
+  "download_update",
+  "cancel_update",
+  "install_update",
+  "skip_update",
 ] as const;
 
 export const errorCodes = [
@@ -46,6 +51,17 @@ export const errorCodes = [
   "old_version_left",
   "files_left",
   "look_up_cancelled",
+  "update_no_key",
+  "update_check_failed",
+  "update_needs_macos",
+  "update_download_failed",
+  "update_not_trusted",
+  "update_cancelled",
+  "update_no_place",
+  "update_busy",
+  "update_not_allowed",
+  "update_not_installed",
+  "update_not_restored",
   "file_error",
   "unexpected",
 ] as const;
@@ -158,6 +174,33 @@ export interface Refreshed {
   failed: number;
 }
 
+export interface NewVersion {
+  version: string;
+  /** One for every version after the one installed, the newest first. */
+  notes: { version: string; blocks: NoteBlock[] }[];
+  /** macOS asks for an administrator's password to replace islnd. */
+  needsPassword: boolean;
+}
+
+export interface NoteBlock {
+  kind: "heading" | "bullet" | "paragraph";
+  parts: { text: string; look: "plain" | "strong" | "code" }[];
+}
+
+export interface UpdateAnswer {
+  /** The version that is running. */
+  current: string;
+  update: NewVersion | null;
+  /** In how many seconds to look again, when nobody asked and there was no answer. */
+  retryIn: number | null;
+}
+
+/** In bytes. The total is null when it isn't known. */
+export interface UpdateProgress {
+  received: number;
+  total: number | null;
+}
+
 export function toFailure(error: unknown): Failure {
   const code = (error as Partial<Failure> | null)?.code;
   if (code && errorCodes.includes(code)) return error as Failure;
@@ -195,6 +238,19 @@ export const readPicture = (picture: string) => call<string>("read_picture", { p
 export const takeWantedSettings = () => call<string | null>("take_wanted_settings");
 
 /**
+ * Unless it was asked for, this looks once a day at most, or an hour after it got no answer. It never fails, and doesn't tell of a version
+ * that was skipped or when it is turned off in the menu bar.
+ */
+export const lookForUpdate = (asked: boolean) => call<UpdateAnswer>("look_for_update", { asked });
+/** Downloads what `lookForUpdate` found, and checks its signature. */
+export const downloadUpdate = () => call<null>("download_update");
+/** Makes `downloadUpdate` fail. */
+export const cancelUpdate = () => call<null>("cancel_update");
+/** Replaces islnd with what was downloaded, then quits and opens the new one. */
+export const installUpdate = () => call<null>("install_update");
+export const skipUpdate = (version: string) => call<null>("skip_update", { version });
+
+/**
  * Sent after the update at startup, again when an app that was open quits and is updated, and
  * after each run for the block lists.
  * Listen before the first `listApps`, which starts the update.
@@ -207,6 +263,12 @@ export const onHelpWanted = (run: () => void): Promise<UnlistenFn> => listen("he
 
 /** islnd was opened again, maybe by an app that asks for its settings. */
 export const onSettingsWanted = (run: () => void): Promise<UnlistenFn> => listen("settings-wanted", () => run());
+
+/** Check for Updates… was chosen in the menu bar. */
+export const onUpdateWanted = (run: () => void): Promise<UnlistenFn> => listen("update-wanted", () => run());
+
+export const onUpdateProgress = (run: (progress: UpdateProgress) => void): Promise<UnlistenFn> =>
+  listen<UpdateProgress>("update-progress", (event) => run(event.payload));
 
 declare global {
   interface Window {

@@ -54,8 +54,18 @@ impl Template {
 }
 
 pub fn macos_major() -> u32 {
+    macos_version()[0]
+}
+
+/// The major, minor and patch version.
+pub fn macos_version() -> [u32; 3] {
     let version = NSProcessInfo::processInfo().operatingSystemVersion();
-    u32::try_from(version.majorVersion).unwrap_or_default()
+    [
+        version.majorVersion,
+        version.minorVersion,
+        version.patchVersion,
+    ]
+    .map(|part| u32::try_from(part).unwrap_or_default())
 }
 
 // From macOS 26 the system adds its own glass edge, so presets come drawn both ways.
