@@ -53,10 +53,14 @@ impl Kept {
         self.automatic && left(self.looked, DAY, now) == 0 && left(self.tried, HOUR, now) == 0
     }
 
-    /// In how many seconds to try again after there was no answer.
+    /// In how many seconds to try again, asked right after a try without an answer. A whole hour
+    /// if that try couldn't be saved.
     pub fn retry_in(&self, now: u64) -> Option<u64> {
         let is_open = self.automatic && self.tried.is_some() && left(self.looked, DAY, now) == 0;
-        is_open.then(|| left(self.tried, HOUR, now))
+        is_open.then(|| match left(self.tried, HOUR, now) {
+            0 => HOUR,
+            left => left,
+        })
     }
 
     pub fn skips(&self, version: &Version) -> bool {
@@ -141,7 +145,7 @@ mod tests {
         assert!(tried(None, Some(now - HOUR)).is_due(now));
         assert!(!tried(Some(now - HOUR), Some(now - HOUR)).is_due(now));
         assert_eq!(tried(None, Some(now - 10)).retry_in(now), Some(HOUR - 10));
-        assert_eq!(tried(None, Some(now - DAY)).retry_in(now), Some(0));
+        assert_eq!(tried(None, Some(now - DAY)).retry_in(now), Some(HOUR));
         assert_eq!(tried(Some(now), None).retry_in(now), None);
         let off = Kept {
             automatic: false,
