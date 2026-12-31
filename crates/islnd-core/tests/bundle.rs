@@ -153,7 +153,7 @@ fn installs_a_signed_bundle() {
         ("CFBundleIconFile", "icon.icns"),
         ("CFBundleShortVersionString", "1.2.3"),
         ("CFBundleVersion", "1.2.3"),
-        ("LSMinimumSystemVersion", "13.0"),
+        ("LSMinimumSystemVersion", "26.0"),
         ("NSHighResolutionCapable", "true"),
         (
             "NSCameraUsageDescription",
@@ -988,6 +988,14 @@ fn takes_in(program: &Path, library: &Path) -> bool {
     told.exists()
 }
 
+fn is_protected() -> bool {
+    let output = Command::new("/usr/bin/csrutil")
+        .arg("status")
+        .output()
+        .unwrap();
+    !String::from_utf8_lossy(&output.stdout).contains("status: disabled")
+}
+
 #[test]
 fn a_made_app_takes_in_no_foreign_library() {
     let mut s = setup();
@@ -1008,10 +1016,13 @@ fn a_made_app_takes_in_no_foreign_library() {
 
     let app = s.install(&record("Mail")).unwrap();
 
-    assert!(!takes_in(
-        &app.join("Contents/MacOS/islnd-runtime"),
-        &library
-    ));
+    // Without System Integrity Protection, macOS lets a library into any program.
+    if is_protected() {
+        assert!(!takes_in(
+            &app.join("Contents/MacOS/islnd-runtime"),
+            &library
+        ));
+    }
     assert!(signature(&app, &["-d", "--verbose=2"]).contains(HARDENED));
 }
 

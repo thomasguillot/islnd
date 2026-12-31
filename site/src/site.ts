@@ -8,7 +8,7 @@ export const site = {
   indexable: false,
 };
 
-export const needs = { chip: "Apple silicon", system: "macOS 13 or later" };
+export const needs = { chip: "Apple silicon", system: "macOS 26 or later" };
 
 export const links = {
   repository,

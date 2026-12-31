@@ -6,7 +6,7 @@ A Mac app that turns any website into an app of its own, with its own icon, wind
 
 **→ [Website](https://islnd.space.fast/)**, with a demo and a [help page](https://islnd.space.fast/help/).
 
-**Requires a Mac with Apple silicon and macOS 13 (Ventura) or later. There is no download yet: for
+**Requires a Mac with Apple silicon and macOS 26 (Tahoe) or later. There is no download yet: for
 now, you [build it yourself](#build).**
 
 ---
@@ -54,9 +54,9 @@ The **?** in islnd's title bar opens the help.
 ### Updates
 
 Shortly after you open it, and once a day at most, islnd asks GitHub whether there is a new version.
-If it gets no answer, it says nothing and asks again an hour later at the earliest.
 If there is one, it shows what changed in every version since yours, and you can skip that version,
-leave it for later or install it. Nothing is downloaded or installed until you say so. The islnd menu
+leave it for later or install it. Nothing is downloaded or installed until you say so. If GitHub
+doesn't answer, islnd says nothing and asks again an hour later at the earliest. The islnd menu
 has **Check for Updates…** to ask at any time, and **Check for Updates Automatically** to turn
 the daily one off.
 
