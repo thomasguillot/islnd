@@ -65,6 +65,8 @@ finish() {
   trap - EXIT
   set +e
   trap '' INT TERM
+  # shellcheck disable=SC2046
+  kill $(jobs -p) 2>/dev/null
   pkill -f "^$work/"
   [ -z "$tls" ] || kill "$tls" 2>/dev/null
   sleep 1
