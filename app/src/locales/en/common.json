@@ -36,6 +36,27 @@
     "waiting_one": "{{count}} app will be updated when you quit it.",
     "waiting_other": "{{count}} apps will be updated when you quit them."
   },
+  "update": {
+    "checking": "Checking for updates…",
+    "current": "islnd is up to date",
+    "currentText": "Version {{version}} is the latest one.",
+    "notChecked": "islnd couldn't check for updates",
+    "title": "A new version of islnd is available",
+    "text": "Version {{version}} is out. You have {{current}}.",
+    "notes": "What's new",
+    "version": "Version {{version}}",
+    "noNotes": "There are no notes for this version.",
+    "skip": "Skip this version",
+    "later": "Later",
+    "download": "Install update",
+    "downloading": "Downloading…",
+    "progress": "{{received}} of {{total}}",
+    "ready": "The update is downloaded. islnd closes to install it, then opens again.",
+    "password": "macOS asks for an administrator's password first.",
+    "unsaved": "There are changes you haven't saved. Close this, save or discard them, then choose Check for Updates… again.",
+    "install": "Install and relaunch",
+    "installing": "Installing…"
+  },
   "problem": {
     "missing": {
       "title": "{{name}} can't be found",
@@ -214,6 +235,17 @@
     "old_version_left": "The app was updated, but its previous version couldn't be removed.",
     "files_left": "Some of the app's files couldn't be removed. Try again.",
     "look_up_cancelled": "Stopped looking up the site.",
+    "update_no_key": "This copy of islnd was built without updates. Download islnd from islnd.space.fast instead.",
+    "update_check_failed": "GitHub couldn't be reached, or gave no useful answer. Check your internet connection, then try again.",
+    "update_needs_macos": "There's a new version of islnd, but it needs a newer macOS.",
+    "update_download_failed": "The update couldn't be downloaded. Check your internet connection, then try again.",
+    "update_not_trusted": "The download isn't the one islnd's developer signed, so it won't be installed.",
+    "update_cancelled": "The download was stopped.",
+    "update_no_place": "islnd can't be replaced where it is now. Quit it, move it to the Applications folder, then open it from there.",
+    "update_busy": "islnd is still changing one of your apps. Try again in a moment.",
+    "update_not_allowed": "macOS didn't allow islnd to be replaced. The version you have is still there.",
+    "update_not_installed": "The update couldn't be installed. The version you have is still there.",
+    "update_not_restored": "The update couldn't be installed, and islnd was moved. The details say where it is. Move it back to the Applications folder.",
     "file_error": "islnd couldn't read or write a file.",
     "unexpected": "Something went wrong."
   }

@@ -12,6 +12,7 @@ mod maker;
 mod menu;
 mod only_one;
 mod picture;
+mod self_update;
 mod updates;
 
 use std::{
@@ -34,6 +35,7 @@ pub use dto::Refreshed;
 pub use error::{ErrorCode, Failure};
 pub use filters::{Outcome, Problem, update, update_within, wakes};
 pub use maker::{Maker, Setup, System};
+pub use self_update::{Answer, Source, Updates};
 
 const QUIT_WAIT: Duration = Duration::from_secs(10);
 // How long quitting islnd waits for the changes to apps under way to end.
@@ -48,6 +50,7 @@ pub fn context<R: Runtime>() -> Context<R> {
 }
 
 pub fn builder<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder.invoke_handler(tauri::generate_handler![
         commands::list_apps,
         commands::look_up_site,
@@ -64,6 +67,11 @@ pub fn builder<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         commands::choose_picture,
         commands::read_picture,
         commands::take_wanted_settings,
+        commands::look_for_update,
+        commands::download_update,
+        commands::cancel_update,
+        commands::install_update,
+        commands::skip_update,
     ])
 }
 
@@ -120,7 +128,7 @@ pub fn run() {
     drawing::run_if_asked();
     let places = places();
     filters::run_if_asked(&places.paths);
-    let _lock = match only_one::claim(&places.paths.data) {
+    let mut lock = match only_one::claim(&places.paths.data) {
         Claim::Ours(lock) => Some(lock),
         Claim::Theirs(process) => {
             if let Some(process) = process {
@@ -134,22 +142,33 @@ pub fn run() {
             None
         }
     };
+    let context = context();
+    let source = self_update::source(context.config().plugins.0.get("updater"));
+    // Without its own place, islnd still works, and only can't be replaced.
+    let program = std::env::current_exe().unwrap_or_default();
+    let updates = Arc::new(Updates::new(&places.paths.data, source, program));
     let result = builder(Builder::default())
+        .manage(updates.clone())
         .menu(menu::build)
         .on_menu_event(menu::choose)
         .setup(move |app| {
             start(app, places)?;
             Ok(())
         })
-        .build(context());
+        .build(context);
     match result {
         // Closing the window and quitting from the menu or the Dock both end here.
-        Ok(app) => app.run(|app, event| match event {
+        Ok(app) => app.run(move |app, event| match event {
             RunEvent::Reopen { .. } => commands::opened_again(app),
             RunEvent::Exit => {
                 if let Some(maker) = app.try_state::<Arc<Maker>>() {
                     maker.stop_changes(EXIT_WAIT);
                 }
+                // A program that is just being started holds a copy, so closing isn't enough.
+                if let Some(lock) = lock.take() {
+                    let _ = lock.unlock();
+                }
+                updates.open_new();
             }
             _ => {}
         }),
@@ -199,7 +218,19 @@ fn start(app: &mut App, places: Places) -> tauri::Result<()> {
         commands::report_transparency(&handle, mac::is_transparency_reduced());
     });
 
-    let config = app.config().app.windows[0].clone();
+    #[cfg(debug_assertions)]
+    self_update::unattended::run(
+        app.handle(),
+        app.state::<Arc<Updates>>().inner().clone(),
+        app.state::<Arc<Maker>>().inner().clone(),
+    );
+
+    #[cfg_attr(not(debug_assertions), expect(unused_mut))]
+    let mut config = app.config().app.windows[0].clone();
+    #[cfg(debug_assertions)]
+    if self_update::unattended::is_wanted() {
+        config.visible = false;
+    }
     let window = WebviewWindowBuilder::from_config(app, &config)?
         .initialization_script(transparency_script(mac::is_transparency_reduced()))
         .on_navigation(is_own_page)

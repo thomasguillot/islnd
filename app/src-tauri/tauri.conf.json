@@ -25,5 +25,12 @@
       "capabilities": ["main"]
     }
   },
-  "bundle": { "active": false }
+  "bundle": { "active": false },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/thomasguillot/islnd/releases/latest/download/latest.json"],
+      "pubkey": "PLACEHOLDER-FOR-THE-PUBLIC-KEY-OF-ISLND-UPDATES",
+      "requireSignedVersion": true
+    }
+  }
 }

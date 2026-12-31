@@ -1,15 +1,19 @@
-use std::fs;
+use std::{fs, sync::Arc};
 
 use tauri::{
     AppHandle, Manager, Runtime,
     menu::{
-        HELP_SUBMENU_ID, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID,
+        CheckMenuItem, HELP_SUBMENU_ID, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
+        WINDOW_SUBMENU_ID,
     },
 };
 
-use crate::{commands, mac};
+use crate::{commands, mac, self_update::Updates};
 
 const ABOUT: &str = "about";
+const APP: &str = "app";
+const UPDATE: &str = "update";
+const AUTOMATIC: &str = "automatic-updates";
 const HELP: &str = "help";
 const HELP_TITLE: &str = "islnd Help";
 const LICENSES: &str = "licenses";
@@ -20,6 +24,8 @@ const TEXTS: &str = "template/THIRD-PARTY-LICENSES.txt";
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Entry {
     About,
+    Update,
+    AutomaticUpdates,
     Separator,
     Services,
     Hide,
@@ -45,7 +51,17 @@ const MENUS: [(&str, &[Entry]); 4] = [
     (
         "islnd",
         &[
-            About, Separator, Services, Separator, Hide, HideOthers, ShowAll, Separator, Quit,
+            About,
+            Update,
+            AutomaticUpdates,
+            Separator,
+            Services,
+            Separator,
+            Hide,
+            HideOthers,
+            ShowAll,
+            Separator,
+            Quit,
         ],
     ),
     (
@@ -66,6 +82,21 @@ fn item<R: Runtime>(
             ABOUT,
             "About islnd",
             true,
+            None::<&str>,
+        )?),
+        Update => Box::new(MenuItem::with_id(
+            app,
+            UPDATE,
+            "Check for Updates\u{2026}",
+            true,
+            None::<&str>,
+        )?),
+        AutomaticUpdates => Box::new(CheckMenuItem::with_id(
+            app,
+            AUTOMATIC,
+            "Check for Updates Automatically",
+            true,
+            app.state::<Arc<Updates>>().is_automatic(),
             None::<&str>,
         )?),
         Separator => Box::new(PredefinedMenuItem::separator(app)?),
@@ -104,6 +135,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = Menu::new(app)?;
     for (title, entries) in MENUS {
         let submenu = match title {
+            "islnd" => Submenu::with_id(app, APP, title, true)?,
             "Window" => Submenu::with_id(app, WINDOW_SUBMENU_ID, title, true)?,
             // macOS gives the menu with this ID its search field.
             "Help" => Submenu::with_id(app, HELP_SUBMENU_ID, title, true)?,
@@ -132,6 +164,10 @@ pub fn choose<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     if event.id() == ABOUT {
         let short = file(SHORT).and_then(|short| fs::read_to_string(short).ok());
         mac::show_about(short.as_deref());
+    } else if event.id() == UPDATE {
+        commands::show_update(app);
+    } else if event.id() == AUTOMATIC {
+        turn_automatic(app);
     } else if event.id() == HELP {
         commands::show_help(app);
     } else if event.id() == LICENSES
@@ -139,6 +175,17 @@ pub fn choose<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     {
         mac::open_file(&texts);
     }
+}
+
+/// Gives whether the item is ticked then.
+pub fn turn_automatic<R: Runtime>(app: &AppHandle<R>) -> Option<bool> {
+    let updates = app.state::<Arc<Updates>>();
+    let is_on = updates.set_automatic(!updates.is_automatic());
+    let item = app.menu()?.get(APP)?.as_submenu()?.get(AUTOMATIC)?;
+    let item = item.as_check_menuitem()?;
+    // The menu ticks it by itself, also when it couldn't be saved.
+    item.set_checked(is_on).ok()?;
+    item.is_checked().ok()
 }
 
 #[cfg(test)]
@@ -155,6 +202,11 @@ mod tests {
         assert_eq!(titles, ["islnd", "Edit", "Window", "Help"]);
         assert_eq!(entries("islnd").first(), Some(&About));
         assert_eq!(entries("islnd").last(), Some(&Quit));
+    }
+
+    #[test]
+    fn updates_are_right_below_about() {
+        assert_eq!(entries("islnd")[..3], [About, Update, AutomaticUpdates]);
     }
 
     #[test]
