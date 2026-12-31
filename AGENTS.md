@@ -94,8 +94,8 @@ All but the last two run in browsers without a window.
 - A command or error code is listed in Rust and in `app/src/bindings.ts`. A test compares them.
 - Comment only a line that would puzzle a good developer, and say why, not what. `unsafe` code says
   why it is safe. CSS has no comments.
-- Test folders come from `ISLND_DATA`, `ISLND_APPS` and `ISLND_TEMPLATE`, which only debug builds
-  read. Tests use temporary folders and made-up apps, never the real ones. An app that a check
+- Test folders come from `ISLND_DATA`, `ISLND_APPS` and `ISLND_TEMPLATE`. islnd and the runtime
+  only read them in a debug build, `islnd-make` in any. Tests use temporary folders and made-up apps, never the real ones. An app that a check
   builds has its own bundle ID, and the check removes its data.
 - An app from `scripts/build-app.sh --for-tests` must never ship.
 
@@ -110,9 +110,9 @@ All but the last two run in browsers without a window.
 
 **The repo**
 
-- It is public. `pnpm check` finds private hosts, home folders, notes in `docs/`, dot folders, keys
-  and comments in CSS.
-- Conventional commits: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`. Stage files by
-  name.
+- It is public. `pnpm check` finds private hosts, home folders, notes in `docs/`, dot folders, keys,
+  tokens and comments in CSS.
+- Conventional commits: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`. Stage
+  files by name.
 - What ships needs a license text. `scripts/licenses.mjs` gathers them, and the build stops when
   one is missing.
