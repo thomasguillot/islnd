@@ -23,7 +23,7 @@ use tempfile::NamedTempFile;
 use url::Url;
 
 use crate::{
-    changes::{Change, Changes},
+    changes::{Change, Changes, Pause},
     dto::{
         App, BlockLists, Deleted, Details, Detected, Draft, DraftIcon, Library, Set, Site, Status,
     },
@@ -99,6 +99,11 @@ impl Maker {
     /// they all ended.
     pub fn stop_changes(&self, limit: Duration) -> bool {
         self.changes.stop(limit)
+    }
+
+    /// For replacing islnd itself, whose template a change copies. None while one goes on.
+    pub fn pause_changes(&self, limit: Duration) -> Option<Pause<'_>> {
+        self.changes.pause(limit)
     }
 
     fn begin_change(&self) -> Result<Change<'_>, Failure> {
