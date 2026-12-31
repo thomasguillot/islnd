@@ -113,7 +113,8 @@ misbehaves, turn the switch off in the app's settings and load the page again.
   for the licenses of what the standard library is built from. They belong in
   `lib/rustlib/src/rust/library`, in the folder that `rustc --print sysroot` names.
 - Node 22.23.4 or later and pnpm.
-- `librsvg`, only to redraw the committed icons: `brew install librsvg`.
+- `librsvg`, only to redraw the committed icons and the picture in the disk image:
+  `brew install librsvg`.
 
 ### Build
 
@@ -212,6 +213,9 @@ scripts/release.sh 1.0.0
 It runs every check that opens no window, sets the version, and makes the disk
 image, the signed update, `latest.json` and the release notes in
 `target/release/islnd-1.0.0`. It publishes nothing, and ends with what is left to do.
+
+`scripts/build-dmg.sh <islnd.app> <out>.dmg` makes only the disk image, from an app that
+is already built. `node scripts/build-disk-picture.mjs` redraws the sea behind its icons.
 
 ### Errors
 
