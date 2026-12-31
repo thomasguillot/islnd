@@ -10,8 +10,10 @@ import * as layout from "./disk-layout.mjs";
 const script = fileURLToPath(new URL("build-dmg.sh", import.meta.url));
 const run = (...args) => spawnSync("bash", [script, ...args], { encoding: "utf8" });
 
+const work = realpathSync(mkdtempSync(join(tmpdir(), "build-dmg-")));
+
 function bundle(id = "com.thomasguillot.islnd") {
-  const app = join(mkdtempSync(join(tmpdir(), "build-dmg-")), "islnd.app");
+  const app = join(mkdtempSync(join(work, "app-")), "islnd.app");
   mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
   copyFileSync("/usr/bin/true", join(app, "Contents/MacOS/islnd"));
   writeFileSync(
@@ -22,7 +24,6 @@ function bundle(id = "com.thomasguillot.islnd") {
   return app;
 }
 
-const work = realpathSync(mkdtempSync(join(tmpdir(), "build-dmg-")));
 const disk = join(work, "islnd.dmg");
 const at = join(work, "at");
 
