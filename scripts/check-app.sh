@@ -12,7 +12,7 @@ fail() {
 lanes=(
   "quitting restored dialogs shortcuts fullscreen page certificate"
   "blocking still_off cut damaged_middle damaged_end later_middle later_end later_blocked signing_in_blocking crashes crashes_and_history downloads"
-  "notifications refused unread windows popups signing_in settings hiding still"
+  "notifications refused unread windows popups signing_in settings settings_item hiding still"
 )
 # A page that another window covers waits with its cookie banner.
 alone=(cookies cookies_hostile ending hostile)
@@ -56,6 +56,7 @@ done
 (cd "$root" && cargo build --quiet -p islnd-runtime -p islnd-make)
 built=$(cd "$root" && cargo metadata --no-deps --format-version 1 | plutil -extract target_directory raw -o - -)/debug
 
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/check-app.XXXXXX")" && pwd -P)
 tls=
 
@@ -64,10 +65,15 @@ finish() {
   trap - EXIT
   set +e
   trap '' INT TERM
+  # shellcheck disable=SC2046
+  kill $(jobs -p) 2>/dev/null
   pkill -f "^$work/"
   [ -z "$tls" ] || kill "$tls" 2>/dev/null
   sleep 1
-  local record id
+  local record id app
+  for app in "$work"/*/islnd.app "$work"/*/apps/*.app; do
+    [ ! -d "$app" ] || "$lsregister" -u "$app" >/dev/null 2>&1
+  done
   for record in "$work"/*/data/apps/*.json; do
     [ -e "$record" ] || continue
     id=com.thomasguillot.islnd.site.$(basename "$record" .json)
@@ -102,16 +108,38 @@ if [[ $wanted == *" certificate "* ]]; then
   tls=$!
 fi
 
+stand_in_list() {
+  cat <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.thomasguillot.islnd.check</string>
+  <key>CFBundleExecutable</key><string>islnd</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSUIElement</key><true/>
+  <key>LSArchitecturePriority</key><array><string>arm64</string></array>
+</dict>
+</plist>
+EOF
+}
+
 # Runs parts one after another in one app. Says "failed" in a file if one didn't pass.
 run() {
-  local lane=$work/$1 part log process waited ended
+  local lane=$work/$1 part log process waited ended islnd
   shift
-  mkdir -p "$lane/data" "$lane/apps"
-  # Stands in for islnd, which an app starts to refresh the lists.
-  printf '#!/bin/sh\necho "$@" >>"$0.calls"\n' >"$lane/islnd"
-  chmod +x "$lane/islnd"
+  islnd=$lane/islnd.app/Contents/MacOS/islnd
+  mkdir -p "$lane/data" "$lane/apps" "$(dirname "$islnd")"
+  # Stands in for islnd, which an app starts to refresh the lists and opens for its settings.
+  cat >"$islnd" <<'EOF'
+#!/bin/sh
+if [ -e "${0%/islnd.app/*}/data/settings-wanted" ]; then note="a note"; else note="no note"; fi
+echo "parent $PPID, $note" >>"$0.opened"
+echo "$@" >>"$0.calls"
+EOF
+  chmod +x "$islnd"
+  stand_in_list >"$lane/islnd.app/Contents/Info.plist"
   export ISLND_DATA=$lane/data ISLND_APPS=$lane/apps ISLND_TEMPLATE=$work/template
-  export ISLND_DOWNLOADS=$lane/downloads ISLND_PROGRAM=$lane/islnd
+  export ISLND_DOWNLOADS=$lane/downloads ISLND_PROGRAM=$islnd
   "$built/islnd-make" create --url "http://127.0.0.1:$(free_port)" --name "Islnd Check" \
     --icon "$root/assets/islnd.icns" >/dev/null || {
     touch "$work/failed"
@@ -120,7 +148,7 @@ run() {
   for part in "$@"; do
     log=$lane/$part.log
     [ -n "$(start_of "$part")" ] || rm -rf "$lane/data/state" "$lane/data/filters"
-    rm -rf "$lane/downloads" "$lane/islnd.calls"
+    rm -rf "$lane/downloads" "$islnd.calls" "$islnd.opened"
     mkdir -p "$lane/downloads"
     touch "$log"
     ISLND_CHECK=$log ISLND_CHECK_ONLY=$part \

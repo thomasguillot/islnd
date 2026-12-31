@@ -109,7 +109,8 @@ that, serve `easylist.txt` and `easyprivacy.txt` on this Mac and set
 `ISLND_FILTERS` to their address, which has to start with `http://127.0.0.1`.
 
 While islnd is closed, the apps it made start it to refresh the lists. A debug
-build of the runtime only does so with the program in `ISLND_PROGRAM`.
+build of the runtime only does so with the program in `ISLND_PROGRAM`. Settings…
+in an app's menu opens the `.app` around that program.
 
 To try the app's screens in a browser with made-up apps:
 
@@ -128,11 +129,11 @@ cargo fmt --check
 ```
 
 `scripts/check-app.sh` tries what only a real app can show: clicks and keys, tabs,
-pop-ups, downloads, blocking, quitting, and coming back afterwards. It builds
-the runtime for tests, makes a few apps in a temporary folder, has them use
-themselves with pages they serve on this Mac, and removes everything at the end.
-Your own apps and the clipboard aren't touched, but windows open and close for a
-few minutes. Name parts to run only those, like
+pop-ups, downloads, blocking, opening islnd from an app's menu, quitting, and
+coming back afterwards. It builds the runtime for tests, makes a few apps in a
+temporary folder, has them use themselves with pages they serve on this Mac, and
+removes everything at the end. Your own apps and the clipboard aren't touched, but
+windows open and close for a few minutes. Name parts to run only those, like
 `scripts/check-app.sh ending hostile`; `--help` lists them.
 
 One test, of the sandbox that draws pictures, needs a logged-in Mac.
