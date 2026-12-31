@@ -177,6 +177,7 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
   },
   look_for_update: ({ asked }) => ({
     current: "1.0.0",
+    retryIn: null,
     update: asked || wanted.has("found") ? updateOf(wanted.get("update") ?? "none") : null,
   }),
   // Stops halfway for as long as `stay` is there.

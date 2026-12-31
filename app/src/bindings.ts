@@ -191,6 +191,8 @@ export interface UpdateAnswer {
   /** The version that is running. */
   current: string;
   update: NewVersion | null;
+  /** In how many seconds to look again, when nobody asked and there was no answer. */
+  retryIn: number | null;
 }
 
 /** In bytes. The total is null when it isn't known. */
@@ -236,7 +238,7 @@ export const readPicture = (picture: string) => call<string>("read_picture", { p
 export const takeWantedSettings = () => call<string | null>("take_wanted_settings");
 
 /**
- * Unless it was asked for, this looks once a day at most, never fails, and doesn't tell of a version
+ * Unless it was asked for, this looks once a day at most, or an hour after it got no answer. It never fails, and doesn't tell of a version
  * that was skipped or when it is turned off in the menu bar.
  */
 export const lookForUpdate = (asked: boolean) => call<UpdateAnswer>("look_for_update", { asked });

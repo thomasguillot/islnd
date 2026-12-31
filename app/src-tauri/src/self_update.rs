@@ -19,8 +19,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use islnd_core::{log_error, macos_major};
-use memory::Memory;
+use islnd_core::{log_error, macos_version};
+use memory::{Kept, Memory};
 use notes::{Note, version_of};
 use serde::Serialize;
 use serde_json::Value;
@@ -48,6 +48,8 @@ const STILL: Duration = Duration::from_secs(60);
 pub struct Answer {
     pub current: String,
     pub update: Option<NewVersion>,
+    /// In how many seconds islnd may look by itself again, as it got no answer.
+    pub retry_in: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -128,7 +130,16 @@ impl Updates {
             }
             found => found?,
         };
-        Ok(Answer { current, update })
+        let retry_in = if asked {
+            None
+        } else {
+            self.memory.read().retry_in(now())
+        };
+        Ok(Answer {
+            current,
+            update,
+            retry_in,
+        })
     }
 
     async fn find<R: Runtime>(
@@ -137,10 +148,7 @@ impl Updates {
         asked: bool,
     ) -> Result<Option<NewVersion>, Failure> {
         let kept = self.memory.read();
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
-        if !asked && !kept.is_due(now) {
+        if !asked && !kept.is_due(now()) {
             return Ok(None);
         }
         let source = match &self.source {
@@ -149,21 +157,46 @@ impl Updates {
             Some(_) => return Err(ErrorCode::UpdateNoKey.into()),
             None => return Err(Failure::new(ErrorCode::UpdateCheckFailed, "this is a test")),
         };
-        if !asked {
-            self.memory.change(|kept| kept.looked = Some(now))?;
+        if asked {
+            return self.offer(app, source, None).await;
         }
+        self.memory.change(|kept| kept.tried = Some(now()))?;
+        let found = self.offer(app, source, Some(&kept)).await;
+        let is_answered = found
+            .as_ref()
+            .map_or_else(|e| e.code == ErrorCode::UpdateNeedsMacos, |_| true);
+        if is_answered {
+            self.memory.change(|kept| {
+                kept.looked = Some(now());
+                kept.tried = None;
+            })?;
+        }
+        found
+    }
+
+    /// `kept` is given when nobody asked, and can hold a version that was skipped.
+    async fn offer<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        source: Source,
+        kept: Option<&Kept>,
+    ) -> Result<Option<NewVersion>, Failure> {
         let Some(update) = self.ask(app, &source).await.map_err(not_checked)? else {
             return Ok(None);
         };
         let refused = |why| Failure::new(ErrorCode::UpdateCheckFailed, why);
         let version = version_of(&update.version).ok_or_else(|| refused("it has no version"))?;
-        if !asked && kept.skips(&version) {
+        if kept.is_some_and(|kept| kept.skips(&version)) {
             return Ok(None);
         }
         if !update.download_url.as_str().starts_with(&source.files) {
             return Err(refused("the download isn't one of islnd's on GitHub"));
         }
-        if let Some(needed) = newer_macos(&update.raw_json, macos_major()) {
+        // Without this, an islnd that works would make way for one that can't be opened.
+        let needed = needed_macos(&update.raw_json)
+            .ok_or_else(|| refused("it doesn't say which macOS it needs"))?;
+        if needed > macos_version() {
+            let needed = needed.map(|part| part.to_string()).join(".");
             let why = format!("islnd {version} needs macOS {needed}");
             return Err(Failure::new(ErrorCode::UpdateNeedsMacos, why));
         }
@@ -320,10 +353,23 @@ fn opening_for_tests() -> [&'static str; 0] {
     []
 }
 
-fn newer_macos(latest: &Value, macos: u32) -> Option<&str> {
-    let needed = latest.get("minimumSystemVersion")?.as_str()?;
-    let major: u32 = needed.split('.').next()?.parse().ok()?;
-    (major > macos).then_some(needed)
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| since.as_secs())
+}
+
+/// None when it can't be read.
+fn needed_macos(latest: &Value) -> Option<[u32; 3]> {
+    let mut version = [0; 3];
+    for (at, part) in latest
+        .get("minimumSystemVersion")?
+        .as_str()?
+        .split('.')
+        .enumerate()
+    {
+        *version.get_mut(at)? = part.parse().ok()?;
+    }
+    Some(version)
 }
 
 fn not_checked(error: Error) -> Failure {
@@ -384,11 +430,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_version_for_a_newer_macos_isnt_offered() {
-        let latest = json!({ "minimumSystemVersion": "14.2" });
-        assert_eq!(newer_macos(&latest, 13), Some("14.2"));
-        assert_eq!(newer_macos(&latest, 14), None);
-        assert_eq!(newer_macos(&json!({}), 13), None);
+    fn the_macos_an_update_needs_is_read_to_the_last_number() {
+        let needed = |version: Value| needed_macos(&json!({ "minimumSystemVersion": version }));
+        assert_eq!(needed(json!("26")), Some([26, 0, 0]));
+        assert_eq!(needed(json!("26.2")), Some([26, 2, 0]));
+        assert_eq!(needed(json!("26.2.1")), Some([26, 2, 1]));
+        assert!(needed(json!("26.2")) > Some([26, 0, 9]));
+        assert!(needed(json!("26.10")) > Some([26, 9, 0]));
+        assert!(needed(json!("26.2")) < Some([27, 0, 0]));
+        for unreadable in [
+            json!(""),
+            json!("26."),
+            json!("26.x"),
+            json!("26.1.2.3"),
+            json!("-1"),
+            json!(26.2),
+            json!(null),
+        ] {
+            assert_eq!(needed(unreadable.clone()), None, "{unreadable}");
+        }
+        assert_eq!(needed_macos(&json!({})), None);
     }
 
     #[test]

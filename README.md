@@ -54,10 +54,11 @@ The **?** in islnd's title bar opens the help.
 ### Updates
 
 Shortly after you open it, and once a day at most, islnd asks GitHub whether there is a new version.
+If it gets no answer, it says nothing and asks again an hour later at the earliest.
 If there is one, it shows what changed in every version since yours, and you can skip that version,
 leave it for later or install it. Nothing is downloaded or installed until you say so. The islnd menu
-has **Check for Updates…** to ask at any time, and **Check for Updates Automatically** to turn the
-daily one off.
+has **Check for Updates…** to ask at any time, and **Check for Updates Automatically** to turn
+the daily one off.
 
 GitHub sees your IP address and that islnd is asking. It isn't told which version you have, which
 apps you made or which websites you use.

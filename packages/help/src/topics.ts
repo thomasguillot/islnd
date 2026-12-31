@@ -35,7 +35,7 @@ export const topics: Topic[] = [
         id: "updates",
         question: "How do my apps get updates?",
         answer:
-          "They come with islnd, which looks for a new version once a day at most, shortly after you open it, and when you choose *Check for Updates…* in the islnd menu. It shows what is new and installs nothing until you click *Install and relaunch*. The new islnd then updates the apps you made, an open one after you quit it, and you stay signed in.",
+          "They come with islnd, which looks for a new version once a day when you open it, an hour later if GitHub gave no answer, and when you choose *Check for Updates…* in the islnd menu. It shows what is new and installs nothing until you click *Install and relaunch*. The new islnd then updates the apps you made, an open one after you quit it, and you stay signed in.",
       },
       {
         id: "delete-an-app",

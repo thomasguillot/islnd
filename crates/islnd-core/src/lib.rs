@@ -23,7 +23,7 @@ mod visit;
 pub use agent::{safari_user_agent, safari_version};
 pub use bundle::{
     Installed, Template, find_installed, install, installed, installed_all, installed_version,
-    is_current, macos_major,
+    is_current, macos_major, macos_version,
 };
 pub use downloads::free_name;
 pub use filters::{Current, Filters, wants_filters};

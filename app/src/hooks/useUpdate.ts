@@ -27,6 +27,9 @@ export type UpdateState =
   | { step: "installing"; found: Found }
   | { step: "failed"; found: Found; failure: Failure; tried: "download" | "install" };
 
+/** islnd isn't where it was any more. There is nothing to try again, and where it is has to stay known. */
+export const wasMoved = (state: UpdateState | null) => state?.step === "failed" && state.failure.code === "update_not_restored";
+
 type Options = {
   /** Nothing covers the grid, so an update that islnd found by itself can be shown. */
   isFree: boolean;
@@ -73,15 +76,19 @@ export function useUpdate({ isFree, holds, show }: Options) {
   }, [go, show]);
 
   useEffect(() => {
-    const timer = setTimeout(async () => {
+    let timer = 0;
+    const look = async () => {
       if (latest.current) return;
       const own = (turn.current += 1);
       // Nobody asked, so nobody is told that it failed.
       const answer = await lookForUpdate(false).catch(() => null);
-      if (!answer?.update || own !== turn.current) return;
+      if (own !== turn.current) return;
+      if (typeof answer?.retryIn === "number") timer = window.setTimeout(look, answer.retryIn * 1000 + lookAfter);
+      if (!answer?.update) return;
       go({ step: "available", found: { ...answer.update, current: answer.current } });
       setWaiting(true);
-    }, lookAfter);
+    };
+    timer = window.setTimeout(look, lookAfter);
     return () => clearTimeout(timer);
   }, [go]);
 
@@ -95,7 +102,7 @@ export function useUpdate({ isFree, holds, show }: Options) {
     const listening = onUpdateWanted(() => {
       const step = latest.current?.step;
       const isUnderWay = step === "downloading" || step === "ready" || step === "installing";
-      if (isUnderWay) show(true);
+      if (isUnderWay || wasMoved(latest.current)) show(true);
       else void ask();
     }).catch(() => () => undefined);
     return () => void listening.then((stop) => stop());
@@ -145,6 +152,7 @@ export function useUpdate({ isFree, holds, show }: Options) {
   function close() {
     if (state?.step === "installing") return;
     if (state?.step === "downloading") return cancel(state.found);
+    if (wasMoved(state)) return show(false);
     const isDownloaded = state?.step === "ready" || (state?.step === "failed" && state.tried === "install");
     if (!isDownloaded) return leave();
     go({ step: "ready", found: state.found });

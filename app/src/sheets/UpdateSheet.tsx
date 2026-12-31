@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { UpdateProgress } from "../bindings";
 import { FailureText } from "../FailureText";
 import { useSteadyPress } from "../hooks/useSteadyPress";
-import type { UpdateState, UpdateWork } from "../hooks/useUpdate";
+import { wasMoved, type UpdateState, type UpdateWork } from "../hooks/useUpdate";
 import { Tile } from "../grid/Tile";
 import { formatSize } from "./app/format";
 import { ReleaseNotes } from "./ReleaseNotes";
@@ -47,6 +47,7 @@ function Actions({ state, work }: { state: Offer; work: UpdateWork }) {
   if (step === "downloading") {
     return <Button data-autofocus onClick={(event) => isMeant(event) && work.cancel(found)}>{t("actions.cancel")}</Button>;
   }
+  if (wasMoved(state)) return <Button data-autofocus onClick={work.close}>{t("actions.close")}</Button>;
   if (step === "failed") {
     const tryAgain = () => void (state.tried === "install" ? work.install(found) : work.download(found));
     return (

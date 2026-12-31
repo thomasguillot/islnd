@@ -66,7 +66,7 @@ export function resetBackend(...apps: SiteApp[]) {
     tellProgress = run;
     return () => undefined;
   });
-  backend.lookForUpdate.mockResolvedValue({ current: "1.0.0", update: null });
+  backend.lookForUpdate.mockResolvedValue({ current: "1.0.0", update: null, retryIn: null });
   for (const command of ["downloadUpdate", "cancelUpdate", "installUpdate", "skipUpdate"] as const) {
     backend[command].mockResolvedValue(null);
   }

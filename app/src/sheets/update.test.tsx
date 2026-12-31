@@ -27,7 +27,7 @@ const failure = (code: Failure["code"], detail: string | null = null) => ({ code
 
 beforeEach(() => {
   resetBackend(anApp("Gmail"));
-  backend.lookForUpdate.mockResolvedValue({ current: "1.0.0", update });
+  backend.lookForUpdate.mockResolvedValue({ retryIn: null, current: "1.0.0", update });
 });
 
 const offer = () => screen.queryByRole("dialog", { name: "A new version of islnd is available" });
@@ -50,7 +50,7 @@ async function openOffer(locale?: string) {
 
 describe("asking for updates", () => {
   test("says that it is looking, then that there is nothing newer", async () => {
-    backend.lookForUpdate.mockResolvedValue({ current: "1.0.0", update: null });
+    backend.lookForUpdate.mockResolvedValue({ retryIn: null, current: "1.0.0", update: null });
     const { user } = renderPage();
     (await icon()).focus();
     await choose();
@@ -81,10 +81,24 @@ describe("asking for updates", () => {
     await icon();
     await choose();
     await user.click(await button("Cancel"));
-    await act(async () => answer({ current: "1.0.0", update }));
+    await act(async () => answer({ retryIn: null, current: "1.0.0", update }));
     await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+});
+
+test("an answer to an earlier request doesn't end a later one", async () => {
+  let answer = (_: Awaited<ReturnType<typeof backend.lookForUpdate>>) => undefined as void;
+  backend.lookForUpdate.mockReturnValueOnce(new Promise((resolve) => (answer = resolve))).mockReturnValueOnce(hang());
+  const { user } = renderPage();
+  await icon();
+  await choose();
+  await user.click(await button("Cancel"));
+  await choose();
+  await act(async () => answer({ retryIn: null, current: "1.0.0", update }));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  expect(screen.getByRole("dialog", { name: "Checking for updates…" })).toBeTruthy();
+  expect(offer()).toBeNull();
 });
 
 describe("the offer", () => {
@@ -103,11 +117,11 @@ describe("the offer", () => {
   });
 
   test("doesn't repeat the version when there is only one, and says when it has no notes", async () => {
-    backend.lookForUpdate.mockResolvedValueOnce({ current: "1.0.0", update: { ...update, notes: update.notes.slice(0, 1) } });
+    backend.lookForUpdate.mockResolvedValueOnce({ retryIn: null, current: "1.0.0", update: { ...update, notes: update.notes.slice(0, 1) } });
     const { press } = await openOffer("en-GB");
     expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
     await press("Later");
-    backend.lookForUpdate.mockResolvedValueOnce({ current: "1.0.0", update: { ...update, notes: [] } });
+    backend.lookForUpdate.mockResolvedValueOnce({ retryIn: null, current: "1.0.0", update: { ...update, notes: [] } });
     await choose();
     expect(await screen.findByText("There are no notes for this version.")).toBeTruthy();
   });
@@ -193,7 +207,7 @@ describe("installing", () => {
   });
 
   test("says that macOS asks for a password where it will", async () => {
-    backend.lookForUpdate.mockResolvedValueOnce({ current: "1.0.0", update: { ...update, needsPassword: true } });
+    backend.lookForUpdate.mockResolvedValueOnce({ retryIn: null, current: "1.0.0", update: { ...update, needsPassword: true } });
     const { press } = await openOffer();
     await press("Install update");
     await button("Install and relaunch");
@@ -209,6 +223,20 @@ describe("installing", () => {
     await press("Try again");
     expect(backend.installUpdate).toHaveBeenCalledTimes(2);
     expect(backend.downloadUpdate).toHaveBeenCalledOnce();
+  });
+
+  test("says where islnd is when it couldn't be put back, for as long as it runs", async () => {
+    backend.installUpdate.mockRejectedValueOnce(failure("update_not_restored", "it was left at /Users/me/islnd.app"));
+    const { press } = await openOffer();
+    await press("Install update");
+    await press("Install and relaunch");
+    expect((await screen.findByRole("alert")).textContent).toContain("/Users/me/islnd.app");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(await button("Close"));
+    await press("Close");
+    await choose();
+    expect((await screen.findByRole("alert")).textContent).toContain("/Users/me/islnd.app");
+    expect(backend.lookForUpdate).toHaveBeenCalledOnce();
   });
 
   test("Later keeps the download for the next time it is asked for", async () => {
@@ -260,7 +288,7 @@ describe("looking by itself", () => {
   });
 
   test("is quiet when there is nothing, or when it fails", async () => {
-    backend.lookForUpdate.mockResolvedValueOnce({ current: "1.0.0", update: null });
+    backend.lookForUpdate.mockResolvedValueOnce({ retryIn: null, current: "1.0.0", update: null });
     const { unmount } = renderPage(vi.advanceTimersByTime);
     await wait(lookAfter + 100);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -270,6 +298,18 @@ describe("looking by itself", () => {
     await wait(lookAfter + 100);
     expect(backend.lookForUpdate).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("is tried again later when there was no answer", async () => {
+    backend.lookForUpdate.mockResolvedValueOnce({ retryIn: 3600, current: "1.0.0", update: null });
+    renderPage(vi.advanceTimersByTime);
+    await wait(lookAfter + 100);
+    await wait(3_599_000);
+    expect(backend.lookForUpdate).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await wait(lookAfter + 1000);
+    expect(backend.lookForUpdate.mock.calls).toEqual([[false], [false]]);
+    expect(offer()).toBeTruthy();
   });
 
   test("waits until every open sheet and menu is closed", async () => {

@@ -15,7 +15,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use islnd_app::{
     Answer, ErrorCode, Failure, Maker, Setup, Source, System, Updates, builder, context,
 };
-use islnd_core::{Error, Paths, Running, SiteData, Trash};
+use islnd_core::{Error, Paths, Running, SiteData, Trash, macos_version};
 use islnd_site::SiteInfo;
 use minisign::{KeyPair, SecretKey, sign};
 use serde_json::{Value, json};
@@ -28,6 +28,7 @@ use tempfile::TempDir;
 use url::Url;
 
 const NEW: &str = "99.0.0";
+const HOUR: u64 = 60 * 60;
 const SOON: Duration = Duration::from_secs(5);
 
 struct Nobody;
@@ -241,6 +242,7 @@ impl Mac {
         let mut latest = json!({
             "version": version,
             "notes": "- From latest.json",
+            "minimumSystemVersion": "26.0",
             "platforms": { "darwin-aarch64": {
                 "url": self.server.base.join("files/islnd.app.tar.gz").unwrap(),
                 "signature": signature,
@@ -267,6 +269,14 @@ impl Mac {
 
     fn offer(&self, reply: Reply) {
         self.server.serve("/files/islnd.app.tar.gz", reply);
+    }
+
+    fn turn_back(&self, what: &str, seconds: u64) {
+        let file = self.folder.path().join("data/updates.json");
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let mut kept: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        kept[what] = json!(now.as_secs() - seconds);
+        fs::write(&file, kept.to_string()).unwrap();
     }
 
     fn look(&self, asked: bool) -> Result<Answer, Failure> {
@@ -451,22 +461,48 @@ fn an_older_or_the_same_version_isnt_an_update() {
 #[test]
 fn islnd_looks_by_itself_once_a_day_and_quietly() {
     let mac = mac();
-    assert_eq!(mac.found(false), None);
-    assert_eq!(mac.server.asked().len(), 1);
+    mac.publish("0.0.1");
+    let answer = mac.look(false).unwrap();
+    assert!(answer.update.is_none());
+    assert_eq!(answer.retry_in, None);
     mac.publish(NEW);
+    assert_eq!(mac.found(false), None);
+    mac.turn_back("looked", 23 * HOUR);
     assert_eq!(mac.found(false), None);
     assert_eq!(mac.server.asked().len(), 1);
     assert_eq!(mac.found(true).as_deref(), Some(NEW));
-
-    let file = mac.folder.path().join("data/updates.json");
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    let mut kept: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
-    kept["looked"] = json!(now - 24 * 60 * 60);
-    fs::write(&file, kept.to_string()).unwrap();
+    mac.turn_back("looked", 24 * HOUR);
     assert_eq!(mac.found(false).as_deref(), Some(NEW));
+}
+
+#[test]
+fn a_check_without_an_answer_is_tried_again_after_an_hour() {
+    let mac = mac();
+    let retry_in = || mac.look(false).unwrap().retry_in.unwrap();
+    assert!((HOUR - 5..=HOUR).contains(&retry_in()));
+    mac.publish(NEW);
+    mac.turn_back("tried", HOUR / 2);
+    assert!((HOUR / 2 - 5..=HOUR / 2).contains(&retry_in()));
+    assert_eq!(mac.server.asked().len(), 1);
+    mac.turn_back("tried", HOUR);
+    let answer = mac.look(false).unwrap();
+    assert_eq!(answer.update.unwrap().version, NEW);
+    assert_eq!(answer.retry_in, None);
+    mac.turn_back("looked", 23 * HOUR);
+    assert_eq!(mac.found(false), None);
+}
+
+#[test]
+fn the_page_is_told_when_macos_will_ask_for_a_password() {
+    let mac = mac();
+    mac.publish(NEW);
+    let told = || serde_json::to_value(mac.look(true).unwrap()).unwrap();
+    assert_eq!(told()["update"]["needsPassword"], false);
+    let apps = mac.folder.path().join("apps");
+    fs::set_permissions(&apps, Permissions::from_mode(0o555)).unwrap();
+    let answer = told();
+    fs::set_permissions(&apps, Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(answer["update"]["needsPassword"], true);
 }
 
 #[test]
@@ -529,6 +565,19 @@ fn a_version_this_mac_cant_run_or_that_is_elsewhere_isnt_offered() {
     mac.latest(NEW, "", &json!({ "minimumSystemVersion": "999.0" }));
     let failure = mac.look(true).unwrap_err();
     assert_eq!(failure.code, ErrorCode::UpdateNeedsMacos);
+    let [major, minor, patch] = macos_version();
+    let patched = format!("{major}.{minor}.{}", patch + 1);
+    mac.latest(NEW, "", &json!({ "minimumSystemVersion": patched }));
+    let failure = mac.look(true).unwrap_err();
+    assert_eq!(failure.code, ErrorCode::UpdateNeedsMacos);
+    let this = format!("{major}.{minor}.{patch}");
+    mac.latest(NEW, "", &json!({ "minimumSystemVersion": this }));
+    assert_eq!(mac.found(true).as_deref(), Some(NEW));
+    for unreadable in [json!("soon"), json!(null)] {
+        mac.latest(NEW, "", &json!({ "minimumSystemVersion": unreadable }));
+        let failure = mac.look(true).unwrap_err();
+        assert_eq!(failure.code, ErrorCode::UpdateCheckFailed);
+    }
     let elsewhere =
         json!({ "darwin-aarch64": { "url": "https://example.com/a.tar.gz", "signature": "" } });
     mac.latest(NEW, "", &json!({ "platforms": elsewhere }));
