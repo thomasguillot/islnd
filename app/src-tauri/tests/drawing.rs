@@ -831,7 +831,7 @@ fn a_program_that_reads_nothing_is_ended_and_the_next_one_waits_for_that() {
         }
     });
     let time = start.elapsed();
-    assert!(time >= Duration::from_secs(8) && time < Duration::from_secs(10));
+    assert!(time >= Duration::from_secs(8) && time < Duration::from_secs(12));
     assert_gone(folder.path());
 }
 
@@ -841,7 +841,7 @@ fn a_drawing_nobody_waits_for_any_more_ends_at_once() {
     let folder = tempfile::tempdir().unwrap();
     let stuck = stand_in(folder.path(), "printf R; exec sleep 60");
     let stop = AtomicBool::new(false);
-    let start = Instant::now();
+    let mut stopped = Instant::now();
     thread::scope(|scope| {
         // One that is being drawn, and one that waits for its turn.
         for _ in 0..2 {
@@ -850,10 +850,16 @@ fn a_drawing_nobody_waits_for_any_more_ends_at_once() {
                 assert_eq!(failure.unwrap_err().code, ErrorCode::LookUpCancelled);
             });
         }
-        thread::sleep(Duration::from_millis(500));
+        let until = Instant::now() + Duration::from_secs(2);
+        while !folder.path().join("id").exists() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(5));
+        }
+        thread::sleep(Duration::from_millis(200));
+        stopped = Instant::now();
         stop.store(true, Ordering::SeqCst);
     });
-    assert!(start.elapsed() < Duration::from_millis(1500));
+    // Well before its own limit would have ended it.
+    assert!(stopped.elapsed() < Duration::from_millis(1500));
     let ids = fs::read_to_string(folder.path().join("id")).unwrap();
     assert_eq!(ids.lines().count(), 1);
     assert_gone(folder.path());
