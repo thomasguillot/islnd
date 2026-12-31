@@ -81,10 +81,10 @@ misbehaves, turn the switch off in the app's settings and load the page again.
 ### Requirements
 
 - The Xcode command line tools.
-- Rust, from [rustup.rs](https://rustup.rs). Homebrew's Rust works too, but needs
-  the `rust-src` files, as its own license notice leaves out part of the standard
-  library. They belong in `lib/rustlib/src/rust/library`, in the folder that
-  `rustc --print sysroot` names.
+- Rust, from [rustup.rs](https://rustup.rs), which reads the version and parts from
+  `rust-toolchain.toml`. Homebrew's Rust works too, but needs the `rust-src` files,
+  for the licenses of what the standard library is built from. They belong in
+  `lib/rustlib/src/rust/library`, in the folder that `rustc --print sysroot` names.
 - Node 22.23.4 or later and pnpm.
 - `librsvg`, only to redraw the committed icons: `brew install librsvg`.
 
