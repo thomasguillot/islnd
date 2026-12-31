@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -27,4 +27,12 @@ test("every file that holds the address is found, a program as much as a text", 
 
   assert.deepEqual(holding([dir], ["npm.example.test"]).sort(), [join(dir, "inner", "program"), join(dir, "lock.yaml")]);
   assert.deepEqual(holding([join(dir, "clean")], ["npm.example.test"]), []);
+});
+
+test("a link is judged by where it points, not by what is there", () => {
+  const dir = mkdtempSync(join(tmpdir(), "registry-"));
+  symlinkSync("/nowhere/npm.example.test", join(dir, "link"));
+  writeFileSync(join(dir, "file"), "npm.example.test");
+  symlinkSync("file", join(dir, "beside"));
+  assert.deepEqual(holding([dir], ["npm.example.test"]).sort(), [join(dir, "file"), join(dir, "link")]);
 });
