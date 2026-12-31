@@ -21,6 +21,7 @@ mod shortcuts;
 mod signing_in;
 mod still;
 mod tabs;
+mod visit;
 
 use std::{
     env, fs,
@@ -173,6 +174,7 @@ fn start_with_a_page(app: AppHandle) {
                     "shortcuts" => driver.shortcuts(),
                     "signing_in" => driver.signing_in(),
                     "settings" => driver.settings(),
+                    "settings_item" => driver.settings_item(),
                     "hiding" => driver.hiding(),
                     "ending" => driver.ending(),
                     "quitting" => driver.quitting(),

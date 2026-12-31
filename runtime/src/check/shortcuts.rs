@@ -193,7 +193,7 @@ impl Driver {
     }
 }
 
-fn main_menu() -> objc2::rc::Retained<NSMenu> {
+pub fn main_menu() -> objc2::rc::Retained<NSMenu> {
     NSApplication::sharedApplication(main_thread())
         .mainMenu()
         .unwrap()
