@@ -32,7 +32,7 @@ finish() {
   rm -rf "$work"
 }
 trap finish EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP
 
 signer() {
   (cd "$root/app" && pnpm exec tauri signer "$@")
@@ -91,7 +91,7 @@ node -e '
     const [announced, signature, file] = cases[name];
     if (what === "latest.json") {
       const url = `http://127.0.0.1:${server.address().port}/${name}/files/islnd.app.tar.gz`;
-      return answer.end(JSON.stringify({ version: announced, notes: "", platforms: { "darwin-aarch64": { url, signature } } }));
+      return answer.end(JSON.stringify({ version: announced, notes: "", minimumSystemVersion: "26.0", platforms: { "darwin-aarch64": { url, signature } } }));
     }
     if (what === "releases") return answer.end("[]");
     const bytes = readFileSync(`${files}/${file}`);
