@@ -63,6 +63,26 @@ test("the Rust standard library's notice comes from the toolchain, or the build 
   assert.throws(() => rustLibrary(folder({})), /standard library/);
 });
 
+test("a notice that lists every crate of the Rust project is cut to what the library holds", () => {
+  const sysroot = folder({});
+  const doc = join(sysroot, "share/doc/rust");
+  const vendored = join(sysroot, "lib/rustlib/src/rust/library/vendor/used-1.0.0");
+  for (const dir of [join(doc, "licenses"), vendored]) mkdirSync(dir, { recursive: true });
+  for (const id of ["MIT", "Apache-2.0"]) writeFileSync(join(doc, "licenses", `${id}.txt`), id);
+  writeFileSync(
+    join(doc, "COPYRIGHT-library.html"),
+    '<p>In-tree</p><h2 id="out-of-tree-dependencies">Crates</h2><h3>unused-1.0.0</h3><p><b>License:</b> BSL-1.0</p>',
+  );
+  writeFileSync(
+    join(vendored, "../../Cargo.lock"),
+    '[[package]]\nname = "std"\nversion = "0.0.0"\ndependencies = [\n "used",\n]\n\n[[package]]\nname = "used"\nversion = "1.0.0"\n',
+  );
+  writeFileSync(join(vendored, "Cargo.toml"), 'license = "MIT"\n');
+  const { notice, crates } = rustLibrary(sysroot);
+  assert.equal(notice, "In-tree");
+  assert.deepEqual(crates.map(({ name }) => name), ["used"]);
+});
+
 test("what ships in the apps is gathered, and nothing that is only used to build them", () => {
   const found = gather(root);
   const names = found.map(({ name }) => name);

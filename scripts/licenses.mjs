@@ -128,7 +128,7 @@ const plain = (html) =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-// What the standard library is built from, where the notice doesn't say it itself.
+// What the standard library is built from.
 function vendored(sysroot) {
   const library = join(sysroot, "lib/rustlib/src/rust/library");
   if (!existsSync(join(library, "vendor"))) {
@@ -169,7 +169,8 @@ export function rustLibrary(sysroot) {
     .map((folder) => join(sysroot, folder))
     .find((folder) => existsSync(join(folder, "COPYRIGHT-library.html")));
   if (!doc) throw new Error(`The notice of the Rust standard library isn't in ${sysroot}.`);
-  const html = readFileSync(join(doc, "COPYRIGHT-library.html"), "utf8");
+  // rustup's notice goes on with every crate the library's tests and tools use, Homebrew's stops here.
+  const [html] = readFileSync(join(doc, "COPYRIGHT-library.html"), "utf8").split('<h2 id="out-of-tree-dependencies"');
   const notice = plain(html);
   const named = [...notice.matchAll(/^License: (.+)$/gm)].flatMap(([, expression]) =>
     expression.split(/[\s()]+|AND|OR|WITH/).filter(Boolean),
@@ -179,9 +180,7 @@ export function rustLibrary(sysroot) {
     if (!existsSync(file)) throw new Error(`The Rust standard library's ${id} text isn't in ${doc}.`);
     return [id, read(file)];
   });
-  const outside = html.split('id="out-of-tree-dependencies"')[1] ?? "";
-  const crates = outside.includes("License:") ? [] : vendored(sysroot);
-  return { notice, licenses, crates };
+  return { notice, licenses, crates: vendored(sysroot) };
 }
 
 const toolchain = (root) => execFileSync("rustc", ["--print", "sysroot"], { cwd: root, encoding: "utf8" }).trim();
