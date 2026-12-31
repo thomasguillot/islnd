@@ -65,11 +65,9 @@ scripts/check-update.sh
 
 out=target/release/islnd-$version
 stage=$(mktemp -d "${TMPDIR:-/tmp}/release.XXXXXX")
-mounted=
 finish() {
   status=$?
   trap '' INT TERM HUP
-  [ -z "$mounted" ] || hdiutil detach -quiet -force "$mounted" || true
   rm -rf "$stage"
   if [ "$status" -ne 0 ]; then
     git checkout --quiet -- "${versioned[@]}"
@@ -94,7 +92,7 @@ node -e '
 cargo update --quiet --workspace --offline
 
 rm -rf "$out"
-mkdir -p "$out" "$stage/disk" "$stage/check" "$stage/at"
+mkdir -p "$out" "$stage/disk" "$stage/check"
 app=$stage/disk/islnd.app
 scripts/build-app.sh "$app"
 
@@ -111,14 +109,8 @@ node scripts/signature.mjs "$archive" "$version"
 tar -xzf "$archive" -C "$stage/check"
 codesign --verify --deep --strict "$stage/check/islnd.app"
 
-ln -s /Applications "$stage/disk/Applications"
 disk=$out/islnd-$version.dmg
-hdiutil create -quiet -volname islnd -srcfolder "$stage/disk" -format UDZO "$disk"
-hdiutil attach -quiet -nobrowse -readonly -mountpoint "$stage/at" "$disk"
-mounted=$stage/at
-codesign --verify --deep --strict "$stage/at/islnd.app"
-hdiutil detach -quiet "$mounted"
-mounted=
+scripts/build-dmg.sh "$app" "$disk"
 
 case ${minimum%%.*} in
   26) name=" (Tahoe)" ;;
