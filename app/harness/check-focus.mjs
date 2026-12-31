@@ -704,6 +704,40 @@ for (const [what, viewport] of [["scrolls", { width: 1000, height: 760 }], ["fit
   });
 }
 
+const askForUpdate = (page) => page.evaluate(() => window.askForUpdate());
+await check("no update found, and closed", "scene=4", "Gmail", async ({ page, button, press }) => {
+  await button("Gmail").focus();
+  await askForUpdate(page);
+  await button("Close").waitFor();
+  await page.waitForTimeout(settle);
+  await press("Escape");
+});
+await check("update downloaded with Return", "scene=4&update=many", "Install and relaunch", async ({ page, button, press }) => {
+  await askForUpdate(page);
+  await button("Install update").waitFor();
+  await page.waitForTimeout(settle);
+  await press("Enter");
+  await button("Install and relaunch").waitFor();
+});
+await check("update download stopped with Escape", "scene=4&update=many&stay", "Install update", async ({ page, button, press }) => {
+  await askForUpdate(page);
+  await button("Install update").waitFor();
+  await page.waitForTimeout(settle);
+  await press("Enter");
+  await button("Cancel").waitFor();
+  await press("Escape");
+});
+await check("update left for later on a sheet", "scene=4&update=many", "Name", async ({ page, button, settings }) => {
+  await settings("Gmail");
+  await page.getByLabel("Name").focus();
+  await askForUpdate(page);
+  await button("Later").click();
+});
+await check("update found by itself, and left for later", "scene=4&update=many&found", "Docs", async ({ button }) => {
+  await button("Docs").focus();
+  await button("Later").click();
+});
+
 await browser.close();
 await server.close();
 process.exit(failed ? 1 : 0);

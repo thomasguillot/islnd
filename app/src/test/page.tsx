@@ -4,7 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import { vi } from "vitest";
 import { App } from "../App";
 import * as bindings from "../bindings";
-import type { BlockLists, App as SiteApp } from "../bindings";
+import type { BlockLists, App as SiteApp, UpdateProgress } from "../bindings";
 import { setUpI18n } from "../i18n";
 import { anApp } from "./apps";
 import { aPicture } from "./pictures";
@@ -30,6 +30,13 @@ export const settingsWanted = (id: string) => {
   askForSettings?.();
 };
 
+let askForUpdate: (() => void) | undefined;
+/** What choosing Check for Updates… in the menu bar does. */
+export const updateWanted = () => askForUpdate?.();
+
+let tellProgress: ((progress: UpdateProgress) => void) | undefined;
+export const updateProgress = (progress: UpdateProgress) => tellProgress?.(progress);
+
 let announce: (() => void) | undefined;
 export const appsRefreshed = () => announce?.();
 
@@ -51,6 +58,18 @@ export function resetBackend(...apps: SiteApp[]) {
     askForSettings = run;
     return () => undefined;
   });
+  backend.onUpdateWanted.mockImplementation(async (run) => {
+    askForUpdate = run;
+    return () => undefined;
+  });
+  backend.onUpdateProgress.mockImplementation(async (run) => {
+    tellProgress = run;
+    return () => undefined;
+  });
+  backend.lookForUpdate.mockResolvedValue({ current: "1.0.0", update: null });
+  for (const command of ["downloadUpdate", "cancelUpdate", "installUpdate", "skipUpdate"] as const) {
+    backend[command].mockResolvedValue(null);
+  }
   for (const command of ["openApp", "quitApp"] as const) backend[command].mockResolvedValue(null);
   backend.clearAppData.mockResolvedValue(null);
   backend.openNotificationSettings.mockResolvedValue(null);

@@ -3,13 +3,14 @@ import docs from "../../packages/ui/icons/docs/default.svg?raw";
 import docsClassic from "../../packages/ui/icons/docs/classic.svg?raw";
 import gmail from "../../packages/ui/icons/gmail/default.svg?raw";
 import gmailClassic from "../../packages/ui/icons/gmail/classic.svg?raw";
-import type { App, CommandName, Draft, ErrorCode, IconSet, Refreshed } from "../src/bindings";
-import { scenes, type Scene } from "./scenes";
+import type { App, CommandName, Draft, ErrorCode, IconSet, Refreshed, UpdateProgress } from "../src/bindings";
+import { scenes, updateOf, type Scene } from "./scenes";
 
 /**
  * Chosen in the address: scene, set (classic), slow (milliseconds for every change),
  * late (milliseconds until a site answers), site (none, logo, white or wide: what its icon is, or away: it can't be reached),
  * solid (as with "Reduce transparency"), lists (soon or failing: how the block lists are),
+ * update (none, or which one there is: one, many, unknown (its size isn't given) or password), found (it is found by itself),
  * fail (command:code, separated by commas; each fails once, or always with a trailing !).
  */
 const wanted = new URLSearchParams(location.search);
@@ -29,6 +30,8 @@ const listeners = new Set<(event: { payload: Refreshed }) => void>();
 const helpers = new Set<(event: { payload: null }) => void>();
 const visitors = new Set<(event: { payload: null }) => void>();
 let wantedSettings: string | null = wanted.get("visit");
+const updaters = new Set<(event: { payload: null }) => void>();
+const watchers = new Set<(event: { payload: UpdateProgress }) => void>();
 const followers = new Set<(event: { payload: boolean }) => void>();
 
 async function pictureOf(icon: Scene["icon"]): Promise<string | null> {
@@ -75,6 +78,9 @@ export async function prepare() {
     askForHelp: () => {
       for (const helper of helpers) helper({ payload: null });
     },
+    askForUpdate: () => {
+      for (const updater of updaters) updater({ payload: null });
+    },
     askForSettings: (id: string) => {
       wantedSettings = id;
       for (const visitor of visitors) visitor({ payload: null });
@@ -119,7 +125,7 @@ function saved(app: App, { name, url, icon, iconDesign, token, blocking, ...swit
   return { ...app, ...switches, blocking: blocking ?? app.blocking, name, url: url.includes("://") ? url : `https://${url}/`, icon: picture };
 }
 
-type Args = { id: string; url: string; draft: Draft; picture: string };
+type Args = { asked: boolean; id: string; url: string; draft: Draft; picture: string };
 
 const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
   look_up_site: ({ url }) => {
@@ -169,6 +175,23 @@ const commands: Partial<Record<CommandName, (args: Args) => unknown>> = {
     document.documentElement.dataset.settings = id;
     return null;
   },
+  look_for_update: ({ asked }) => ({
+    current: "1.0.0",
+    update: asked || wanted.has("found") ? updateOf(wanted.get("update") ?? "none") : null,
+  }),
+  // Stops halfway for as long as `stay` is there.
+  download_update: async () => {
+    const total = wanted.get("update") === "unknown" ? null : 14_800_000;
+    for (let step = 1; step <= 10; step += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      for (const watcher of watchers) watcher({ payload: { received: 1_480_000 * step, total } });
+      if (step === 5 && wanted.has("stay")) return new Promise(() => undefined);
+    }
+    return null;
+  },
+  cancel_update: () => null,
+  install_update: () => new Promise(() => undefined),
+  skip_update: () => null,
   repair_app: ({ id }) => {
     apps = apps.map((app) => (app.id === id ? { ...app, status: "ok" } : app));
     return apps.find((app) => app.id === id);
@@ -193,10 +216,10 @@ export async function invoke(command: CommandName, args: Args): Promise<unknown>
   return run(args);
 }
 
-type Listeners = { "apps-refreshed": Refreshed; "transparency-reduced": boolean; "help-wanted": null; "settings-wanted": null };
+type Listeners = { "apps-refreshed": Refreshed; "transparency-reduced": boolean; "help-wanted": null; "update-wanted": null; "update-progress": UpdateProgress; "settings-wanted": null };
 
 export async function listen<Name extends keyof Listeners>(name: Name, run: (event: { payload: Listeners[Name] }) => void) {
-  const all = { "apps-refreshed": listeners, "transparency-reduced": followers, "help-wanted": helpers, "settings-wanted": visitors }[name] as Set<typeof run>;
+  const all = { "apps-refreshed": listeners, "transparency-reduced": followers, "help-wanted": helpers, "update-wanted": updaters, "update-progress": watchers, "settings-wanted": visitors }[name] as Set<typeof run>;
   all.add(run);
   return () => void all.delete(run);
 }

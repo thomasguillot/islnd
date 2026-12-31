@@ -11,6 +11,7 @@
     "./palette": "./src/icon/palette.ts",
     "./letters": "./src/icon/letters.ts",
     "./address": "./src/address.ts",
+    "./islnd.svg": "./icons/islnd/default.svg",
     "./fonts.css": "./fonts.css",
     "./tokens.css": "./tokens.css"
   },
