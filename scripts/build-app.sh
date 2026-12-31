@@ -50,7 +50,7 @@ if [ -e "$out" ] || [ -L "$out" ]; then
 fi
 
 for file in \
-  assets/islnd.icns assets/islnd-classic.icns \
+  assets/islnd.icns \
   assets/presets/gmail.icns assets/presets/gmail-classic.icns \
   assets/presets/docs.icns assets/presets/docs-classic.icns \
   LICENSE packages/ui/licenses/phosphor.txt packages/ui/licenses/google-sans-flex.txt \
@@ -120,10 +120,7 @@ else
   "$root/scripts/build-template.sh" "$resources/template"
 fi
 
-cp "$root/assets/islnd.icns" "$root/assets/islnd-classic.icns" "$resources/"
-# From macOS 26 the system adds its own glass edge.
-icon=islnd
-[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] || icon=islnd-classic
+cp "$root/assets/islnd.icns" "$resources/"
 
 node "$root/scripts/licenses.mjs" --about "$resources/About.txt"
 [ -s "$resources/template/THIRD-PARTY-LICENSES.txt" ] || fail "The template has no license texts."
@@ -135,7 +132,7 @@ cat >"$app/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleDisplayName</key><string>islnd</string>
   <key>CFBundleExecutable</key><string>islnd</string>
-  <key>CFBundleIconFile</key><string>$icon</string>
+  <key>CFBundleIconFile</key><string>islnd</string>
   <key>CFBundleIdentifier</key><string>$id</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>islnd</string>
@@ -143,7 +140,7 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Thomas Guillot. MIT-licensed.</string>
 </dict>

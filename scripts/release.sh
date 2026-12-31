@@ -121,9 +121,6 @@ hdiutil detach -quiet "$mounted"
 mounted=
 
 case ${minimum%%.*} in
-  13) name=" (Ventura)" ;;
-  14) name=" (Sonoma)" ;;
-  15) name=" (Sequoia)" ;;
   26) name=" (Tahoe)" ;;
   *) name= ;;
 esac

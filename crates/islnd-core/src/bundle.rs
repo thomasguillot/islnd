@@ -578,7 +578,7 @@ fn info_plist(record: &AppRecord, template: &Template) -> Dictionary {
         ("CFBundleInfoDictionaryVersion", "6.0"),
         (VERSION, version),
         ("CFBundleVersion", version),
-        ("LSMinimumSystemVersion", "13.0"),
+        ("LSMinimumSystemVersion", "26.0"),
         (
             "NSCameraUsageDescription",
             "This site wants to use your camera.",

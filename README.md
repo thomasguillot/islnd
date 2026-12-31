@@ -6,7 +6,7 @@ A Mac app that turns any website into an app of its own, with its own icon, wind
 
 **→ [Website](https://islnd.space.fast/)**, with a demo and a [help page](https://islnd.space.fast/help/).
 
-**Requires a Mac with Apple silicon and macOS 13 (Ventura) or later. There is no download yet: for
+**Requires a Mac with Apple silicon and macOS 26 (Tahoe) or later. There is no download yet: for
 now, you [build it yourself](#build).**
 
 ---
