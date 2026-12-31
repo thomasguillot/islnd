@@ -31,7 +31,7 @@ export function holding(paths, wanted) {
 }
 
 /** What git would take: tracked files and new ones that aren't ignored. */
-function repoFiles(root) {
+export function repoFiles(root) {
   return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" })
     .split("\0")
     .filter(Boolean)
