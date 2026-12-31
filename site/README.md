@@ -21,8 +21,9 @@ The checks need Playwright's Chromium and WebKit on the machine.
 
 | Path | What it holds |
 | --- | --- |
-| `src/site.ts` | Title, description, address, the GitHub links and the indexing switch. |
-| `src/pages/` | The front page, the help, the 404 page and `robots.txt`. |
+| `src/site.ts` | Title, description, address, what Mac islnd needs, the GitHub links and the indexing switch. |
+| `src/pages/` | The front page, the help, the 404 page, `robots.txt`, `llms.txt` and `llms-full.txt`. |
+| `src/lib/llms.ts` | The words of `llms.txt` and `llms-full.txt`, made from `src/site.ts` and `packages/help`. |
 | `packages/help` | The questions and answers of the help, which islnd shows too. |
 | `src/components/` | One Astro component per part of the page, with the styles beside them. |
 | `src/lib/coast.ts` | Shapes and sizes of the islands and both shores. The still drawing and the shader both use them. |
@@ -79,7 +80,7 @@ The site makes no requests to other servers, sets no cookies and has no analytic
 
 ## Search engines
 
-Indexing is blocked for now. To allow it, set `indexable` to `true` in `src/site.ts`.
+Indexing is blocked for now. To allow it, set `indexable` to `true` in `src/site.ts`. `llms.txt` and `llms-full.txt` are published either way, and `robots.txt` keeps crawlers away from them too while indexing is blocked.
 
 ## Pictures
 

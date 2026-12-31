@@ -3,6 +3,7 @@ import { HeroButtons } from "../glass/HeroButtons";
 import { htmlOf } from "../glass/html";
 import { heroShore } from "../lib/coast";
 import { islands } from "../lib/islands";
+import { needs } from "../site";
 import Island from "./Island.astro";
 import Shore from "./Shore.astro";
 import Wordmark from "./Wordmark.astro";
@@ -17,7 +18,7 @@ import Wordmark from "./Wordmark.astro";
     <h1>Give every website its own island.</h1>
     <p>islnd turns any website into a Mac app with its own icon, window, and login. Make as many as you like, without a subscription.</p>
     <div class="actions" data-glass="buttons" set:html={htmlOf(HeroButtons)} />
-    <p class="facts">Free · MIT-licensed · Apple silicon · macOS 13 or later</p>
+    <p class="facts">Free · MIT-licensed · {needs.chip} · {needs.system}</p>
   </div>
 </div>
 
