@@ -1,0 +1,40 @@
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.failure {
+  color: var(--glass-bad);
+  overflow-wrap: anywhere;
+}
+
+.failure details {
+  margin-top: 0.25rem;
+  color: var(--sub);
+  font-size: var(--small);
+  line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
+}
+
+.failure summary {
+  width: max-content;
+  border-radius: 4px;
+}
+
+.load-failure {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  max-width: 28rem;
+  margin: 3.75rem auto;
+  padding-inline: 1.5rem;
+}
+
+.looking {
+  margin: 3.75rem auto;
+  padding-inline: 1.5rem;
+  color: var(--sub);
+  text-align: center;
+}

@@ -1,0 +1,33 @@
+{
+  "identifier": "main",
+  "description": "What islnd's own window may do.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-list-apps",
+    "allow-look-up-site",
+    "allow-cancel-look-up",
+    "allow-make-app",
+    "allow-change-app",
+    "allow-repair-app",
+    "allow-delete-app",
+    "allow-clear-app-data",
+    "allow-open-app",
+    "allow-quit-app",
+    "allow-open-notification-settings",
+    "allow-app-details",
+    "allow-choose-picture",
+    "allow-read-picture",
+    "allow-take-wanted-settings",
+    "allow-look-for-update",
+    "allow-download-update",
+    "allow-cancel-update",
+    "allow-install-update",
+    "allow-skip-update",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

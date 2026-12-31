@@ -1,0 +1,53 @@
+[package]
+name = "islnd-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "islnd_app"
+
+[[bin]]
+name = "islnd"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", default-features = false }
+
+[dependencies]
+base64 = "0.22"
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+islnd-core = { path = "../../crates/islnd-core" }
+islnd-filters = { path = "../../crates/islnd-filters" }
+islnd-rules = { path = "../../crates/islnd-rules" }
+islnd-site = { path = "../../crates/islnd-site" }
+libc = "0.2.192"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-uniform-type-identifiers", "NSAccessibility", "NSApplication", "NSAttributedString", "NSBitmapImageRep", "NSColor", "NSColorSpace", "NSEvent", "NSFont", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSView", "NSWindow", "NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSAttributedString", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSNotification", "NSOperation", "NSRunLoop", "NSString", "NSURL", "NSValue"] }
+objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKSnapshotConfiguration", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKWebsiteDataStore"] }
+quick-xml = { version = "0.43.0", default-features = false }
+semver = { version = "1.0", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tauri = { version = "=2.13.1", default-features = false, features = ["compression", "custom-protocol", "wry"] }
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls"] }
+tempfile = "3.27.0"
+thiserror = "2.0.27"
+ureq = { version = "3.6.1", default-features = false, features = ["rustls"] }
+url = "2.5.9"
+
+[dev-dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSPasteboard"] }
+islnd-site = { path = "../../crates/islnd-site" }
+png = "0.18.1"
+tauri = { version = "=2.13.1", default-features = false, features = ["test"] }
+minisign = { version = "0.7", default-features = false }
+
+[[test]]
+name = "filters"
+harness = false

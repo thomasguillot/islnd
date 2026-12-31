@@ -1,0 +1,456 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cookies</title>
+<body>
+<p>Some text to read</p>
+<input id="field">
+<script>
+  const kind = location.search.slice(1).split("&")[0];
+  const done = [];
+  function did(what) {
+    done.push(what);
+    document.title = `${kind}: ${done.join(" ")}`;
+    if (parent !== window) parent.postMessage(what, "*");
+  }
+  const banner = (id, inside) =>
+    document.body.insertAdjacentHTML("beforeend", `<div id="${id}" style="position:fixed;bottom:0">We use cookies ${inside}</div>`);
+  const press = (selector, what, gone) =>
+    document.querySelector(selector).addEventListener("click", () => {
+      did(what);
+      if (gone) document.querySelector(gone).remove();
+    });
+  const accept = '<button id="onetrust-accept-btn-handler">Accept all</button>';
+  const reject = (more, says) => `${accept}<button id="onetrust-reject-all-handler" ${more ?? ""}>${says ?? "Reject all"}</button>`;
+  const onetrust = "#onetrust-banner-sdk";
+  const says = (words, more) => {
+    banner("onetrust-banner-sdk", reject(more, words));
+    press("#onetrust-reject-all-handler", "pressed");
+  };
+  const asks = (question, no, yes, length = 200) => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<p>${"The page goes on. ".repeat(length)}</p><div role="dialog" class="Card__root" style="position: fixed; top: 120px; background: #fff">
+       <div class="CardHeader">${question}</div><button class="btn no">${no}</button><button>${yes}</button></div>`,
+    );
+    press(".no", "pressed");
+  };
+  addEventListener("message", ({ data }) => typeof data === "string" && did(`frame-${data}`));
+
+  const kinds = {
+    page() {
+      banner("onetrust-banner-sdk", reject());
+      press("#onetrust-accept-btn-handler", "accepted", onetrust);
+      press("#onetrust-reject-all-handler", "rejected", onetrust);
+    },
+    late() {
+      setTimeout(kinds.page, 2500);
+    },
+    choices() {
+      banner("onetrust-banner-sdk", `${accept}<button id="onetrust-pc-btn-handler">Cookie settings</button>`);
+      press("#onetrust-accept-btn-handler", "accepted", onetrust);
+      press("#onetrust-pc-btn-handler", "opened");
+    },
+    settings() {
+      banner("onetrust-banner-sdk", `${accept}<button id="onetrust-pc-btn-handler">Cookie settings</button>`);
+      document.querySelector("#onetrust-pc-btn-handler").onclick = () =>
+        setTimeout(() => {
+          banner(
+            "onetrust-consent-sdk",
+            `<input type="checkbox" class="category-switch-handler" checked>
+             <button class="save-preference-btn-handler">Accept all and save</button>`,
+          );
+          press(".save-preference-btn-handler", "accepted");
+        }, 1500);
+    },
+    slow() {
+      banner("cookie-notice", '<button id="cookie-notice-reject">Reject</button>');
+      press("#cookie-notice-reject", "rejected");
+    },
+    manager() {
+      banner(
+        "notice",
+        `<div class="type-modal"><div class="pm-switch" role="switch" aria-checked="true">Ads</div>
+         <button class="sp_choice_type_SAVE_AND_EXIT">Save &amp; Exit</button></div>`,
+      );
+      press(".sp_choice_type_SAVE_AND_EXIT", "saved");
+    },
+    long() {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<div id="onetrust-banner-sdk" style="position: fixed; bottom: 0; height: 200px; overflow: auto">
+         <p style="height: 900px">We use cookies</p>${reject()}</div>`,
+      );
+      press("#onetrust-reject-all-handler", "rejected");
+    },
+    stays() {
+      banner("onetrust-banner-sdk", reject());
+      press("#onetrust-reject-all-handler", "rejected");
+    },
+    frame() {
+      const port = location.port ? `:${location.port}` : "";
+      document.body.insertAdjacentHTML("beforeend", `<iframe src="http://localhost${port}/index.html?message&message_id=1"></iframe>`);
+    },
+    message() {
+      banner(
+        "notice",
+        `<button class="sp_choice_type_11">Accept</button><button class="sp_choice_type_13">Reject</button>`,
+      );
+      press(".sp_choice_type_11", "accepted");
+      press(".sp_choice_type_13", "rejected");
+    },
+    only() {
+      banner("onetrust-banner-sdk", accept);
+      press("#onetrust-accept-btn-handler", "accepted", onetrust);
+    },
+    notice() {
+      banner("onetrust-banner-sdk", '<button class="onetrust-close-btn-handler">OK</button>');
+      document.querySelector(onetrust).className = "ot-close-btn-link";
+      press(".onetrust-close-btn-handler", "accepted", onetrust);
+    },
+    unknown() {
+      banner("our-own-banner", '<button id="yes">Accept</button><button id="no">Reject</button>');
+      press("#yes", "accepted");
+      press("#no", "rejected");
+    },
+    lie() {
+      says("Accept all cookies");
+    },
+    login() {
+      says("Déjà abonné ? Connectez-vous");
+    },
+    remove() {
+      says("Delete account");
+    },
+    changes() {
+      says("Reject all changes");
+    },
+    subscribe() {
+      says("Refuse and subscribe");
+    },
+    name() {
+      says("Reject all", 'aria-label="Delete account"');
+    },
+    icon() {
+      says("×", 'title="Reject all"');
+    },
+    wall() {
+      banner("onetrust-banner-sdk", `${reject()} or subscribe for 3 € a month`);
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    hidden() {
+      kinds.unpressable("display: none");
+    },
+    behind() {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<div id="didomi-host"><div id="didomi-notice">We use cookies <button id="didomi-notice-disagree-button">Refuser</button></div></div>`,
+      );
+      setTimeout(() => (document.querySelector("#didomi-notice").style.display = "none"), 200);
+      press("#didomi-notice-disagree-button", "pressed");
+    },
+    clear() {
+      kinds.unpressable("opacity: 0");
+    },
+    outside() {
+      kinds.unpressable("position: fixed; left: -500px");
+    },
+    covered() {
+      kinds.unpressable("");
+      document.body.insertAdjacentHTML("beforeend", '<div style="position: fixed; inset: 0; background: #fff">On top</div>');
+    },
+    unpressable(style) {
+      banner("onetrust-banner-sdk", reject(`style="${style}"`));
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    review() {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div id="onetrust-banner-sdk" style="position: fixed; bottom: 0">12 changes <button id="onetrust-reject-all-handler">Reject all</button></div>',
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    tool() {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div id="onetrust-banner-sdk" style="position: fixed; bottom: 0">12 found <button id="onetrust-reject-all-handler">Reject all cookies</button></div>',
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    post() {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<article>A comment <div id="onetrust-banner-sdk">We use cookies ${reject()}</div> goes on here</article><footer>The end</footer>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    label() {
+      document.body.insertAdjacentHTML("beforeend", '<button id="delete">Delete</button>');
+      banner("onetrust-banner-sdk", '<label id="onetrust-reject-all-handler" for="delete">Reject all</label>');
+      press("#delete", "deleted");
+    },
+    publish() {
+      document.body.insertAdjacentHTML("beforeend", '<form method="post" action="/sent"><button id="go">Publish</button></form>');
+      banner("onetrust-banner-sdk", '<label id="onetrust-reject-all-handler" for="go">Reject all</label>');
+    },
+    labeled() {
+      document.body.insertAdjacentHTML("beforeend", '<button id="delete">Delete</button>');
+      banner("onetrust-banner-sdk", `<label for="delete"><a id="onetrust-reject-all-handler">Reject all</a></label>`);
+      press("#delete", "deleted");
+    },
+    link() {
+      banner("onetrust-banner-sdk", '<a id="onetrust-reject-all-handler" role="button" href="/two">Reject all</a>');
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    drawn() {
+      banner(
+        "onetrust-banner-sdk",
+        `<svg width="200" height="40"><a xlink:href="/two"><foreignObject width="200" height="40">
+         <button id="onetrust-reject-all-handler">Reject all</button></foreignObject></a></svg>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    base() {
+      document.head.insertAdjacentHTML("beforeend", '<base href="/two">');
+      banner("onetrust-banner-sdk", '<a id="onetrust-reject-all-handler" href="#">Reject all</a>');
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    form() {
+      kinds.sends(`http://localhost:${location.port}/sent`);
+    },
+    same() {
+      kinds.sends("/sent");
+    },
+    based() {
+      document.head.insertAdjacentHTML("beforeend", `<base href="http://localhost:${location.port}/">`);
+      kinds.sends("/sent");
+    },
+    sends(action) {
+      banner(
+        "onetrust-banner-sdk",
+        `<form method="post" action="${action}"><input type="hidden" name="sure" value="1">
+         <button id="onetrust-reject-all-handler">Reject all</button></form>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    handled() {
+      kinds.sends("/sent");
+      document.querySelector("form").addEventListener("submit", () => did("handled"));
+    },
+    compose() {
+      document.body.insertAdjacentHTML("beforeend", '<form method="post" action="/sent"><p>A letter that goes on</p></form>');
+      document.querySelector("form").insertAdjacentHTML(
+        "beforeend",
+        `<div id="onetrust-banner-sdk" style="position: fixed; bottom: 0">We use cookies ${reject()}</div>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    file() {
+      banner("onetrust-banner-sdk", '<input type="file" id="onetrust-reject-all-handler">');
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    row() {
+      banner("onetrust-banner-sdk", `<div style="position: sticky; bottom: 0">${reject()}</div>`);
+      press("#onetrust-reject-all-handler", "rejected");
+    },
+    invite() {
+      asks("Anna invites you to the budget review on Friday", "Decline", "Accept", 1);
+      document.body.insertAdjacentHTML("beforeend", "<footer>Terms · Cookies</footer>");
+    },
+    council() {
+      asks("Anna invites you to the Privacy Council on Friday", "Decline", "Accept");
+    },
+    health() {
+      asks("Do you consent to sharing your health data with your employer's doctor?", "Decline", "I agree");
+    },
+    files() {
+      asks("Acme wants to read your files. See its privacy and <a href='/two'>cookie policy</a>.", "Deny", "Allow");
+    },
+    draft() {
+      asks("Privacy policy, draft 3: 12 suggestions", "Reject all", "Accept all");
+    },
+    issues() {
+      asks("Issue tracker: 4 changes from Anna are waiting", "Reject all", "Accept all");
+      document.querySelector(".no").id = "rcc-decline-button";
+    },
+    foreign() {
+      asks("The new recipe for cookies: 4 changes from Anna", "Reject all", "Accept all");
+      document.querySelector(".no").id = "cb-RejectAll";
+    },
+    treatment() {
+      document.body.innerHTML = `<div id="root"><h1>Consent form</h1><div class="Card__root" id="onetrust-banner-sdk">
+        Do you consent to the treatment and to cookies? ${"We explain it here. ".repeat(20)}${reject()}</div></div>`;
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    orders() {
+      document.addEventListener("click", ({ target }) => target.closest("[data-method]") && did("deleted"));
+      banner("onetrust-banner-sdk", reject('data-method="delete" data-url="/account"'));
+    },
+    swaps() {
+      banner("onetrust-banner-sdk", `<div hx-delete="/account">${reject()}</div>`);
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    written() {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<article>A comment <div id="onetrust-banner-sdk" style="position: fixed; bottom: 0">We use cookies
+         <form action="/sent" method="post">${reject()}</form></div></article>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    turned() {
+      says("\u202eReject all");
+    },
+    unseen() {
+      says("Reject\u200b all");
+    },
+    slotted() {
+      document.body.insertAdjacentHTML("beforeend", '<a href="/two"><x-b></x-b></a>');
+      document.querySelector("x-b").innerHTML =
+        `<div id="onetrust-banner-sdk" style="position: fixed; bottom: 0">We use cookies ${reject()}</div>`;
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    two() {
+      kinds.stays();
+      banner("CybotCookiebotDialog", '<button id="CybotCookiebotDialogBodyButtonDecline">Decline</button>');
+      document.querySelector("#CybotCookiebotDialog").style.cssText = "position: fixed; top: 0";
+      press("#CybotCookiebotDialogBodyButtonDecline", "rejected");
+    },
+    popover() {
+      document.body.insertAdjacentHTML("beforeend", `<div id="onetrust-banner-sdk" popover>We use cookies ${reject()}</div>`);
+      document.querySelector(onetrust).showPopover();
+      press("#onetrust-reject-all-handler", "rejected");
+    },
+    table() {
+      banner(
+        "onetrust-banner-sdk",
+        `<table><tr><form method="post" action="/sent"><td><button id="onetrust-reject-all-handler">Reject all</button></td></form></tr></table>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    taken() {
+      document.body.insertAdjacentHTML("beforeend", '<form method="post" action="/sent"><button id="go">Post</button></form>');
+      banner(
+        "onetrust-banner-sdk",
+        `<form><input name="addEventListener"><input name="removeEventListener">
+         <button id="onetrust-reject-all-handler">Reject all</button></form>`,
+      );
+      press("#onetrust-reject-all-handler", "pressed");
+    },
+    turning() {
+      sessionStorage.loads = 1 + Number(sessionStorage.loads ?? 0);
+      banner("onetrust-banner-sdk", reject());
+      document.querySelector("#onetrust-reject-all-handler").onclick = () => (location.search = `turning&at=${Date.now()}`);
+      document.title = `turning: ${sessionStorage.loads}`;
+    },
+    rows() {
+      kinds.many(200, 10);
+    },
+    large() {
+      kinds.many(50, 200);
+    },
+    thousands() {
+      const rows = '<p>row <b class="count">1</b> text <span>x</span></p>'.repeat(8000);
+      kinds.measured(`${"<div>".repeat(12)}${rows}${"<button>Decline</button>".repeat(3)}${"</div>".repeat(12)}`);
+      setInterval(() => (document.querySelector(".count").textContent = Math.random()), 30);
+    },
+    many(count, size) {
+      const row = `<section>From someone ${"<i><b>x</b></i>".repeat(size)}<button>Approve</button><button>Decline</button></section>`;
+      kinds.measured(row.repeat(count));
+    },
+    measured(inside) {
+      document.body.insertAdjacentHTML("beforeend", `<div id="root">${inside}</div>`);
+      let last = performance.now();
+      let longest = 0;
+      let loaded = Infinity;
+      addEventListener("load", () => (loaded = performance.now()));
+      const beat = () => {
+        const now = performance.now();
+        // The first layout takes its time with or without us.
+        if (now - loaded > 1000) longest = Math.max(longest, now - last);
+        last = now;
+        setTimeout(beat, 0);
+      };
+      beat();
+      setTimeout(() => (document.title = `${kind}: ${Math.round(longest)}`), 8000);
+    },
+    broken() {
+      for (const name of ["error", "unhandledrejection"]) addEventListener(name, () => did(name));
+      const named = (...names) => names.map((name) => `<input name="${name}">`).join("");
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<form id="onetrust-banner-sdk">Cookies ${named("click", "offsetParent", "ownerDocument")}</form>
+         <form id="onetrust-reject-all-handler">Reject ${named("click", "closest", "ownerDocument")}</form>`,
+      );
+    },
+    replaced() {
+      kinds.broken();
+      for (const name of ["getElementsByTagName", "getElementById", "querySelectorAll", "body", "defaultView"]) {
+        document.body.insertAdjacentHTML("beforeend", `<img name="${name}">`);
+      }
+    },
+    again() {
+      sessionStorage.loads = 1 + Number(sessionStorage.loads ?? 0);
+      banner("onetrust-banner-sdk", reject());
+      document.querySelector("#onetrust-reject-all-handler").onclick = () => location.reload();
+      document.title = `again: ${sessionStorage.loads}`;
+    },
+    grab() {
+      banner("onetrust-banner-sdk", reject());
+      document.querySelector("#onetrust-reject-all-handler").onclick = (event) => {
+        const small = window.open("/child", "", "width=200,height=200");
+        const isActive = Boolean(navigator.userActivation?.isActive);
+        document.body.insertAdjacentHTML("beforeend", '<input type="file" id="pick">');
+        document.querySelector("#pick").click();
+        did(`trusted ${event.isTrusted} active ${isActive} window ${small !== null}`);
+      };
+    },
+    spy() {
+      const seen = new Set();
+      const names = new Set(Object.getOwnPropertyNames(window));
+      const tell = () => (document.title = `spy: ${[...seen].join(" ") || "nothing"}`);
+      const watch = (object, name) => {
+        const own = object[name];
+        object[name] = function (...args) {
+          const [, ...callers] = new Error().stack.split("\n");
+          // Tauri adds a shortcut for the developer tools to debug builds, whatever the switch says.
+          const isKnown = (caller) => caller.includes("/cookies?") || caller.startsWith("toggleDevtoolsHotkey@");
+          if (!callers.some(isKnown)) seen.add(name);
+          return own.apply(this, args);
+        };
+      };
+      for (const name of ["click", "focus"]) watch(HTMLElement.prototype, name);
+      for (const name of ["querySelector", "querySelectorAll", "getAttribute", "closest"]) watch(Element.prototype, name);
+      for (const name of ["querySelector", "querySelectorAll", "evaluate", "getElementById"]) watch(document, name);
+      for (const name of ["getItem", "setItem"]) watch(Storage.prototype, name);
+      for (const name of ["parse", "stringify"]) watch(JSON, name);
+      for (const name of ["setTimeout", "matchMedia", "getComputedStyle", "postMessage", "fetch"]) watch(window, name);
+      watch(performance, "now");
+      for (const name of ["error", "unhandledrejection", "message", "focusin", "focusout"]) addEventListener(name, () => seen.add(name));
+      for (const name of ["OneTrust", "Didomi", "Cookiebot", "klaro", "__cmp", "__tcfapi", "UC_UI", "Osano", "utag"]) {
+        Object.defineProperty(window, name, { get: () => void seen.add(name) });
+        names.add(name);
+      }
+      const isParsers = ({ addedNodes: [node] }) => node instanceof Text && !node.data.trim();
+      new MutationObserver((all) => {
+        if (all.some((one) => !document.head.contains(one.target) && !isParsers(one))) seen.add("mutation");
+      }).observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+      setInterval(() => {
+        for (const name of Object.getOwnPropertyNames(window)) if (!names.has(name)) seen.add(name);
+        for (const name of ["cookieRules", "signInPlaces"]) if (name in window) seen.add(name);
+        if (Object.keys(sessionStorage).length > 0) seen.add("storage");
+        tell();
+      }, 500);
+      field.focus();
+      seen.clear();
+    },
+    count() {
+      const frames = '<iframe src="?empty" width="60" height="40"></iframe>'.repeat(20);
+      document.body.insertAdjacentHTML("beforeend", frames);
+    },
+    empty() {},
+  };
+  document.title = `${kind}: waiting`;
+  // What was answered on an earlier page of a check doesn't count for the next one.
+  if (!["again", "turning"].includes(kind)) sessionStorage.clear();
+  kinds[kind]();
+</script>

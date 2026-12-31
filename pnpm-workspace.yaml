@@ -1,0 +1,8 @@
+packages:
+  - "app"
+  - "packages/*"
+  - "site"
+
+allowBuilds:
+  "@parcel/watcher": false
+  esbuild: false

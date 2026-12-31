@@ -1,0 +1,28 @@
+---
+import { HeroButtons } from "../glass/HeroButtons";
+import { htmlOf } from "../glass/html";
+import { heroShore } from "../lib/coast";
+import { islands } from "../lib/islands";
+import { needs } from "../site";
+import Island from "./Island.astro";
+import Shore from "./Shore.astro";
+import Wordmark from "./Wordmark.astro";
+---
+
+<div class="water hero">
+  <canvas aria-hidden="true"></canvas>
+  <Shore {...heroShore} />
+  <div class="islands" aria-hidden="true" data-glass-skip>{islands.map((island, index) => <Island island={island} index={index} />)}</div>
+  <Wordmark />
+  <div class="intro" data-glass-skip>
+    <h1>Give every website its own island.</h1>
+    <p>islnd turns any website into a Mac app with its own icon, window, and login. Make as many as you like, without a subscription.</p>
+    <div class="actions" data-glass="buttons" set:html={htmlOf(HeroButtons)} />
+    <p class="facts">Free · MIT-licensed · {needs.chip} · {needs.system}</p>
+  </div>
+</div>
+
+<script>
+  import "../scripts/sea";
+  import "../scripts/glass";
+</script>

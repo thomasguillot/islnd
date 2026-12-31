@@ -1,0 +1,229 @@
+--- a/controls/Switch.tsx
++++ b/controls/Switch.tsx
+@@ -4,7 +4,7 @@
+ // Needs @ui-sdk/core and @ui-sdk/react.
+ 
+ import { Switch as SwitchControl } from '@ui-sdk/react/switch'
+-import { useId, useRef, type PointerEvent } from 'react'
++import { useId, useRef, type ComponentProps, type PointerEvent } from 'react'
+ 
+ import { drawTrack, scaleOptics } from './glass/draw'
+ import { PRESS, pressedLens, saturate, sliderOptics, stepSpring, type Spring } from './glass/physics'
+@@ -29,6 +29,8 @@
+   lensScale?: number
+   refraction?: number
+   knobBounce?: number
++  /** Goes to the control itself: its id, its place in the Tab order, what describes it. */
++  control?: Partial<ComponentProps<typeof SwitchControl>>
+ }
+ 
+ // Design units: a 60-unit-tall track with a 51-unit frosted knob (iOS proportions).
+@@ -54,6 +56,7 @@
+   lensScale = 1.55,
+   refraction = 26,
+   knobBounce = 0.3,
++  control: own,
+ }: SwitchProps) {
+   const id = useId()
+   const [on, setOn] = useSyncedState(checked, onChange)
+@@ -176,6 +179,7 @@
+       onPointerCancel={onPointerUp}
+       className={`relative shrink-0 cursor-pointer touch-none rounded-full disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
+       style={{ width: w, height: h }}
++      {...own}
+     >
+       <canvas
+         ref={canvasRef}
+--- a/engine.ts
++++ b/engine.ts
+@@ -2370,7 +2370,7 @@
+       float hue = max(max(nearby.r, nearby.g), nearby.b) - min(min(nearby.r, nearby.g), nearby.b);
+       if (peak > 0.0 && hue > 0.008) {
+         float bevel = faceLine(-d, 1.2, px) / max(faceCover(d, px), 1e-4);
+-        framed += (1.0 - framed) * delta * inversesqrt(0.05 + peak) * smoothstep(0.008, 0.075, hue) * (0.3 * wash * wash + 0.76 * bevel);
++        framed += (1.0 - frostCover) * (1.0 - framed) * delta * inversesqrt(0.05 + peak) * smoothstep(0.008, 0.075, hue) * (0.3 * wash * wash + 0.76 * bevel);
+       }
+     }
+     glass = mix(glass, framed, frameHere);
+@@ -3778,6 +3778,12 @@
+   }
+   /** The dialog a button is in, if any. */
+   const dialogOf = (it: Melt) => (it.dialog === undefined ? (it.dialog = it.host.closest('dialog, [role="dialog"], [role="alertdialog"]')) : it.dialog)
++  /** What a host scrolls in, or null: glass that is scrolled out of sight there still has its place on the page. */
++  const scrollerOf = (host: Element) => {
++    let at = host.parentElement
++    while (at && !/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement
++    return at
++  }
+   /** A host's own z-index (0 when it has none): read for the glasses that melt only, two a pair. */
+   const stackOf = (host: Element) => Number.parseInt(getComputedStyle(host).zIndex) || 0
+   /**
+@@ -3842,6 +3848,7 @@
+         if (gap >= Math.max(soft, NEARBY)) continue
+         // Buttons behind a dialog can share its screen coordinates, but not its glass.
+         if (dialogOf(a) !== dialogOf(b) || a.host.contains(b.host) || b.host.contains(a.host)) continue
++        if (scrollerOf(a.host) !== scrollerOf(b.host)) continue
+         if (gap < NEARBY) {
+           const need = needOf(a.m, true, false)
+           if (!nearby.has(need)) {
+--- a/glass-button.tsx
++++ b/glass-button.tsx
+@@ -23,7 +23,7 @@
+ import { Children, cloneElement, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+ 
+ import type { GlassTempo } from './engine'
+-import { GlassLayer, GlassSwap, type GlassMaterial } from './glass-layer'
++import { GlassLayer, GlassSwap, type GlassMaterial, type GlassOptics } from './glass-layer'
+ import { DEFAULT_SURFACE, useGlassSurface, type GlassSurface } from './glass-surface'
+ 
+ export type GlassButtonSize = 'sm' | 'md' | 'lg' | 'xl'
+@@ -42,6 +42,10 @@
+   tint?: number
+   /** Hold and drag: the button follows the pointer a little way, stretches along the pull and swings back when let go. Default `true`. */
+   pull?: boolean
++  /** Clear glass: CSS selector of the ancestor whose content is refracted (default: the page). */
++  backdrop?: string
++  /** Fine-tuning of the glass (see GlassOptics). */
++  optics?: GlassOptics
+   /** Render the glass on the single child element (e.g. a router `<Link>`) instead of a `<button>`. */
+   asChild?: boolean
+   /** `quick`: a label or an icon that changes comes in over 250 ms instead of about 400 (Emil Kowalski's timings). Default: the page's tempo (`setGlassTempo`), else `default`. */
+@@ -73,6 +77,8 @@
+   iconPosition = 'end',
+   tint,
+   pull = true,
++  backdrop,
++  optics,
+   asChild = false,
+   tempo,
+   className = '',
+@@ -89,7 +95,7 @@
+   // The glass layer must be the host's first child.
+   const content = (label: ReactNode) => (
+     <>
+-      <GlassLayer material={material} surface={glass} tint={tint} pull={pull} />
++      <GlassLayer material={material} surface={glass} tint={tint} pull={pull} backdrop={backdrop} optics={optics} />
+       {/* A label or an icon that changes comes in out of a blur, as in every glass button (GlassSwap). */}
+       {icon && iconPosition === 'start' && <GlassSwap>{icon}</GlassSwap>}
+       <GlassSwap>{label}</GlassSwap>
+--- a/glass-input.tsx
++++ b/glass-input.tsx
+@@ -70,6 +70,8 @@
+   tint?: number
+   /** Clear glass: how much the backdrop is frosted, in px like CSS `blur()` (default 3.5, as Search's). */
+   blur?: number
++  /** Clear glass: CSS selector of the ancestor whose content is refracted (default: the page). */
++  backdrop?: string
+   /** Fine-tuning of the glass (see GlassOptics). */
+   optics?: GlassOptics
+   /** On the glass: its width (`w-80`, `w-full`; 18rem by default) and, for tinted glass, its `bg-*`. */
+@@ -184,6 +186,7 @@
+   tint: ownTint,
+   blur: ownBlur,
+   optics,
++  backdrop,
+   className = '',
+   inputClassName = '',
+   controller,
+@@ -262,7 +265,7 @@
+       className={`group/glass relative inline-flex shrink-0 cursor-text items-center gap-2 rounded-full has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-40 ${s.text} ${s.icon} ${width} ${fallback[material]} ${className}`}
+     >
+       {/* The glass layer must be the host's first child. Still under the pointer, as a field is. */}
+-      <GlassLayer material={material} surface={made} tint={tint} blur={blur} swell={false} droplet={clearable ? (out ? 'apart' : 'merged') : 'none'} optics={glass} />
++      <GlassLayer material={material} surface={made} tint={tint} blur={blur} swell={false} backdrop={backdrop} droplet={clearable ? (out ? 'apart' : 'merged') : 'none'} optics={glass} />
+       {start && <span className="flex shrink-0 items-center whitespace-nowrap opacity-60 select-none">{start}</span>}
+       <Input
+         controller={field}
+--- a/glass-layer.tsx
++++ b/glass-layer.tsx
+@@ -540,11 +540,7 @@
+ 
+ /** Injects GLASS_CSS once (React 19 hoists and dedupes `<style href precedence>`). */
+ export function GlassStyles() {
+-  return (
+-    <style href="liquid-glass" precedence="default">
+-      {GLASS_CSS}
+-    </style>
+-  )
++  return null
+ }
+ 
+ export function GlassLayer({
+@@ -1178,14 +1174,14 @@
+           cursorLight: o?.cursorLight ?? true,
+           pointerLight: o?.pointerLight ?? true,
+           // What the rim of clear glass mirrors: the page around it. Tinted glass mirrors nothing.
+-          reflection: !clear ? undefined : {
++          reflection: !clear || backdrop ? undefined : {
+             height: sh,
+             live,
+             paint: (around, reach) => {
+               const r = host.getBoundingClientRect()
+               const box = { left: r.left + (r.width - w) / 2 - padX, top: r.top + (r.height - h) / 2 - padTop, width: w + 2 * padX + spare, height: h + padTop + padBottom }
+               drawAround(around, (backdrop ? host.closest(backdrop) : null) ?? document.body, box, reach, {
+-                skip: (el) => el === host || el.hasAttribute('data-glass-skip') || (!!except && el.matches(except)),
++                skip: (el) => el === host || (el.hasAttribute('data-glass-skip') && !(backdrop && el.matches(backdrop) && el.contains(host))) || (!!except && el.matches(except)),
+                 onStale: dirty,
+                 seen,
+               })
+@@ -1305,7 +1301,7 @@
+                       region: reach,
+                       // (What is pinned to the viewport is pictured where the glass itself is, not in the room around it.)
+                       pinnedIn: region,
+-                      skip: (el) => el === host || el.hasAttribute('data-glass-skip') || !!view.near?.includes(el) || (!!except && el.matches(except)),
++                      skip: (el) => el === host || (el.hasAttribute('data-glass-skip') && !(backdrop && el.matches(backdrop) && el.contains(host))) || !!view.near?.includes(el) || (!!except && el.matches(except)),
+                       onStale: () => {
+                         page.stale = true
+                         view.dirty = true
+--- a/glass-lens.tsx
++++ b/glass-lens.tsx
+@@ -120,6 +120,10 @@
+       if (front) drawSvg(front, el, selectedColor, x, y, r.width, r.height, redraw)
+       return
+     }
++    if (el instanceof HTMLImageElement) {
++      for (const ctx of [back, front]) if (ctx) drawDom(ctx, el, { origin: o, onStale: redraw })
++      return
++    }
+     if (back && st.display !== 'contents' && r.width > 1 && r.height > 1) {
+       // (Read on every frame of a lens that moves: a style is asked for only what it takes to know that nothing shows.)
+       const fill = st.backgroundColor
+@@ -471,7 +475,7 @@
+             // The clear lens bends the labels with the track, as it does over a plain one, and over glass it is clear from the start: no label rides on top of it.
+             // The frosted lens bends them by themselves: it magnifies them, and not the track. It reads them about its own middle.
+             paint: overGlass && !frosted ? (back) => paint(back, null) : (back, front) => paint(back, front),
+-            refract: lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
++            refract: lerp(6, 18, pc) * OPTICS * lerp(0.06, 1, pc),
+             magnify: 0.12 * pc,
+             dispersion: 0.12 * pc,
+             // (Over a track of glass the pill is painted under the lens as it clears, so the lens itself has no flat colour to clear from.)
+--- a/glass-popup.tsx
++++ b/glass-popup.tsx
+@@ -75,7 +75,7 @@
+  * 11% of the sharp page through and is a little heavier at the rim, what shows through 1.5 times
+  * as vivid, and a bend that stays close to the edge.
+  */
+-const CARD = { tint: 0.6, blur: 10.25, frostMix: 0.89, frostEdge: 1.15, saturation: 1.5, bendCurve: 12, bendDepth: 0.7 }
++export const CARD = { tint: 0.6, blur: 10.25, frostMix: 0.89, frostEdge: 1.15, saturation: 1.5, bendCurve: 12, bendDepth: 0.7 }
+ /** Under a control painted in its own colour, the surface's tint covers this much. */
+ const FILLED = 0.92
+ /** How far a control's face fades out over the surface coming out of it (CSS px). */
+@@ -177,7 +177,7 @@
+   return lo
+ }
+ 
+-const CSS = `
++export const CSS = `
+ ${TEMPO_CSS}
+ ${[...RIDE, '--glass-list-lit'].map((name) => `@property ${name}{syntax:'*';inherits:false}`).join('\n')}
+ [data-glass-popup]{isolation:isolate;overflow:visible!important;background:transparent}
+@@ -1790,9 +1790,6 @@
+   return (
+     <>
+       <GlassStyles />
+-      <style href="liquid-glass-popup" precedence="default">
+-        {CSS}
+-      </style>
+       <canvas ref={canvasRef} aria-hidden style={canvasStyle} />
+     </>
+   )

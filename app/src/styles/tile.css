@@ -1,0 +1,76 @@
+.tile {
+  display: block;
+  width: var(--tile);
+  height: var(--tile);
+  border-radius: var(--radius-icon);
+}
+
+.drawing {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.drawing img,
+.is-default .drawing::after {
+  position: absolute;
+  inset: -12.136%;
+  width: 124.272%;
+  height: 124.272%;
+}
+
+.plus {
+  position: absolute;
+  inset: 0;
+  width: 2.625rem;
+  height: 2.625rem;
+  margin: auto;
+  fill: none;
+  stroke: var(--sub);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.is-default .drawing::before {
+  content: "";
+  position: absolute;
+  inset: 7% 5% 1%;
+  border-radius: 21%;
+  box-shadow: 0 0 4px rgb(0 0 0 / 0.24);
+}
+
+.is-default .drawing::after {
+  content: "";
+  background: url("../pictures/edge.svg") center / 100%;
+}
+
+.is-blank .drawing {
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  color: var(--sub);
+}
+
+.is-blank .drawing svg {
+  width: 32%;
+  height: 32%;
+}
+
+.open:hover .drawing {
+  filter: brightness(1.05);
+}
+
+.open:active .drawing {
+  opacity: 0.7;
+}
+
+.open[aria-busy="true"] .drawing,
+.app.has-problem .tile:not(.is-blank) .drawing {
+  opacity: 0.45;
+}
+
+.app-icon .is-blank .drawing {
+  background: var(--glass-hover);
+}

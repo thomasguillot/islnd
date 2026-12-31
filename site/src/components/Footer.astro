@@ -1,0 +1,27 @@
+---
+import { footerShore } from "../lib/coast";
+import { links } from "../site";
+import Ball from "./Ball.astro";
+import IslndI from "./IslndI.astro";
+import Shore from "./Shore.astro";
+---
+
+<footer class="water footer">
+  <canvas aria-hidden="true"></canvas>
+  <Shore {...footerShore} />
+  <IslndI />
+  <Ball />
+  <div class="content">
+    <p>islnd · © 2026 Thomas Guillot · MIT-licensed</p>
+    <nav aria-label="Footer">
+      <a href="/help/">Help</a>
+      <a href={links.repository}>GitHub</a>
+      <a href={links.releases}>Releases</a>
+      <a href={links.newIssue}>Report an issue</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  import "../scripts/sea";
+</script>

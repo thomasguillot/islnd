@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Notify</title>
+<iframe id="own" title="Same site" width="200" height="60" src="/notify-frame"></iframe>
+<iframe id="other" title="Other site" width="200" height="60"></iframe>
+<iframe id="boxed" title="Sandboxed" width="200" height="60" sandbox="allow-scripts" src="/notify-frame"></iframe>
+<script nonce="check" src="/junk.js"></script>
+<script nonce="check">
+const log = [];
+const said = { own: [], other: [], boxed: [] };
+let rested = false;
+setInterval(() => { if (!navigator.userActivation.isActive) rested = true; }, 100);
+const notify = (title, options) => {
+  const made = new Notification(title, options);
+  for (const type of ["show", "error", "close"]) made.addEventListener(type, () => log.push(`${title} ${type}`));
+  made.onclick = () => {
+    log.push(`${title} click ${rested} ${navigator.userActivation.isActive}`);
+    window.open("/two");
+    window.open("/two");
+  };
+  return made;
+};
+const own = document.getElementById("own");
+const other = document.getElementById("other");
+const boxed = document.getElementById("boxed");
+const tell = (frame, message) => frame.contentWindow.postMessage(message, "*");
+addEventListener("message", (event) => {
+  const name = Object.keys(said).find((id) => document.getElementById(id).contentWindow === event.source);
+  said[name].push(event.data);
+  if (event.data === "click") window.open("/child");
+});
+other.src = `http://localhost:${location.port}/notify-frame`;
+</script>
+</html>

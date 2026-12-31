@@ -1,0 +1,25 @@
+---
+import { contour, islandShape } from "../lib/coast";
+import { iconUri } from "../lib/icons";
+import type { Island } from "../lib/islands";
+import { symbolOf } from "../lib/symbols";
+import Icon from "./Icon.astro";
+
+type Props = { island: Island; index: number };
+
+const {
+  island: { symbol, color, seed, turn, place },
+  index,
+} = Astro.props;
+const bands = [
+  ["outer", islandShape.far],
+  ["inner", islandShape.near],
+  ["sand", islandShape.sand],
+] as const;
+const picture = iconUri({ kind: "symbol", path: symbolOf(symbol).path, color }, "default", turn);
+---
+
+<div class:list={["island", `island-${index}`, place]} data-seed={seed} data-turn={turn}>
+  <svg viewBox="0 0 300 300">{bands.map(([band, level]) => <path class={band} d={contour(seed, level)} />)}</svg>
+  <Icon src={picture} />
+</div>

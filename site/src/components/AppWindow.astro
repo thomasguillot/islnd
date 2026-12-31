@@ -1,0 +1,25 @@
+---
+import RowIcon from "./RowIcon.astro";
+
+type Props = { title?: string; look?: string; label?: string; hasBlocked?: boolean };
+
+const { title, look, label, hasBlocked = false } = Astro.props;
+const Contents = label ? "div" : Fragment;
+---
+
+<div class:list={["window", look]} role={label ? "img" : undefined} aria-label={label}>
+  <Contents class="contents" aria-hidden="true">
+    {title ? (
+      <div class="title-bar"><div class="lights"><span></span><span></span><span></span></div>{title}</div>
+    ) : (
+      <div class="toolbar">
+        <div class="lights"><span></span><span></span><span></span></div>
+        <div class="pill navigation"><RowIcon name="back" /><RowIcon name="forward" /><RowIcon name="reload" /><RowIcon name="home" /></div>
+        <slot name="tabs" />
+        <div class="pill"><RowIcon name="newTab" /></div>
+        <div class:list={["pill page-actions", { "has-shield": hasBlocked }]}>{hasBlocked && <RowIcon name="shield" />}<RowIcon name="openInBrowser" /></div>
+      </div>
+    )}
+    <slot />
+  </Contents>
+</div>

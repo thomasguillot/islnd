@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Unsaved</title>
+<input id="field" aria-label="Field">
+<script>
+const guard = () => addEventListener("beforeunload", (event) => event.preventDefault());
+if (location.search === "?once-typed") field.oninput = guard;
+else guard();
+</script>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "islnd",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@11.7.0",
+  "scripts": {
+    "check": "node scripts/check-registry.mjs && node scripts/check-repo.mjs",
+    "test": "pnpm check && pnpm test:scripts && pnpm --recursive run test",
+    "test:scripts": "node --test \"scripts/*.test.mjs\"",
+    "typecheck": "pnpm --recursive run typecheck"
+  }
+}

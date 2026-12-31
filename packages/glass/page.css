@@ -1,0 +1,23 @@
+@import "./kit-page.css";
+@import "./kit-runtime.css";
+@import "./field.css";
+
+[data-glass-host] > canvas {
+  position: absolute;
+  z-index: -1;
+  width: 0;
+  max-width: none;
+  height: 0;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  [data-glass-host][data-glass-host][data-glass-host] {
+    border: 1px solid !important;
+    background: Canvas !important;
+  }
+
+  [data-glass-host] > canvas {
+    display: none;
+  }
+}

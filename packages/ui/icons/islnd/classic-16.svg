@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12.136 -12.136 124.272 124.272">
+  <defs>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#1f7488"/><stop offset="0.5" stop-color="#125f73"/><stop offset="1" stop-color="#0a4d60"/></linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="62" cy="108" r="64"><stop offset="0" stop-color="#5fc0cb" stop-opacity="0.6"/><stop offset="0.45" stop-color="#5fc0cb" stop-opacity="0.25"/><stop offset="1" stop-color="#5fc0cb" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#cfecf1"/><stop offset="0.28" stop-color="#cfecf1" stop-opacity="0.55"/><stop offset="0.55" stop-color="#cfecf1" stop-opacity="0.1"/><stop offset="0.8" stop-color="#cfecf1" stop-opacity="0.2"/><stop offset="1" stop-color="#cfecf1" stop-opacity="0.6"/></linearGradient>
+    <linearGradient id="shallows" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#8fe0dc"/><stop offset="1" stop-color="#62c9ca"/></linearGradient>
+    <linearGradient id="sand" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="86" y2="100"><stop offset="0" stop-color="#fff3d0"/><stop offset="1" stop-color="#f8e0a4"/></linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+  <rect width="100" height="100" rx="22.5" fill="url(#glow)"/>
+  <rect x="1.3" y="1.3" width="97.4" height="97.4" rx="21.2" fill="none" stroke="url(#rim)" stroke-width="2.6"/>
+  <rect x="0.2" y="0.2" width="99.6" height="99.6" rx="22.3" fill="none" stroke="#082a34" stroke-opacity="0.3" stroke-width="0.4"/>
+  <rect x="35.71" y="14.29" width="28.58" height="71.42" rx="14.29" fill="url(#shallows)" opacity="0.7"/>
+  <path d="M45.36 21.43h9.28a2.5 2.5 0 0 1 2.5 2.5v9.28a2.5 2.5 0 0 1-2.5 2.5h-9.28a2.5 2.5 0 0 1-2.5-2.5v-9.28a2.5 2.5 0 0 1 2.5-2.5zM45.36 42.86h9.28a2.5 2.5 0 0 1 2.5 2.5v30.71a2.5 2.5 0 0 1-2.5 2.5h-9.28a2.5 2.5 0 0 1-2.5-2.5V45.36a2.5 2.5 0 0 1 2.5-2.5z" fill="url(#sand)"/>
+</svg>

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Attack</title>
+<p id="text">Plain text</p>
+<iframe id="other" title="Other site" width="200" height="60"></iframe>
+<iframe id="boxed" title="Sandboxed" width="200" height="60" sandbox="allow-scripts allow-popups" src="/pest"></iframe>
+<iframe id="locked" title="Sandboxed without pop-ups" width="200" height="60" sandbox="allow-scripts" src="/pest"></iframe>
+<script>
+document.getElementById("other").src = `http://localhost:${location.port}/pest`;
+const tries = [];
+const attack = () => {
+  tries.push(window.open("/child"), window.open("/child", "", "width=300,height=300"), window.open(""));
+  const link = document.createElement("a");
+  link.href = "/child";
+  link.target = "_blank";
+  document.body.append(link);
+  link.click();
+  link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+};
+attack();
+setInterval(attack, 100);
+</script>
+</html>

@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Child</title>
+<p>Child page</p>
+<button id="button">Button</button>
+<script>
+const headers = {headers};
+if (window.opener) window.opener.postMessage("child", "*");
+</script>
+</html>

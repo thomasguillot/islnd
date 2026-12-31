@@ -1,0 +1,53 @@
+---
+import geist from "../assets/fonts/geist.woff2?url";
+import googleSansFlex from "../assets/fonts/google-sans-flex.woff2?url";
+import "@islnd/glass/page.css";
+import "../components/base.css";
+import "../components/sea.css";
+import "../components/buttons.css";
+import "../components/maker.css";
+import "../components/app-window.css";
+import "../components/sections.css";
+import "virtual:coast.css";
+import { site } from "../site";
+
+type Props = { title?: string; description?: string; path?: string; isFound?: boolean };
+
+const { title = site.title, description = site.description, path = "", isFound = true } = Astro.props;
+const address = new URL(path, site.url).href;
+const picture = new URL("og.png", site.url).href;
+---
+
+<!doctype html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#125f73" />
+    <meta name="color-scheme" content="only light" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {(!site.indexable || !isFound) && <meta name="robots" content="noindex" />}
+    {isFound && (
+      <>
+        <link rel="canonical" href={address} />
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content={address} />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        <meta property="og:image" content={picture} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="The islnd website: app icons as islands in a blue-green sea, beside the words Give every website its own island." />
+        <meta name="twitter:card" content="summary_large_image" />
+      </>
+    )}
+    <link rel="icon" href="/islnd-icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href={googleSansFlex} as="font" type="font/woff2" crossorigin />
+    {isFound && !path && <link rel="preload" href={geist} as="font" type="font/woff2" crossorigin />}
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

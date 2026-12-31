@@ -1,0 +1,90 @@
+#field {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  margin-right: auto;
+}
+
+#entry {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--row-edge);
+  border-radius: 16px;
+  background: var(--glass) padding-box;
+  box-shadow: var(--rim);
+  color: var(--row-ink);
+  font: inherit;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+#entry::placeholder {
+  color: var(--row-sub);
+  opacity: 1;
+}
+
+#entry:focus {
+  border-color: transparent;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+#note {
+  flex: none;
+  color: var(--row-sub);
+  font-size: var(--small);
+  white-space: nowrap;
+}
+
+#note:empty {
+  margin-left: calc(-1 * var(--space-8));
+}
+
+#entry[aria-invalid="true"] + #note {
+  color: var(--row-bad);
+}
+
+.typing :is(#site, #grow, #download, [data-command="new_tab"]) {
+  display: none;
+}
+
+.typing #title {
+  max-width: 180px;
+}
+
+.typing #tabs {
+  max-width: calc(50vw - 120px);
+}
+
+.typing .tab {
+  width: 150px;
+}
+
+.typing #field {
+  min-width: 190px;
+}
+
+@media (max-width: 899px) {
+  .typing.many nav ~ .group {
+    display: none;
+  }
+
+  .typing.many #tabs {
+    min-width: 190px;
+  }
+}
+
+@media (max-width: 999px) {
+  .typing #title {
+    display: none;
+  }
+
+  .typing.many:has(#previous:not([hidden]), #entry[aria-invalid="true"]) #tabs {
+    display: none;
+  }
+}

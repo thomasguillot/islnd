@@ -1,0 +1,195 @@
+.picker {
+  height: min(37.5rem, calc(100vh - 64px));
+}
+
+.picker-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: var(--tile) 1fr;
+  gap: 1.5rem 2rem;
+  min-height: 0;
+  padding: 2rem 2rem 0.75rem;
+  overflow: hidden auto;
+  scroll-padding-block: 1.5rem;
+}
+
+.picker-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  min-height: max-content;
+}
+
+.kinds,
+.color-choice {
+  container-type: inline-size;
+}
+
+.kinds {
+  display: flex;
+}
+
+.glass-choice {
+  --tile: 1.25rem;
+
+  align-self: start;
+}
+
+.glass-choice .is-blank svg {
+  width: 70%;
+  height: 70%;
+}
+
+.symbol-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 8.25rem;
+  contain: size;
+}
+
+.symbol-panel .glass-field {
+  flex: none;
+}
+
+.symbols {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden scroll;
+  scroll-padding-bottom: 1.5rem;
+  border-radius: var(--radius-window);
+  mask-image: linear-gradient(to top, transparent, black 1.5rem);
+}
+
+.symbols > div {
+  position: relative;
+  margin-bottom: 1.5rem;
+}
+
+.symbols:focus-visible {
+  outline-offset: 0;
+}
+
+.symbol-rows {
+  position: absolute;
+  inset-inline: 0;
+  display: grid;
+}
+
+.symbol-rows > div {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-window);
+}
+
+.symbol-rows > div:hover {
+  background: var(--glass-hover);
+}
+
+.symbol-rows > div[aria-selected="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.symbol-rows svg {
+  width: 1.625rem;
+  height: 1.625rem;
+  fill: currentColor;
+}
+
+.nothing-found {
+  margin: auto;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+.colors {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.5rem;
+  padding-inline: 4px;
+}
+
+.swatch {
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 50%;
+  background-image: var(--glass-bead);
+  appearance: none;
+}
+
+.swatch.is-neutral {
+  border: 1px solid var(--edge);
+}
+
+.swatch:checked {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+}
+
+.swatch:focus-visible {
+  outline-offset: 5px;
+}
+
+.panel {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+}
+
+.panel .switch-row {
+  justify-self: stretch;
+}
+
+.panel [role="status"]:empty {
+  display: none;
+}
+
+.hint {
+  color: var(--sub);
+}
+
+.letter .glass-field {
+  width: 4rem;
+  font-size: var(--lead);
+  text-align: center;
+}
+
+@container (max-width: 30rem) {
+  .picker-body {
+    grid-template-columns: 1fr;
+  }
+
+  .symbol-panel {
+    flex: none;
+    height: 20rem;
+  }
+}
+
+@container (max-width: 25rem) {
+  .glass-choice > button {
+    padding-inline: 0.5rem;
+  }
+}
+
+@container (max-width: 22rem) {
+  .glass-choice .tile {
+    display: none;
+  }
+}
+
+@container (max-width: 21rem) {
+  .colors {
+    flex-wrap: wrap;
+    justify-content: start;
+    gap: 0.75rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .swatch,
+  .symbol-rows > div[aria-selected="true"] {
+    forced-color-adjust: none;
+  }
+}

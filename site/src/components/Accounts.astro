@@ -1,0 +1,29 @@
+---
+import { home, work } from "../lib/mail";
+import AppWindow from "./AppWindow.astro";
+import Banner from "./Banner.astro";
+import Messages from "./Messages.astro";
+---
+
+<section class="content accounts">
+  <div class="ana">
+    <svg viewBox="0 0 96 96" role="img" aria-label="Ana"><circle cx="48" cy="48" r="48" fill="#5db8bd" /><path d="M24 58C16 24 32 12 50 12S82 28 74 62C70 72 30 74 24 58Z" fill="#4a2b2b" /><path d="M14 82C18 68 32 66 40 64V54H58V64C66 66 78 68 82 82A48 48 0 0 1 14 82Z" fill="#e2a07a" /><path d="M13 81C17 70 28 67 36 66Q49 80 62 66C70 67 79 70 83 81A48 48 0 0 1 13 81Z" fill="#c33a2c" /><path d="M33 38C33 26 40 24 49 24S66 28 66 40S58 60 49 60S33 50 33 38Z" fill="#eeb08a" /><path d="M31 42C30 24 42 18 54 20C66 22 69 32 67 42C62 38 58 34 56 29C50 36 40 38 31 42Z" fill="#4a2b2b" /></svg>
+    <p>Can I have two? One for work, one for home.</p>
+  </div>
+  <div class="columns">
+    <h2>The same site, signed in twice.</h2>
+    <p>Each app keeps its own login, apart from your browser and from the other apps. Clear your browser and you’re still signed in.</p>
+  </div>
+  <div class="windows">
+    <AppWindow look="postcard" hasBlocked label="Postcard, signed in as ana@work.example">
+      <div slot="tabs" class="single-tab"><strong>Postcard</strong></div>
+      <Banner account="ana@work.example" />
+      <Messages rows={work} />
+    </AppWindow>
+    <AppWindow look="postcard at-home" hasBlocked label="Postcard Home, signed in as ana@home.example">
+      <div slot="tabs" class="single-tab"><strong>Postcard Home</strong></div>
+      <Banner account="ana@home.example" />
+      <Messages rows={home} />
+    </AppWindow>
+  </div>
+</section>

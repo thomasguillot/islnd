@@ -1,0 +1,41 @@
+{
+  "name": "@islnd/site",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev --host 127.0.0.1",
+    "build": "astro check && astro build",
+    "preview": "astro preview --host 127.0.0.1",
+    "typecheck": "astro check",
+    "lint": "eslint .",
+    "check:glass": "astro build && node checks/glass.mjs",
+    "check:help": "astro build && node checks/help.mjs",
+    "check:names": "astro build && node checks/names.mjs",
+    "check:narrow": "astro build && node checks/narrow.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@islnd/glass": "workspace:*",
+    "@islnd/help": "workspace:*",
+    "@islnd/ui": "workspace:*",
+    "astro": "^7.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@eslint/js": "^10.0.0",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "^10.0.0",
+    "eslint-plugin-astro": "^3.2.3",
+    "globals": "^17.15.1",
+    "playwright-core": "1.66.1",
+    "pngjs": "^7.0.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.79.0",
+    "vitest": "5.1.2"
+  }
+}

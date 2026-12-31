@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Home &lt;img src=x onerror=document.title=1&gt; page</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 48px; font: 16px/28px -apple-system, sans-serif; }
+input, a { display: block; width: 280px; margin: 8px 0; }
+iframe { width: 280px; height: 60px; border: 0; }
+</style>
+<h1>Local test page</h1>
+<a id="two" href="/two">Second page</a>
+<a id="blank" href="/two" target="_blank">Second page, new tab</a>
+<a id="mail" href="mailto:a@example.com">Write an email</a>
+<button id="again">Ask again and again</button>
+<input id="text" aria-label="Text" value="from the clipboard">
+<input id="password" aria-label="Password" type="password">
+<iframe id="frame" title="Frame"></iframe>
+<script>
+again.onclick = () => {
+  for (let i = 0; i < 20; i += 1) location.href = `mailto:${i}@example.com`;
+};
+document.getElementById("frame").src = `http://localhost:${location.port}/frame`;
+</script>
+</html>

@@ -1,0 +1,41 @@
+---
+import { inbox } from "../lib/mail";
+import { stamp } from "../lib/stamp";
+import Banner from "./Banner.astro";
+import Messages from "./Messages.astro";
+import Picture from "./Picture.astro";
+---
+
+<div class="postcard" aria-hidden="true">
+  <Banner account="ana@postcard.example" />
+  <div class="mailbox">
+    <Messages rows={inbox} hasOpen />
+    <div class="desk">
+      <Picture scene="boat" class="front" />
+      <div class="card">
+        <div class="message">
+          <p>Hello Ana,</p>
+          <p>The boat floats again, and Saturday looks sunny. Come early and bring a sweater. I’ll make the soup.</p>
+          <p>Ines</p>
+        </div>
+        <div class="recipient">
+          <svg class="postage" viewBox="0 0 118 78" aria-hidden="true">
+            <svg class="stamp" x="57" y="3" width="59" height="72" viewBox="30 8 196 240"><path d={stamp} /></svg>
+            <g class="postmark"><circle cx="32" cy="42" r="24" /><circle cx="32" cy="42" r="16" /><path d="M57 32q8 -5 16 0t16 0M58 42q8 -5 16 0t16 0M57 52q8 -5 16 0t16 0" /></g>
+          </svg>
+          <p>Ana</p>
+          <p>12 Harbor Lane</p>
+          <p>Little Bay</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="skeleton" hidden aria-hidden="true">
+  <div class="skeleton-bar"><i class="logo"></i><strong data-host></strong><i></i><i></i><i></i></div>
+  <div class="skeleton-hero">
+    <div><i class="title"></i><i class="title short"></i><i></i><i class="short"></i><i class="action"></i></div>
+    <i class="picture"></i>
+  </div>
+  <div class="skeleton-cards"><i></i><i></i><i></i></div>
+</div>

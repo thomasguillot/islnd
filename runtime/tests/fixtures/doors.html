@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Doors</title>
+<iframe id="own" title="Same site" width="200" height="60" src="/door"></iframe>
+<iframe id="other" title="Other site" width="200" height="60"></iframe>
+<button id="press">Press</button>
+<script>
+let act = () => {};
+press.onclick = () => act();
+const elsewhere = `http://localhost:${location.port}`;
+other.src = `${elsewhere}/door`;
+const file = (name) => `/away?${elsewhere}/file?name=${name}`;
+const tell = (frame, what, name) => frame.contentWindow.postMessage([what, name], "*");
+const inFrame = (name) => {
+  const frame = document.createElement("iframe");
+  frame.src = file(name);
+  document.body.append(frame);
+};
+const byForm = (name) => {
+  const frame = document.createElement("iframe");
+  frame.name = "sent";
+  document.body.append(frame);
+  const form = document.createElement("form");
+  Object.assign(form, { action: file(name), method: "post", target: "sent" });
+  document.body.append(form);
+  form.submit();
+};
+const inTab = (address) => {
+  const link = document.createElement("a");
+  link.href = address;
+  link.target = "_blank";
+  link.click();
+};
+</script>
+</html>

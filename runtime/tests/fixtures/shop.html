@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Shop</title>
+<p id="state">signed out</p>
+<button id="popup">Sign in with ID in a pop-up</button>
+<button id="unsized">Sign in with ID in a new tab</button>
+<a id="redirect">Sign in with ID</a>
+<script id="client"></script>
+<script>
+const id = `http://id.test:${location.port}`;
+const back = `http://shop.test:${location.port}/shop/back`;
+const headers = {headers};
+if ((headers.cookie ?? "").includes("shop=in")) state.textContent = "signed in by redirect";
+addEventListener("message", (event) => {
+  if (event.origin === id) state.textContent = `signed in as ${event.data}`;
+});
+popup.onclick = () => signIn("width=420,height=340");
+unsized.onclick = () => signIn();
+client.src = `${id}/id/client.js`;
+</script>
+</html>

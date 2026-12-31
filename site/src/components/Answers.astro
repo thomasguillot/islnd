@@ -1,0 +1,21 @@
+---
+import { partsOf, topics } from "@islnd/help";
+
+const curly = (text: string) => text.replaceAll("'", "’");
+---
+
+{
+  topics.map(({ title, questions }) => (
+    <section class="content topic">
+      <h2>{curly(title)}</h2>
+      <div>
+        {questions.map(({ id, question, answer }) => (
+          <div class="question" id={id}>
+            <h3><a href={`#${id}`}>{curly(question)}</a></h3>
+            <p>{partsOf(answer).map(({ text, isName }) => (isName ? <b>{curly(text)}</b> : curly(text)))}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  ))
+}

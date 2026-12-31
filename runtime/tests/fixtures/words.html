@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Words</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 48px; font: 16px/28px -apple-system, sans-serif; }
+</style>
+<h1>Quarterly report</h1>
+<p>A lagoon, a second lagoon and a third lagoon.</p>
+<form id="form" action="/child" method="post" target="_blank"><button id="send">Send</button></form>
+<a id="blank" href="/child" target="_blank">New tab</a>
+<a id="silent" href="/child" target="_blank" rel="noreferrer">New tab, no referrer</a>
+<iframe id="frame" title="Frame" width="200" height="60"></iframe>
+<script>
+document.getElementById("frame").src = `http://localhost:${location.port}/child`;
+</script>
+</html>

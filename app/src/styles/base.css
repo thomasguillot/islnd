@@ -1,0 +1,117 @@
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  button,
+  input {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: inherit;
+    cursor: default;
+  }
+
+  ul {
+    list-style: none;
+  }
+
+  h1,
+  h2 {
+    font-size: var(--title);
+    line-height: var(--title-leading);
+    font-weight: var(--weight-title);
+    font-variation-settings: var(--rounded);
+    letter-spacing: var(--title-tracking);
+    text-wrap: balance;
+  }
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--text) / var(--text-leading) var(--font);
+  font-variation-settings: var(--unrounded);
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.is-selectable {
+  -webkit-user-select: text;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.for-screen-readers {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.title-bar {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--sub);
+  font-size: var(--small);
+  line-height: var(--small-leading);
+  letter-spacing: var(--small-tracking);
+  font-weight: var(--weight-medium);
+}
+
+.title-bar span {
+  font-variation-settings: var(--rounded);
+  pointer-events: none;
+}
+
+.title-bar::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 16px;
+  background: linear-gradient(var(--bg), transparent);
+  pointer-events: none;
+}
+
+.view {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  container-type: inline-size;
+  scroll-padding-block: 1.5rem 4.5rem;
+}

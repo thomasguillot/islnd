@@ -1,0 +1,13 @@
+[package]
+name = "islnd-make"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+islnd-core = { path = "../islnd-core" }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tempfile = "3.27.0"

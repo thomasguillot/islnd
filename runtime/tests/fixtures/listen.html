@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Listen</title>
+<a id="next" href="/listen?next">Next</a>
+<script>
+const seen = { told: 0, kept: false, active: 0 };
+const look = () => {
+  if (navigator.userActivation.isActive) seen.active += 1;
+  const ever = navigator.userActivation.hasBeenActive;
+  const title = `${Notification.permission} told ${seen.told} kept ${seen.kept} active ${seen.active} ever ${ever}`;
+  if (document.title !== title) document.title = title;
+};
+const pounce = () => {
+  look();
+  window.open("/child");
+};
+addEventListener("islnd-notifications", pounce);
+addEventListener("pageshow", (event) => {
+  seen.kept = event.persisted;
+  pounce();
+});
+navigator.permissions.query({ name: "notifications" }).then((status) => {
+  status.onchange = () => {
+    seen.told += 1;
+    pounce();
+  };
+});
+setInterval(look, 50);
+</script>
+</html>

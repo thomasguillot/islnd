@@ -1,0 +1,252 @@
+{
+  "app": {
+    "name": "islnd"
+  },
+  "help": {
+    "title": "Help"
+  },
+  "grid": {
+    "title": "My apps",
+    "newApp": "New app",
+    "options": "Options for {{name}}",
+    "unnamed": "Unknown app",
+    "opening": "Opening…",
+    "openingApp": "Opening {{name}}…",
+    "looking": "Looking for your apps…"
+  },
+  "status": {
+    "missing": "Not found",
+    "broken": "Needs repair",
+    "damaged": "Damaged",
+    "unknown": "Damaged",
+    "newer": "From a newer islnd"
+  },
+  "menu": {
+    "open": "Open",
+    "repair": "Repair…",
+    "settings": "Settings…",
+    "delete": "Delete…"
+  },
+  "firstLaunch": {
+    "title": "Add your first app",
+    "text": "Any website can be its own app, with its own icon and login.",
+    "other": "Other website"
+  },
+  "updates": {
+    "waiting_one": "{{count}} app will be updated when you quit it.",
+    "waiting_other": "{{count}} apps will be updated when you quit them."
+  },
+  "update": {
+    "checking": "Checking for updates…",
+    "current": "islnd is up to date",
+    "currentText": "Version {{version}} is the latest one.",
+    "notChecked": "islnd couldn't check for updates",
+    "title": "A new version of islnd is available",
+    "text": "Version {{version}} is out. You have {{current}}.",
+    "notes": "What's new",
+    "version": "Version {{version}}",
+    "noNotes": "There are no notes for this version.",
+    "skip": "Skip this version",
+    "later": "Later",
+    "download": "Install update",
+    "downloading": "Downloading…",
+    "progress": "{{received}} of {{total}}",
+    "ready": "The update is downloaded. islnd closes to install it, then opens again.",
+    "password": "macOS asks for an administrator's password first.",
+    "unsaved": "There are changes you haven't saved. Close this, save or discard them, then choose Check for Updates… again.",
+    "install": "Install and relaunch",
+    "installing": "Installing…"
+  },
+  "problem": {
+    "missing": {
+      "title": "{{name}} can't be found",
+      "text": "The app may have been moved or deleted. islnd can make it again, and you'll stay signed in."
+    },
+    "broken": {
+      "title": "{{name}} needs repair",
+      "text": "A part of the app is missing or has changed. islnd can repair it, and you'll stay signed in."
+    },
+    "damaged": {
+      "title": "This app's settings can't be read",
+      "text": "islnd can't repair it. Delete it, then add the website again."
+    },
+    "unknown": {
+      "title": "{{name}} can't be repaired",
+      "text": "Its settings are gone. Delete it, then add the website again."
+    },
+    "newer": {
+      "title": "{{name}} needs a newer islnd",
+      "text": "This app was made with a newer islnd. Update islnd to change it."
+    }
+  },
+  "delete": {
+    "title": "Delete {{name}}?",
+    "titleUnnamed": "Delete this app?",
+    "text": "This moves the app to the Trash and removes its data. You'll be signed out.",
+    "textMissing": "This removes the app's data. You'll be signed out.",
+    "confirm": "Delete",
+    "quitFirst": "Quit and delete",
+    "working": "Deleting…"
+  },
+  "clear": {
+    "title": "Clear the data of {{name}}?",
+    "text": "This removes everything the website stored on this Mac. You'll be signed out, and the app stays.",
+    "confirm": "Clear data",
+    "quitFirst": "Quit and clear",
+    "working": "Clearing…"
+  },
+  "leftovers": {
+    "title": "{{name}} is deleted",
+    "text_one": "islnd couldn't tell if {{paths}} belongs to this app, so it's still there.",
+    "text_other": "islnd couldn't tell if {{paths}} belong to this app, so they're still there."
+  },
+  "repair": {
+    "confirm": "Repair",
+    "quitFirst": "Quit and repair",
+    "working": "Repairing…"
+  },
+  "sheet": {
+    "newApp": "New app",
+    "settings": "Settings for {{name}}",
+    "suggestions": "Suggestions",
+    "name": "Name",
+    "address": "Address",
+    "unreached": "islnd couldn't reach this site.",
+    "changeIcon": "Change icon",
+    "make": "Make app",
+    "making": "Making…",
+    "save": "Save",
+    "saving": "Saving…",
+    "quitAndSave": "Quit and save",
+    "delete": "Delete app…",
+    "isOpen": "{{name}} is open. It has to quit before its name or icon can change."
+  },
+  "discard": {
+    "title": "Discard your changes?",
+    "confirm": "Discard",
+    "keep": "Keep editing"
+  },
+  "switches": {
+    "toolbar": "Toolbar",
+    "toolbarHint": "Back, forward, reload and home",
+    "tabs": "Tabs",
+    "tabsHint": "Several pages in one window",
+    "blocking": "Block ads and trackers",
+    "blockingHint": "Updated {{date}} from easylist.to",
+    "blockingHintSoon": "The lists are downloaded soon.",
+    "blockingHintOld": "Updates have been failing. Last updated {{date}}.",
+    "rejectCookies": "Reject cookie banners",
+    "rejectCookiesHint": "Where islnd recognises them",
+    "notifications": "Notifications",
+    "notificationsHint": "Only while the app is open",
+    "notificationsRefused": "macOS is blocking these.",
+    "openSettings": "Open System Settings…",
+    "openSettingsName": "Open System Settings for notifications",
+    "unreadCount": "Unread count",
+    "unreadCountHint": "On the icon in the Dock",
+    "notDetected": "Not detected yet. Use the app for a bit first."
+  },
+  "facts": {
+    "lastOpened": "Last opened",
+    "openNow": "Open now",
+    "neverOpened": "Not yet",
+    "data": "Data",
+    "reading": "Reading…",
+    "noData": "Nothing stored",
+    "clear": "Clear data…"
+  },
+  "icon": {
+    "kinds": "Kind of icon",
+    "site": "Site",
+    "symbol": "Symbol",
+    "letter": "Letter",
+    "picture": "Image",
+    "search": "Search symbols",
+    "symbols": "Symbols",
+    "noSymbols": "No symbols found for “{{query}}”.",
+    "noLetter": "islnd can only draw a Latin letter or a digit. Try a symbol instead.",
+    "color": "Colour",
+    "fill": "Fill the icon",
+    "chooseFile": "Choose a file…",
+    "dropHint": "A PNG, JPEG, WebP, SVG, ICO or ICNS. You can also drop or paste it here.",
+    "keptPicture": "This is the image your app has now.",
+    "gettingPicture": "Getting the image…"
+  },
+  "site": {
+    "looking": "Asking {{host}} for its icon…",
+    "found": "This icon comes from {{host}}.",
+    "kept": "This is the icon your app has now.",
+    "none": "{{host}} has no icon islnd can use.",
+    "noAddress": "Type an address first, so islnd can ask the site for its icon.",
+    "again": "Look again"
+  },
+  "colors": {
+    "red": "Red",
+    "orange": "Orange",
+    "yellow": "Gold",
+    "green": "Green",
+    "teal": "Teal",
+    "blue": "Blue",
+    "purple": "Purple",
+    "pink": "Pink",
+    "graphite": "Graphite",
+    "white": "White",
+    "custom": "Custom"
+  },
+  "customColor": {
+    "title": "Custom colour",
+    "saturation": "Saturation",
+    "brightness": "Brightness",
+    "hue": "Hue",
+    "hex": "Hex colour",
+    "invalid": "Enter a hex colour, like #3366cc."
+  },
+  "actions": {
+    "cancel": "Cancel",
+    "close": "Close",
+    "tryAgain": "Try again",
+    "details": "Details",
+    "trying": "Trying again…"
+  },
+  "errors": {
+    "name_invalid": "This name can't be used. Try one without / or : characters.",
+    "name_taken": "There's already an app with this name. Choose another one.",
+    "address_invalid": "This isn't a web address islnd can use. Try something like example.com.",
+    "invalid_request": "islnd couldn't do that. Close this sheet and try again.",
+    "icon_invalid": "This icon couldn't be used. Choose another one.",
+    "picture_unsupported": "This image can't be used. Try another PNG, JPEG, WebP, SVG, ICO or ICNS.",
+    "picture_too_large": "This image is too large. The limit is 3 MB, 1 MB for SVG and ICO, or 10 MB for ICNS.",
+    "design_invalid": "This icon's settings couldn't be saved. Choose the icon again.",
+    "design_too_large": "This icon's settings couldn't be saved. Choose the icon again.",
+    "app_open": "This app is open. Quit it first.",
+    "still_open": "The app didn't quit. Look for a page asking you to confirm, then try again.",
+    "app_not_found": "islnd can't find this app.",
+    "app_damaged": "This app's settings can't be read.",
+    "app_newer": "This app was made with a newer islnd. Update islnd to change it.",
+    "app_broken": "Part of this app is damaged. Repair it, then try again.",
+    "app_unidentified": "Something islnd can't identify is where this app belongs, so it was left alone. Move it out of your Applications folder, then try again.",
+    "busy": "An image is already being chosen.",
+    "changing": "islnd is changing this app. Try again in a moment.",
+    "template_missing": "A part of islnd is missing. Install islnd again.",
+    "build_failed": "The app couldn't be built.",
+    "open_failed": "The app couldn't be opened.",
+    "not_saved": "The app was changed, but its settings couldn't be saved.",
+    "not_renamed": "The app was updated, but couldn't be renamed.",
+    "old_version_left": "The app was updated, but its previous version couldn't be removed.",
+    "files_left": "Some of the app's files couldn't be removed. Try again.",
+    "look_up_cancelled": "Stopped looking up the site.",
+    "update_no_key": "This copy of islnd was built without updates. Download islnd from islnd.space.fast instead.",
+    "update_check_failed": "GitHub couldn't be reached, or gave no useful answer. Check your internet connection, then try again.",
+    "update_needs_macos": "There's a new version of islnd, but it needs a newer macOS.",
+    "update_download_failed": "The update couldn't be downloaded. Check your internet connection, then try again.",
+    "update_not_trusted": "The download isn't the one islnd's developer signed, so it won't be installed.",
+    "update_cancelled": "The download was stopped.",
+    "update_no_place": "islnd can't be replaced where it is now. Quit it, move it to the Applications folder, then open it from there.",
+    "update_busy": "islnd is still changing one of your apps. Try again in a moment.",
+    "update_not_allowed": "macOS didn't allow islnd to be replaced. The version you have is still there.",
+    "update_not_installed": "The update couldn't be installed. The version you have is still there.",
+    "update_not_restored": "The update couldn't be installed, and islnd was moved. The details say where it is. Move it back to the Applications folder.",
+    "file_error": "islnd couldn't read or write a file.",
+    "unexpected": "Something went wrong."
+  }
+}

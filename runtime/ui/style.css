@@ -1,0 +1,410 @@
+:root {
+  --glass: linear-gradient(#ffffffe6, #ffffffa6 40%, #ffffffcc);
+  --lens: linear-gradient(#ffffffeb, #ffffffb3 40%, #ffffffd9);
+  --lens-rim:
+    inset 0 var(--hair) 0 #ffffff,
+    inset 0 calc(-1 * var(--hair)) 0 #ffffff,
+    var(--hair) 0 0 var(--row-edge),
+    calc(-1 * var(--hair)) 0 0 var(--row-edge),
+    0 0 0 var(--hair) #00000033,
+    0 1px 4px var(--pill-shadow);
+  --groove:
+    inset 0 1px 2px #0000001a,
+    inset 0 0 0 var(--hair) #00000014,
+    0 var(--hair) 0 #ffffff;
+  --press: #1c1b1914;
+  --raised: linear-gradient(#ffffff, #ffffffd9 45%, #d9ebf0e6);
+  --raised-rim:
+    inset 0 1px 1px #ffffff,
+    inset 0 -3px 5px -2px #6fb4c680,
+    0 0 0 var(--hair) #186a7f59,
+    0 1px 2px #0000001f,
+    0 4px 10px -2px #186a7f47;
+  --pressed: linear-gradient(#cfe2e8, #e6f1f4);
+  --pressed-rim:
+    inset 0 2px 4px #186a7f59,
+    inset 0 -1px 1px #ffffff,
+    0 0 0 var(--hair) #186a7f73;
+  --touched: #ffffff80;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --glass: linear-gradient(#ffffff24, #ffffff17 30%, #ffffff17 70%, #ffffff24);
+    --lens: linear-gradient(#ffffff33, #ffffff24 30%, #ffffff24 70%, #ffffff30);
+    --lens-rim:
+      inset 0 var(--hair) 0 #ffffff61,
+      inset 0 calc(-1 * var(--hair)) 0 #ffffff47,
+      var(--hair) 0 0 var(--row-edge),
+      calc(-1 * var(--hair)) 0 0 var(--row-edge),
+      0 0 0 var(--hair) #ffffff2e,
+      0 1px 4px var(--pill-shadow);
+    --groove:
+      inset 0 1px 2px #0000004d,
+      inset 0 0 0 var(--hair) #00000040,
+      0 var(--hair) 0 #ffffff1f;
+    --press: #ffffff1f;
+    --raised: linear-gradient(#ffffff59, #ffffff33 45%, #8fd3e333);
+    --raised-rim:
+      inset 0 1px 1px #ffffff8c,
+      inset 0 -3px 5px -2px #a2dbe980,
+      0 0 0 var(--hair) #ffffff4d,
+      0 1px 2px #00000059,
+      0 4px 10px -2px #00000080;
+    --pressed: linear-gradient(#00000059, #a2dbe926);
+    --pressed-rim:
+      inset 0 2px 4px #00000080,
+      inset 0 -1px 1px #ffffff40,
+      0 0 0 var(--hair) #ffffff33;
+    --touched: #ffffff1a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--row);
+  color: var(--row-ink);
+  font: var(--text) / var(--text-leading) var(--font);
+  font-variation-settings: var(--unrounded);
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+header {
+  display: flex;
+  isolation: isolate;
+  align-items: center;
+  gap: var(--space-6);
+  height: 100%;
+  padding: 0 var(--space-8) 0 88px;
+}
+
+.group,
+#download,
+header > button {
+  border-radius: 16px;
+  background: var(--glass);
+  box-shadow: var(--rim);
+}
+
+.group {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+  padding: var(--space-2);
+}
+
+nav {
+  margin-right: var(--space-6);
+}
+
+button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--row-ink);
+  font: inherit;
+  transition: background-color 0.15s;
+}
+
+button:hover {
+  background-color: var(--press);
+}
+
+button[aria-disabled="true"] {
+  background: none;
+}
+
+button[aria-disabled="true"] svg {
+  opacity: 0.45;
+}
+
+header > button {
+  width: 32px;
+  height: 32px;
+}
+
+:is(.group, header) > button {
+  position: relative;
+  isolation: isolate;
+}
+
+:is(.group, header) > button:hover {
+  background-color: transparent;
+}
+
+:is(.group, header) > button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--raised);
+  box-shadow: var(--raised-rim);
+  opacity: 0;
+  transform: scale(0.7);
+  transition:
+    opacity 0.18s,
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:is(.group, header) > button > svg {
+  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+:is(.group, header) > button:not([aria-disabled="true"]):hover::before {
+  opacity: 1;
+  transform: scale(1.07);
+}
+
+:is(.group, header) > button:not([aria-disabled="true"]):active::before {
+  background: var(--pressed);
+  box-shadow: var(--pressed-rim);
+  opacity: 1;
+  transform: scale(0.96);
+  transition-duration: 0.08s;
+}
+
+:is(.group, header) > button:not([aria-disabled="true"]):active > svg {
+  transform: scale(0.9);
+  transition-duration: 0.08s;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+#title,
+#tabs,
+#site,
+#download {
+  font-size: var(--small);
+  line-height: var(--small-leading);
+  white-space: nowrap;
+}
+
+#title {
+  flex: 0 1000 auto;
+  min-width: 64px;
+  max-width: 320px;
+  margin-right: calc(-1 * var(--space-4));
+  padding: 0 var(--space-12);
+  overflow: hidden;
+  font-weight: var(--weight-strong);
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+}
+
+#site {
+  display: flex;
+  flex: 0 1 auto;
+  gap: var(--space-8);
+  min-width: 0;
+  padding-right: var(--space-8);
+  color: var(--row-sub);
+}
+
+#insecure {
+  flex: none;
+  color: var(--row-bad);
+}
+
+#host {
+  min-width: 0;
+  max-width: 320px;
+  overflow: hidden;
+  direction: rtl;
+  text-overflow: ellipsis;
+}
+
+#grow {
+  flex: 1 0 0;
+  margin-left: calc(-1 * var(--space-6));
+}
+
+#download {
+  display: flex;
+  flex: 0 1000 auto;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 92px;
+  height: 32px;
+  padding: 0 var(--space-12);
+  color: var(--row-sub);
+}
+
+#download:has(#show-download:not([hidden])) {
+  padding-right: var(--space-4);
+}
+
+#download-name {
+  display: flex;
+  min-width: 0;
+  margin-right: -2px;
+  padding-right: var(--space-8);
+  overflow: hidden;
+  mask-image: linear-gradient(to left, transparent, #000 8px);
+}
+
+#download-name > * {
+  flex: none;
+}
+
+#download-name > :first-child {
+  margin-right: 0.3em;
+}
+
+#download-name > :nth-child(2) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#download-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+#show-download {
+  width: auto;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background-color: var(--press);
+  font-weight: var(--weight-medium);
+}
+
+#line {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--row-sub);
+  transform: scaleX(var(--progress));
+  transform-origin: left;
+  transition: transform 0.2s ease-out;
+}
+
+@media (max-width: 759px) {
+  header:has(#site:not([hidden])) #download {
+    min-width: 62px;
+    padding: 0 var(--space-4);
+  }
+
+  header:has(#site:not([hidden])) #show-download {
+    flex: 1;
+  }
+
+  header:has(#site:not([hidden])) #download > :is(svg, #download-name) {
+    display: none;
+  }
+}
+
+@media (max-height: 40px) {
+  .group,
+  #title,
+  #tabs,
+  header > button {
+    display: none;
+  }
+
+  #download {
+    height: 24px;
+  }
+
+  #show-download {
+    height: 20px;
+  }
+}
+
+.plain {
+  --glass: var(--solid-glass);
+  --lens: linear-gradient(#ffffff, #f9f9f9 40%, #fdfdfd);
+}
+
+@media (prefers-color-scheme: dark) {
+  .plain {
+    --lens: linear-gradient(#565451, #4c4a47 30%, #4c4a47 70%, #54524f);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --rim: inset 0 0 0 1px var(--row-edge);
+    --lens-rim: inset 0 0 0 1px var(--row-ink);
+    --groove: inset 0 0 0 1px var(--row-sub);
+    --raised-rim: inset 0 0 0 1px var(--row-ink);
+    --pressed-rim: inset 0 0 0 2px var(--row-ink);
+  }
+}
+
+@media (forced-colors: active) {
+  .group,
+  #download,
+  header > button {
+    border: 1px solid;
+  }
+}
+
+.still *,
+.still *::before {
+  transition: none !important;
+}
+
+.still button > svg {
+  transform: none !important;
+}
+
+.still #line {
+  transform: none;
+}
+
+header > .leaving {
+  position: fixed;
+  z-index: 1;
+  isolation: isolate;
+  margin: 0;
+  pointer-events: none;
+}
+
+#tabs.leaving {
+  z-index: -1;
+}
+
+:is(.leaving, #field, #download, .tab) {
+  transform-origin: left center;
+}

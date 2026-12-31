@@ -1,0 +1,12 @@
+---
+import { stamp } from "../lib/stamp";
+
+type Props = { account: string };
+
+const { account } = Astro.props;
+---
+
+<div class="banner">
+  <svg class="stamp" viewBox="30 8 196 240" aria-hidden="true"><path d={stamp} /></svg>
+  <strong>Postcard</strong><span>{account}</span>
+</div>

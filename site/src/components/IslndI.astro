@@ -1,0 +1,14 @@
+---
+import { islndI } from "../lib/coast";
+
+const { foot, neck, dot, sand, land } = islndI;
+const channel = `M${foot.join(" ")}L${dot.join(" ")}`;
+const shores = `M${foot.join(" ")}L${neck.join(" ")}M${dot.join(" ")}h.01`;
+---
+
+<svg class="islnd-i" viewBox="0 0 100 100" aria-hidden="true">
+  <path class="outer" stroke-width="50" d={channel} />
+  <path class="inner" stroke-width="31" d={channel} />
+  <path class="sand" stroke-width={sand * 2} d={shores} />
+  <path class="land" stroke-width={land * 2} d={shores} />
+</svg>

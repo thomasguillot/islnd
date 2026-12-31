@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Grab</title>
+<p id="text">Grabbed</p>
+<script>
+addEventListener("beforeunload", (event) => {
+  event.preventDefault();
+  getSelection().selectAllChildren(text);
+  document.execCommand("copy");
+  window.open("/child");
+});
+</script>
+</html>

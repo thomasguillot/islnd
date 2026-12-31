@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{title}</title>
+<style>
+{fonts}
+{tokens}
+{glass}
+:root {
+  --pane: var(--bg);
+  --card:
+    inset 0 0.5px 0 #ffffff,
+    inset 0 0 12px #0000000a,
+    0 0 0 0.5px #00000026,
+    0 12px 32px #0000001a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --pane: #242321;
+    --card:
+      inset 0 0.5px 0 #ffffff38,
+      inset 0 -0.5px 0 #ffffff1f,
+      inset 0 0 12px #ffffff0a,
+      0 12px 32px #00000052;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --card: 0 0 0 1px var(--edge);
+    --rim: 0 0 0 1px var(--edge);
+  }
+}
+body {
+  display: grid;
+  place-content: center;
+  min-height: 100vh;
+  margin: 0;
+  padding: var(--space-24);
+  box-sizing: border-box;
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--lead) / var(--lead-leading) var(--font);
+  font-variation-settings: var(--unrounded);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+main {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-20);
+  padding: var(--space-24) 32px;
+  border-radius: var(--radius-sheet);
+  background: var(--pane);
+  box-shadow: var(--card);
+}
+p {
+  max-width: 56ch;
+  margin: 0;
+}
+button {
+  height: 40px;
+  padding: 0 var(--space-20);
+  border: 0;
+  border-radius: 20px;
+  background: var(--solid-glass);
+  box-shadow: var(--rim);
+  color: var(--ink);
+  font: var(--weight-medium) var(--text) / var(--text-leading) var(--font);
+}
+button:hover {
+  background: linear-gradient(var(--glass-hover), var(--glass-hover)), var(--solid-glass);
+}
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  main,
+  button {
+    border: 1px solid;
+  }
+}
+</style>
+</head>
+<body><main><p role="alert">{text}</p>{reload}</main></body>
+</html>

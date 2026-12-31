@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>accounts.example.com</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 32px; font: 16px/28px -apple-system, sans-serif; }
+</style>
+<h1>Sign in</h1>
+<p>A small window of a local test page.</p>
+<button id="done">Sign in and close</button>
+<a id="link" href="/child" target="_blank">New tab from here</a>
+<script>
+const headers = {headers};
+if (window.opener) window.opener.postMessage("hello", "*");
+done.onclick = () => { window.opener.postMessage("signed in", "*"); window.close(); };
+</script>
+</html>
