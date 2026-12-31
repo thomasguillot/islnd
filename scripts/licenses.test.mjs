@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { about, document, gather, rustLibrary, sharedTexts, textsFor } from "./licenses.mjs";
@@ -63,6 +63,65 @@ test("the Rust standard library's notice comes from the toolchain, or the build 
   assert.throws(() => rustLibrary(folder({})), /standard library/);
 });
 
+/** A toolchain with the least that the library's licenses are read from. */
+function rustWith(files = {}) {
+  const sysroot = folder({});
+  const library = "lib/rustlib/src/rust/library";
+  const manifest = (name, license = "MIT OR Apache-2.0") => `name = "${name}"\nversion = "1.0.0"\nlicense = "${license}"\n`;
+  const locked = (name, needs, source = "") =>
+    `[[package]]\nname = "${name}"\nversion = "1.0.0"\n${source}dependencies = [\n${needs.map((need) => ` "${need}",\n`).join("")}]\n`;
+  const all = {
+    "share/doc/rust/licenses/MIT.txt": "MIT",
+    "share/doc/rust/licenses/Apache-2.0.txt": "Apache-2.0",
+    "share/doc/rust/COPYRIGHT-library.html":
+      '<p>In-tree</p><h2 id="out-of-tree-dependencies">Crates</h2><h3>unused-1.0.0</h3><p><b>License:</b> BSL-1.0</p>',
+    [`${library}/Cargo.lock`]: [
+      locked("std", ["alloc", "used"]),
+      locked("alloc", ["compiler_builtins"]),
+      locked("compiler_builtins", []),
+      locked("used", [], 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'),
+    ].join("\n"),
+    [`${library}/std/Cargo.toml`]: manifest("std"),
+    [`${library}/alloc/Cargo.toml`]: manifest("alloc"),
+    [`${library}/vendor/used-1.0.0/Cargo.toml`]: manifest("used"),
+    [`${library}/backtrace/Cargo.toml`]: manifest("backtrace"),
+    [`${library}/backtrace/LICENSE-MIT`]: "backtrace's",
+    [`${library}/compiler-builtins/compiler-builtins/Cargo.toml`]: manifest("compiler_builtins", "MIT"),
+    [`${library}/compiler-builtins/LICENSE.txt`]: "compiler-rt's",
+    [`${library}/compiler-builtins/libm/Cargo.toml`]: manifest("libm", "MIT"),
+    [`${library}/compiler-builtins/libm/LICENSE.txt`]: "musl's",
+    [`${library}/portable-simd/crates/core_simd/Cargo.toml`]: manifest("core_simd"),
+    [`${library}/portable-simd/LICENSE-MIT`]: "simd's",
+    [`${library}/stdarch/crates/core_arch/Cargo.toml`]: manifest("core_arch"),
+    [`${library}/stdarch/LICENSE-MIT`]: "stdarch's",
+    ...Object.fromEntries(Object.entries(files).map(([name, text]) => [`${library}/${name}`, text])),
+  };
+  for (const [name, text] of Object.entries(all)) {
+    if (text === null) continue;
+    mkdirSync(dirname(join(sysroot, name)), { recursive: true });
+    writeFileSync(join(sysroot, name), text);
+  }
+  return sysroot;
+}
+
+test("the library's notice is cut to what the library holds, and its parts bring their own texts", () => {
+  const { notice, crates } = rustLibrary(rustWith());
+  assert.equal(notice, "In-tree");
+  assert.deepEqual(crates.map(({ name }) => name), ["backtrace", "compiler_builtins", "core_arch", "core_simd", "libm", "used"]);
+  const builtins = crates.find(({ name }) => name === "compiler_builtins");
+  assert.deepEqual(textsFor(builtins, new Map()).sort(), ["compiler-rt's", "musl's"]);
+});
+
+test("a part of the library whose license isn't known stops the build", () => {
+  const stops = (files, message) => assert.throws(() => rustLibrary(rustWith(files)), message);
+  stops({ "vendor/used-1.0.0/Cargo.toml": null, "vendor/other-1.0.0/Cargo.toml": "" }, /used-1\.0\.0/);
+  stops({ "compiler-builtins/libm/LICENSE.txt": null }, /The license of libm/);
+  stops({ "compiler-builtins/compiler-builtins/Cargo.toml": null }, /compiler-builtins/);
+  stops({ "alloc/Cargo.toml": 'license = "BSD-3-Clause"\n' }, /The license of alloc/);
+  stops({ "alloc/Cargo.toml": null }, /The license of alloc/);
+  stops({ "newcomer/LICENSE": "someone's" }, /newcomer\/LICENSE isn't known/);
+});
+
 test("what ships in the apps is gathered, and nothing that is only used to build them", () => {
   const found = gather(root);
   const names = found.map(({ name }) => name);
@@ -96,7 +155,10 @@ test("the document names islnd, the icons, the font and the block lists, and hol
   assert.match(sources, /^[^-]*https:\/\/www\.npmjs\.com\/package\/@duckduckgo\/autoconsent\/v\/\d/);
   assert.match(text, /Used by [^:]*@duckduckgo\/autoconsent \d[^:]*:\s+Mozilla Public License/);
   assert.match(text, /The Rust Standard Library is dual-licensed/);
-  for (const name of ["gimli", "addr2line", "rustc-demangle"]) assert.match(text, new RegExp(`${name} \\d`), name);
+  assert.match(text, /compiler-builtins is derived from LLVM's compiler-rt[^]*?Copyright \(c\) 2009-2016 by the contributors listed in CREDITS\.TXT/);
+  assert.match(text, /musl libc[^]*?Copyright © 2005-2020 Rich Felker, et al\./);
+  assert.match(text, /Copyright © 1993,2004 Sun Microsystems/);
+  for (const name of ["compiler_builtins", "libm", "core_arch", "core_simd", "backtrace", "memchr", "gimli", "addr2line", "rustc-demangle"]) assert.match(text, new RegExp(`${name} \\d`), name);
   assert.match(text, /Apache License\s+Version 2\.0/);
   assert.doesNotMatch(text, /Copyright \(c\) the /);
   assert.doesNotMatch(text, /^  (cc|shlex) \d/m);

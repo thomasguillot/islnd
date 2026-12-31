@@ -1,6 +1,6 @@
 // The address of a private package registry must not leave this Mac in a file or an app.
 import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,25 +20,29 @@ export function addresses(config) {
 function files(path) {
   const stat = lstatSync(path);
   if (stat.isDirectory()) return readdirSync(path).flatMap((name) => files(join(path, name)));
-  return stat.isFile() ? [path] : [];
+  return stat.isFile() || stat.isSymbolicLink() ? [path] : [];
 }
+
+/** What git keeps of a file. Of a link, that is where it points. */
+export const contents = (file) => (lstatSync(file).isSymbolicLink() ? Buffer.from(readlinkSync(file)) : readFileSync(file));
 
 export function holding(paths, wanted) {
   return paths.flatMap(files).filter((file) => {
-    const bytes = readFileSync(file);
+    const bytes = contents(file);
     return wanted.some((address) => bytes.includes(address));
   });
 }
 
 /** What git would take: tracked files and new ones that aren't ignored. */
-function repoFiles(root) {
+export function repoFiles(root) {
   return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" })
     .split("\0")
     .filter(Boolean)
     .map((name) => join(root, name))
     .filter((file) => {
       try {
-        return lstatSync(file).isFile();
+        const stat = lstatSync(file);
+        return stat.isFile() || stat.isSymbolicLink();
       } catch {
         return false;
       }
