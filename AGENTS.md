@@ -12,7 +12,7 @@ macOS 26 (Tahoe) or later, on Apple silicon.
 | Path | What it holds |
 | --- | --- |
 | `app/src` | islnd's window, in React. `bindings.ts` is its only way to the Rust side. |
-| `app/src-tauri` | islnd's Rust side: commands, looking up sites, drawing icons, refreshing the block lists. |
+| `app/src-tauri` | islnd's Rust side: commands, looking up sites, drawing icons, refreshing the block lists, updating islnd. |
 | `app/harness` | The window in a browser, with made-up apps. |
 | `runtime/src` | The program inside each made app: its window, tabs, blocking, downloads and notifications. |
 | `runtime/ui` | The top row of a made app, in plain HTML, CSS and JavaScript. |
@@ -60,10 +60,13 @@ CI runs all of this and builds the app, but doesn't publish it. It leaves these 
 - The website's `check:` scripts, after a change to its layout or glass.
 - `scripts/check-app.sh`, after a change to the runtime. **It opens and closes windows for a few
   minutes. Ask first, and never run it unasked on a screen someone is working at.** Name parts to run less: `scripts/check-app.sh tabs`.
+- `scripts/check-update.sh`, after a change to how islnd updates itself. It builds two islnds for
+  tests, and the old one replaces itself from a server on this Mac. It opens no window, but needs a
+  logged-in Mac, as macOS opens the apps, and the packages from `pnpm install`.
 - `cargo test -p islnd-app --test drawing -- --ignored`, after a change to how icons are drawn. It
   needs a logged-in Mac with nothing else to do.
 
-All but the last two run in browsers without a window.
+The first three run in browsers without a window.
 
 ## Rules
 
@@ -79,6 +82,9 @@ All but the last two run in browsers without a window.
   its folder, and lose it when that is replaced.
 - islnd never replaces or deletes a bundle that it can't tell is its own. A copy that someone made
   is theirs.
+- islnd replaces itself only with a download that its own key signed for that version, and only on a
+  macOS that can run it. If anything fails, the islnd that is there stays. An installed islnd keeps
+  the checks it was built with, so a mistake in them can't be fixed later.
 - Sites get no commands. Only the top row of a made app and islnd's own window do, each from the
   list in its `capabilities/`.
 - Cookie banners are only ever rejected, never accepted, and a banner's settings are never opened.
@@ -97,6 +103,8 @@ All but the last two run in browsers without a window.
 - Test folders come from `ISLND_DATA`, `ISLND_APPS` and `ISLND_TEMPLATE`. islnd and the runtime
   only read them in a debug build, `islnd-make` in any. Tests use temporary folders and made-up apps, never the real ones. An app that a check
   builds has its own bundle ID, and the check removes its data.
+- A debug build takes updates from `ISLND_UPDATES` on this Mac. A release build reads nothing of the
+  kind, and `scripts/build-app.sh` stops if it finds an `ISLND_` variable in one.
 - An app from `scripts/build-app.sh --for-tests` must never ship.
 
 **Words**
@@ -114,5 +122,7 @@ All but the last two run in browsers without a window.
   tokens and comments in CSS.
 - Conventional commits: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`. Stage
   files by name.
+- What users notice goes in `CHANGELOG.md`, as islnd shows it before an update. `scripts/release.sh`
+  makes the files of a release and prints how to publish them. It never publishes, tags or pushes.
 - What ships needs a license text. `scripts/licenses.mjs` gathers them, and the build stops when
   one is missing.
