@@ -14,7 +14,7 @@ export const islndI = {
 
 const round = (value: number) => value.toFixed(1);
 
-function distanceToCoast(angle: number, seed: number, radius: number): number {
+export function distanceToCoast(angle: number, seed: number, radius: number): number {
   const x = Math.abs(Math.cos(angle) * radius) - 0.275;
   const y = Math.abs(Math.sin(angle) * radius) - 0.275;
   let distance = Math.hypot(Math.max(x, 0), Math.max(y, 0)) + Math.min(Math.max(x, y), 0) - 0.225;
