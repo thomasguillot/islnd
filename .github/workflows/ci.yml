@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  # On main every commit has a group of its own, so none is skipped.
+  # On main every push has a group of its own, so none is skipped.
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -65,7 +65,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.os }}
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
 
   app:
     runs-on: macos-26
