@@ -1,13 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { topics } from "@islnd/help";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { links, site } from "../site";
 
 const root = join(import.meta.dirname, "../..");
-const out = mkdtempSync(join(tmpdir(), "islnd-site-"));
+const out = mkdtempSync(join(root, "node_modules/.llms-"));
 const built = (path: string) => readFileSync(join(out, path), "utf8");
 
 beforeAll(() => {
@@ -48,6 +47,10 @@ it("has every answer of the help in llms-full.txt", () => {
   for (const { answer } of topics.flatMap((topic) => topic.questions)) {
     expect(answers).toContain(answer.replaceAll("*", "").replaceAll("\u00a0", " "));
   }
+});
+
+it("keeps the names of buttons in bold", () => {
+  expect(built("llms-full.txt")).toContain("**New app**");
 });
 
 it("links to files that the repository has", () => {

@@ -80,7 +80,7 @@ The site makes no requests to other servers, sets no cookies and has no analytic
 
 ## Search engines
 
-Indexing is blocked for now. To allow it, set `indexable` to `true` in `src/site.ts`. `llms.txt` is published either way, and `robots.txt` keeps crawlers away from it too while indexing is blocked.
+Indexing is blocked for now. To allow it, set `indexable` to `true` in `src/site.ts`. `llms.txt` and `llms-full.txt` are published either way, and `robots.txt` keeps crawlers away from them too while indexing is blocked.
 
 ## Pictures
 
