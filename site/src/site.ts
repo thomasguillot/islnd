@@ -8,8 +8,12 @@ export const site = {
   indexable: false,
 };
 
+export const needs = { chip: "Apple silicon", system: "macOS 13 or later" };
+
 export const links = {
   repository,
+  license: `${repository}/blob/main/LICENSE`,
+  build: `${repository}#build`,
   download: `${repository}/releases/latest`,
   releases: `${repository}/releases`,
   newIssue: `${repository}/issues/new`,
