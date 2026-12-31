@@ -1,5 +1,7 @@
 //! Settings… in the app menu, which leaves a note and opens islnd.
 
+use std::{env, fs, path::PathBuf};
+
 use islnd_core::take_wanted_settings;
 use objc2_app_kit::NSEventModifierFlags as Keys;
 use objc2_foundation::ns_string;
@@ -27,7 +29,12 @@ impl Driver {
         expect("islnd isn't open yet", calls(), "");
         self.key(",", 43, true);
         self.wait("Command-comma opens islnd", || !calls().is_empty());
-        expect("once, and as the Finder would", calls(), "\n");
+        expect("once, and to do nothing else", calls(), "\n");
+        expect(
+            "macOS started it, with the note already there",
+            opened(),
+            "parent 1, a note\n",
+        );
         expect(
             "islnd finds a note about this app",
             format!("{:?}", take_wanted_settings(&crate::paths())),
@@ -37,4 +44,9 @@ impl Driver {
         self.open("/two");
         expect("and the app goes on", self.title(), "Second page");
     }
+}
+
+fn opened() -> String {
+    let program = PathBuf::from(env::var_os("ISLND_PROGRAM").unwrap());
+    fs::read_to_string(program.with_extension("opened")).unwrap_or_default()
 }

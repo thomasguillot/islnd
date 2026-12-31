@@ -56,6 +56,7 @@ done
 (cd "$root" && cargo build --quiet -p islnd-runtime -p islnd-make)
 built=$(cd "$root" && cargo metadata --no-deps --format-version 1 | plutil -extract target_directory raw -o - -)/debug
 
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/check-app.XXXXXX")" && pwd -P)
 tls=
 
@@ -67,7 +68,10 @@ finish() {
   pkill -f "^$work/"
   [ -z "$tls" ] || kill "$tls" 2>/dev/null
   sleep 1
-  local record id
+  local record id app
+  for app in "$work"/*/islnd.app "$work"/*/apps/*.app; do
+    [ ! -d "$app" ] || "$lsregister" -u "$app" >/dev/null 2>&1
+  done
   for record in "$work"/*/data/apps/*.json; do
     [ -e "$record" ] || continue
     id=com.thomasguillot.islnd.site.$(basename "$record" .json)
@@ -124,7 +128,12 @@ run() {
   islnd=$lane/islnd.app/Contents/MacOS/islnd
   mkdir -p "$lane/data" "$lane/apps" "$(dirname "$islnd")"
   # Stands in for islnd, which an app starts to refresh the lists and opens for its settings.
-  printf '#!/bin/sh\necho "$@" >>"$0.calls"\n' >"$islnd"
+  cat >"$islnd" <<'EOF'
+#!/bin/sh
+if [ -e "${0%/islnd.app/*}/data/settings-wanted" ]; then note="a note"; else note="no note"; fi
+echo "parent $PPID, $note" >>"$0.opened"
+echo "$@" >>"$0.calls"
+EOF
   chmod +x "$islnd"
   stand_in_list >"$lane/islnd.app/Contents/Info.plist"
   export ISLND_DATA=$lane/data ISLND_APPS=$lane/apps ISLND_TEMPLATE=$work/template
@@ -137,7 +146,7 @@ run() {
   for part in "$@"; do
     log=$lane/$part.log
     [ -n "$(start_of "$part")" ] || rm -rf "$lane/data/state" "$lane/data/filters"
-    rm -rf "$lane/downloads" "$islnd.calls"
+    rm -rf "$lane/downloads" "$islnd.calls" "$islnd.opened"
     mkdir -p "$lane/downloads"
     touch "$log"
     ISLND_CHECK=$log ISLND_CHECK_ONLY=$part \
